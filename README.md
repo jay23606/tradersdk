@@ -128,6 +128,7 @@ or pick individual crates to keep your build lean.
 | `tradersdk-utils` | Retry, rate limiting, circuit breaking |
 | `tradersdk-schema-export` | JSON Schema export for the shared models |
 | `tradersdk-stream` | Stream (stream.marketmaker.cc) as a market data source, with its prices and a live bill (feature `stream`) |
+| `tradersdk-history` | Historical public trades from REST (Binance, OKX, Bitget, Kraken, Bitfinex) for backtests; library and CLI |
 
 ## Stream
 

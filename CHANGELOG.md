@@ -4,6 +4,13 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+### Added
+- `tradersdk-history` 0.1.0, a library and CLI that read historical public trades from exchange REST APIs: Binance spot (about 2 years back), OKX spot and swap and Bitget spot and futures (3 months), Kraken and Bitfinex spot (full history). A backtest gets the tape of the minutes around an event for venues that have no daily archive. Requests are paced per venue and retried after rate limits; a capped read stays gap-free from the start of the window and says where it stops (`complete_to_us`). OKX swap sizes are converted from contracts to coins.
+- `batch` mode: tries venues in order and keeps the first tape that has trades near given moments (entry and exit), and marks misses that a retry will not change.
+- Each venue's market list is read once per run, so a coin the venue does not list costs no trades request (`TRADERSDK_HISTORY_MARKET_LISTS=0` turns it off). On server1 this cut a miss from minutes to under a second.
+- Kraken gets a new connection per request and 500-trade pages: some networks freeze a TLS connection to api.kraken.com after about 20 KB.
+
 ## [0.4.1] - 2026-12-08
 ### Changed
 - `Stream::connect` uses the key's own inbox prefix (`tradersdk_stream::inbox_prefix`: `_INBOX.` plus 16 hex characters of sha256 of the key). The Stream broker lets a connection subscribe only to its key's inbox, so one customer cannot read another's snapshot replies. Plain NATS clients set the same prefix.
