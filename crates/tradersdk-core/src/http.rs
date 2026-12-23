@@ -1,0 +1,580 @@
+//! The HTTP client of the adapters.
+//!
+//! It decides once for all exchanges what a timeout, a lost answer, a rate
+//! limit and an unreadable answer mean:
+//!
+//! - A read is repeated up to two times after a connection error, a timeout or
+//!   a server error. It is signed again each time.
+//! - A write is sent once. If its answer is lost or unreadable, the error is
+//!   [`ErrorKind::OutcomeUnknown`].
+//! - After a rate limit nothing is sent until the time the exchange named.
+//! - Errors and logs contain no query, no header and no credential.
+
+use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
+use crate::secret::Credentials;
+use serde::de::DeserializeOwned;
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// HTTP method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs)]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Delete,
+}
+
+impl Method {
+    /// Uppercase name, as signatures use it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Delete => "DELETE",
+        }
+    }
+}
+
+/// Whether a request changes something on the exchange.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// It only reads. It may be repeated.
+    Read,
+    /// It changes something. It is sent once.
+    Write,
+}
+
+/// A request, signed and complete.
+#[derive(Clone)]
+pub struct ApiRequest {
+    /// Method.
+    pub method: Method,
+    /// Address with the query, exactly as signed.
+    pub url: String,
+    /// Headers.
+    pub headers: Vec<(&'static str, String)>,
+    /// Body, exactly as signed.
+    pub body: Option<String>,
+    /// Cost against the request limit. 1 for most calls.
+    pub weight: u32,
+}
+
+impl ApiRequest {
+    /// A request without a body.
+    pub fn new(method: Method, url: impl Into<String>) -> Self {
+        Self {
+            method,
+            url: url.into(),
+            headers: Vec::new(),
+            body: None,
+            weight: 1,
+        }
+    }
+
+    /// Add a header.
+    pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.headers.push((name, value.into()));
+        self
+    }
+
+    /// Set a JSON body.
+    pub fn json(self, body: impl Into<String>) -> Self {
+        self.body_as("application/json", body)
+    }
+
+    /// Set a form body.
+    pub fn form(self, body: impl Into<String>) -> Self {
+        self.body_as("application/x-www-form-urlencoded", body)
+    }
+
+    /// Set the cost against the request limit.
+    pub fn weight(mut self, weight: u32) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    fn body_as(mut self, content_type: &str, body: impl Into<String>) -> Self {
+        self.body = Some(body.into());
+        self.header("Content-Type", content_type)
+    }
+
+    /// Host and path, without the query: safe to log.
+    fn place(&self) -> (&str, &str) {
+        let rest = self.url.split_once("://").map_or("", |(_, rest)| rest);
+        let rest = rest.split(['?', '#']).next().unwrap_or("");
+        match rest.find('/') {
+            Some(at) => rest.split_at(at),
+            None => (rest, "/"),
+        }
+    }
+}
+
+impl fmt::Debug for ApiRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (host, path) = self.place();
+        write!(f, "{} {host}{path}", self.method.as_str())
+    }
+}
+
+/// An answer of the exchange.
+#[derive(Clone)]
+pub struct Reply {
+    /// HTTP status.
+    pub status: u16,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+    exchange: &'static str,
+}
+
+impl Reply {
+    /// An answer made by hand, to test a decoder.
+    pub fn new(exchange: &'static str, status: u16, body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            status,
+            headers: HashMap::new(),
+            body: body.into(),
+            exchange,
+        }
+    }
+
+    /// Whether the status is 2xx.
+    pub fn is_success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    /// A header by its lowercase name.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).map(String::as_str)
+    }
+
+    /// Body as bytes.
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// Body as text.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+
+    /// Body as JSON, or [`ErrorKind::InvalidResponse`].
+    pub fn json<T: DeserializeOwned>(&self) -> ExchangeResult<T> {
+        serde_json::from_slice(&self.body).map_err(|error| {
+            // The error of serde_json names the field and the place. The body
+            // can hold account data, so only its first characters are shown,
+            // and only when it is not JSON at all.
+            let start = self.body.iter().find(|b| !b.is_ascii_whitespace());
+            let not_json = !matches!(start, Some(b'{' | b'[' | b'"' | b'0'..=b'9'));
+            let sample = if not_json {
+                let text: String = self.text().chars().take(80).collect();
+                format!(": {:?}", text.trim())
+            } else {
+                String::new()
+            };
+            ExchangeError::invalid_response(
+                self.exchange,
+                format!("HTTP {}: {error}{sample}", self.status),
+            )
+        })
+    }
+}
+
+impl fmt::Debug for Reply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "HTTP {} ({} bytes)", self.status, self.body.len())
+    }
+}
+
+/// A budget of requests: `requests` in every `period`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RateLimit {
+    /// Requests, or their weight.
+    pub requests: u32,
+    /// Time in which they are allowed.
+    pub period: Duration,
+}
+
+impl RateLimit {
+    /// `requests` per second.
+    pub const fn per_second(requests: u32) -> Self {
+        Self {
+            requests,
+            period: Duration::from_secs(1),
+        }
+    }
+
+    /// `requests` per minute.
+    pub const fn per_minute(requests: u32) -> Self {
+        Self {
+            requests,
+            period: Duration::from_secs(60),
+        }
+    }
+}
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
+const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(600)];
+/// Pause after a rate limit without a time.
+const DEFAULT_BLOCK: Duration = Duration::from_secs(1);
+/// How long a read may wait for its turn.
+const READ_PATIENCE: Duration = Duration::from_secs(2);
+/// How long an order may wait for its turn. Late orders are worse than refused
+/// ones.
+const WRITE_PATIENCE: Duration = Duration::from_millis(250);
+
+/// The limits of one host. All accounts of the process share them, because an
+/// exchange counts requests by IP address.
+#[derive(Debug, Default)]
+struct HostState {
+    blocked_until: Option<Instant>,
+    bucket: Option<Bucket>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bucket {
+    tokens: f64,
+    counted_at: Instant,
+}
+
+impl HostState {
+    /// Take `weight` from the budget, or say how long to wait.
+    fn take(&mut self, now: Instant, limit: Option<RateLimit>, weight: u32) -> Option<Duration> {
+        if let Some(wait) = left(self.blocked_until, now) {
+            return Some(wait);
+        }
+        let limit = limit?;
+        let capacity = f64::from(limit.requests);
+        let rate = capacity / limit.period.as_secs_f64();
+        let weight = f64::from(weight).min(capacity);
+        let bucket = self.bucket.get_or_insert(Bucket {
+            tokens: capacity,
+            counted_at: now,
+        });
+        let passed = now.saturating_duration_since(bucket.counted_at);
+        bucket.tokens = (bucket.tokens + passed.as_secs_f64() * rate).min(capacity);
+        bucket.counted_at = now;
+        if bucket.tokens >= weight {
+            bucket.tokens -= weight;
+            return None;
+        }
+        Some(Duration::from_secs_f64((weight - bucket.tokens) / rate))
+    }
+}
+
+fn left(until: Option<Instant>, now: Instant) -> Option<Duration> {
+    until
+        .map(|until| until.saturating_duration_since(now))
+        .filter(|wait| !wait.is_zero())
+}
+
+static HOSTS: LazyLock<Mutex<HashMap<String, Arc<Mutex<HostState>>>>> =
+    LazyLock::new(Mutex::default);
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sends the requests of one adapter. Cheap to clone.
+#[derive(Clone)]
+pub struct HttpClient {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    exchange: &'static str,
+    client: reqwest::Client,
+    credentials: Option<Credentials>,
+    limit: Option<RateLimit>,
+    total_timeout: Duration,
+    /// Limits of this account, apart from the limits of the host.
+    blocked_until: Mutex<Option<Instant>>,
+}
+
+impl fmt::Debug for HttpClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "HttpClient({})", self.shared.exchange)
+    }
+}
+
+impl HttpClient {
+    /// A client for one exchange. `credentials` are only used to remove them
+    /// from error messages.
+    pub fn new(
+        exchange: &'static str,
+        credentials: Option<Credentials>,
+        limit: Option<RateLimit>,
+    ) -> ExchangeResult<Self> {
+        Self::with_timeout(exchange, credentials, limit, TOTAL_TIMEOUT)
+    }
+
+    /// A client that waits `total_timeout` for an answer.
+    pub fn with_timeout(
+        exchange: &'static str,
+        credentials: Option<Credentials>,
+        limit: Option<RateLimit>,
+        total_timeout: Duration,
+    ) -> ExchangeResult<Self> {
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("tradersdk/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(total_timeout)
+            // A redirect would send the signed request and the key elsewhere.
+            .redirect(reqwest::redirect::Policy::none())
+            .tcp_nodelay(true)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|error| {
+                ExchangeError::new(ErrorKind::Other, exchange, format!("no HTTP client: {error}"))
+            })?;
+        Ok(Self {
+            shared: Arc::new(Shared {
+                exchange,
+                client,
+                credentials,
+                limit,
+                total_timeout,
+                blocked_until: Mutex::new(None),
+            }),
+        })
+    }
+
+    /// Send a request and decode the answer.
+    ///
+    /// `build` is called again for every attempt, so a repeated read has a new
+    /// timestamp and signature. `decode` gets every answer except a rate limit
+    /// and a server error. It returns the typed error of the exchange when the
+    /// answer holds one, whatever the HTTP status is.
+    pub async fn send<T>(
+        &self,
+        mode: Mode,
+        build: impl Fn() -> ExchangeResult<ApiRequest>,
+        decode: impl Fn(&Reply) -> ExchangeResult<T>,
+    ) -> ExchangeResult<T> {
+        let mut pauses = RETRY_PAUSES.iter();
+        loop {
+            let error = match self.attempt(mode, build()?, &decode).await {
+                Ok(value) => return Ok(value),
+                Err(error) => error,
+            };
+            let again = mode == Mode::Read
+                && matches!(
+                    error.kind(),
+                    ErrorKind::Network | ErrorKind::Timeout | ErrorKind::Unavailable
+                );
+            match pauses.next() {
+                Some(pause) if again => tokio::time::sleep(*pause).await,
+                _ => return Err(self.scrub(error)),
+            }
+        }
+    }
+
+    async fn attempt<T>(
+        &self,
+        mode: Mode,
+        request: ApiRequest,
+        decode: impl Fn(&Reply) -> ExchangeResult<T>,
+    ) -> ExchangeResult<T> {
+        let exchange = self.shared.exchange;
+        let (host, path) = request.place();
+        let (host, path) = (host.to_string(), path.to_string());
+        let method = request.method;
+        self.wait_for_turn(mode, &host, request.weight).await?;
+
+        let started = Instant::now();
+        let answer = self.exchange_bytes(mode, request).await;
+        let elapsed_us = started.elapsed().as_micros() as u64;
+        let status = answer.as_ref().map_or(0, |reply| reply.status);
+        tracing::debug!(exchange, method = method.as_str(), %host, %path, status, elapsed_us);
+        let reply = answer?;
+
+        if matches!(reply.status, 418 | 429) {
+            let wait = retry_after(&reply).unwrap_or(DEFAULT_BLOCK);
+            self.block_host(&host, wait);
+            let error = ExchangeError::rate_limited(exchange, Some(wait));
+            return Err(error.with_code(reply.status));
+        }
+        let lost = |message: String| {
+            ExchangeError::new(
+                match mode {
+                    Mode::Read => ErrorKind::Unavailable,
+                    Mode::Write => ErrorKind::OutcomeUnknown,
+                },
+                exchange,
+                message,
+            )
+        };
+        if reply.status >= 500 || reply.status == 408 {
+            return Err(lost(format!("HTTP {}", reply.status)).with_code(reply.status));
+        }
+        match decode(&reply) {
+            Ok(value) if reply.is_success() => Ok(value),
+            Ok(_) => Err(refused(exchange, &reply)),
+            Err(error) => Err(match error.kind() {
+                ErrorKind::RateLimited => {
+                    let wait = error.retry_after().unwrap_or(DEFAULT_BLOCK);
+                    *lock(&self.shared.blocked_until) = Some(Instant::now() + wait);
+                    error.with_retry_after(wait)
+                }
+                // An error page: only the status says something.
+                ErrorKind::InvalidResponse if !reply.is_success() => refused(exchange, &reply),
+                // The exchange took a write and did not say what became of it.
+                ErrorKind::InvalidResponse | ErrorKind::Timeout | ErrorKind::Unavailable
+                    if mode == Mode::Write =>
+                {
+                    error.with_kind(ErrorKind::OutcomeUnknown)
+                }
+                _ => error,
+            }),
+        }
+    }
+
+    async fn exchange_bytes(&self, mode: Mode, request: ApiRequest) -> ExchangeResult<Reply> {
+        let shared = &self.shared;
+        let method = match request.method {
+            Method::Get => reqwest::Method::GET,
+            Method::Post => reqwest::Method::POST,
+            Method::Put => reqwest::Method::PUT,
+            Method::Delete => reqwest::Method::DELETE,
+        };
+        let mut builder = shared.client.request(method, &request.url);
+        for (name, value) in &request.headers {
+            builder = builder.header(*name, value);
+        }
+        if let Some(body) = request.body {
+            builder = builder.body(body);
+        }
+        let failed = |error: reqwest::Error| {
+            let error = error.without_url();
+            let (kind, message) = if error.is_builder() {
+                (ErrorKind::Other, format!("bad request: {error}"))
+            } else if error.is_connect() {
+                (ErrorKind::Network, source_text(&error))
+            } else if mode == Mode::Write {
+                (ErrorKind::OutcomeUnknown, source_text(&error))
+            } else if error.is_timeout() {
+                let limit = shared.total_timeout.as_millis();
+                (ErrorKind::Timeout, format!("no answer in {limit} ms"))
+            } else {
+                (ErrorKind::Network, source_text(&error))
+            };
+            ExchangeError::new(kind, shared.exchange, message)
+        };
+        let response = builder.send().await.map_err(failed)?;
+        let status = response.status().as_u16();
+        let headers = response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_string())))
+            .collect();
+        let body = response.bytes().await.map_err(failed)?.to_vec();
+        Ok(Reply {
+            status,
+            headers,
+            body,
+            exchange: shared.exchange,
+        })
+    }
+
+    async fn wait_for_turn(&self, mode: Mode, host: &str, weight: u32) -> ExchangeResult<()> {
+        let patience = match mode {
+            Mode::Read => READ_PATIENCE,
+            Mode::Write => WRITE_PATIENCE,
+        };
+        let deadline = Instant::now() + patience;
+        let state = lock(&HOSTS).entry(host.to_string()).or_default().clone();
+        loop {
+            let now = Instant::now();
+            let account = left(*lock(&self.shared.blocked_until), now);
+            let wait = match account {
+                Some(wait) => Some(wait),
+                None => lock(&state).take(now, self.shared.limit, weight),
+            };
+            match wait {
+                None => return Ok(()),
+                Some(wait) if now + wait <= deadline => tokio::time::sleep(wait).await,
+                Some(wait) => {
+                    let error = ExchangeError::rate_limited(self.shared.exchange, Some(wait));
+                    return Err(error.map_message(|_| "not sent, the limit is used up".into()));
+                }
+            }
+        }
+    }
+
+    fn block_host(&self, host: &str, wait: Duration) {
+        let state = lock(&HOSTS).entry(host.to_string()).or_default().clone();
+        let until = Instant::now() + wait;
+        let mut state = lock(&state);
+        state.blocked_until = Some(state.blocked_until.map_or(until, |old| old.max(until)));
+    }
+
+    fn scrub(&self, error: ExchangeError) -> ExchangeError {
+        match &self.shared.credentials {
+            Some(credentials) => error.map_message(|message| credentials.scrub(message)),
+            None => error,
+        }
+    }
+}
+
+/// The error of an answer that only has a status.
+fn refused(exchange: &'static str, reply: &Reply) -> ExchangeError {
+    let kind = match reply.status {
+        401 => ErrorKind::Authentication,
+        403 => ErrorKind::PermissionDenied,
+        _ => ErrorKind::Exchange,
+    };
+    ExchangeError::new(kind, exchange, format!("HTTP {}", reply.status)).with_code(reply.status)
+}
+
+/// `Retry-After` in seconds.
+fn retry_after(reply: &Reply) -> Option<Duration> {
+    let seconds: f64 = reply.header("retry-after")?.trim().parse().ok()?;
+    (seconds.is_finite() && seconds >= 0.0)
+        .then(|| Duration::from_secs_f64(seconds.clamp(0.1, 7.0 * 86_400.0)))
+}
+
+/// The deepest cause: "connection refused" says more than "error sending
+/// request".
+fn source_text(error: &reqwest::Error) -> String {
+    let mut cause: &dyn std::error::Error = error;
+    while let Some(next) = cause.source() {
+        cause = next;
+    }
+    cause.to_string()
+}
+
+/// Percent-encode a query value (RFC 3986).
+pub fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// Build a query in the given order: `a=1&b=x%20y`.
+pub fn query<K: AsRef<str>, V: AsRef<str>>(pairs: impl IntoIterator<Item = (K, V)>) -> String {
+    let mut out = String::new();
+    for (key, value) in pairs {
+        if !out.is_empty() {
+            out.push('&');
+        }
+        out.push_str(&percent_encode(key.as_ref()));
+        out.push('=');
+        out.push_str(&percent_encode(value.as_ref()));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

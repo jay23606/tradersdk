@@ -1,160 +1,285 @@
-//! Exchange error types.
+//! The error every exchange call returns.
 
-use thiserror::Error;
+use std::fmt;
+use std::time::Duration;
 
-/// Errors that can occur when interacting with exchanges.
-#[derive(Error, Debug)]
-pub enum ExchangeError {
-    /// Network error during API call.
-    #[error("Network error: {0}")]
-    Network(#[from] reqwest::Error),
+/// Result of an exchange call.
+pub type ExchangeResult<T> = Result<T, ExchangeError>;
 
-    /// Authentication failed.
-    #[error("Authentication error: {0}")]
-    Authentication(String),
+/// What went wrong, in terms a caller can act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// No connection could be made. The request never reached the exchange.
+    Network,
+    /// A read got no answer in time.
+    Timeout,
+    /// The exchange answered that it cannot serve the request now.
+    Unavailable,
+    /// The key, the signature or the timestamp was refused, or there is no key.
+    Authentication,
+    /// The key is valid and lacks the permission, or the IP is not allowed.
+    PermissionDenied,
+    /// Too many requests. [`ExchangeError::retry_after`] says how long to wait.
+    RateLimited,
+    /// Not enough balance or margin.
+    InsufficientFunds,
+    /// The exchange does not list the symbol, or the symbol is ambiguous.
+    SymbolNotFound,
+    /// No order with this id.
+    OrderNotFound,
+    /// The order breaks the rules of the instrument. Nothing was sent.
+    InvalidOrder,
+    /// The exchange received the order and refused it.
+    OrderRejected,
+    /// No open position to act on.
+    PositionNotFound,
+    /// The answer could not be read.
+    InvalidResponse,
+    /// The adapter or the exchange cannot do this. Nothing was sent.
+    Unsupported,
+    /// A request that changes state was sent and its result is unknown.
+    ///
+    /// The order may exist. Look it up by [`ExchangeError::client_order_id`]
+    /// before sending another one.
+    OutcomeUnknown,
+    /// The WebSocket connection failed or closed.
+    WebSocket,
+    /// Another error reported by the exchange.
+    Exchange,
+    /// Anything else.
+    Other,
+}
 
-    /// Invalid API response.
-    #[error("Invalid response: {0}")]
-    InvalidResponse(String),
+impl ErrorKind {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Network => "cannot connect",
+            Self::Timeout => "no answer in time",
+            Self::Unavailable => "service unavailable",
+            Self::Authentication => "authentication failed",
+            Self::PermissionDenied => "permission denied",
+            Self::RateLimited => "rate limited",
+            Self::InsufficientFunds => "insufficient funds",
+            Self::SymbolNotFound => "symbol not found",
+            Self::OrderNotFound => "order not found",
+            Self::InvalidOrder => "invalid order",
+            Self::OrderRejected => "order rejected",
+            Self::PositionNotFound => "position not found",
+            Self::InvalidResponse => "unreadable answer",
+            Self::Unsupported => "not supported",
+            Self::OutcomeUnknown => "outcome unknown",
+            Self::WebSocket => "websocket error",
+            Self::Exchange => "exchange error",
+            Self::Other => "error",
+        }
+    }
+}
 
-    /// Rate limit exceeded.
-    #[error("Rate limit exceeded, retry after {retry_after_ms}ms")]
-    RateLimited { retry_after_ms: u64 },
+/// An error of an exchange call.
+///
+/// ```
+/// use tradersdk_core::{ErrorKind, ExchangeError};
+///
+/// let error = ExchangeError::new(ErrorKind::InsufficientFunds, "bybit", "ab not enough")
+///     .with_code("110007");
+/// assert_eq!(error.kind(), ErrorKind::InsufficientFunds);
+/// assert_eq!(error.to_string(), "bybit: insufficient funds: ab not enough (code 110007)");
+/// ```
+#[derive(Clone, PartialEq, Eq)]
+pub struct ExchangeError(Box<Inner>);
 
-    /// Order rejected by exchange.
-    #[error("Order rejected: {0}")]
-    OrderRejected(String),
-
-    /// Insufficient funds.
-    #[error("Insufficient funds: {0}")]
-    InsufficientFunds(String),
-
-    /// Symbol not found.
-    #[error("Symbol not found: {0}")]
-    SymbolNotFound(String),
-
-    /// Invalid order parameters.
-    #[error("Invalid order: {0}")]
-    InvalidOrder(String),
-
-    /// Position not found.
-    #[error("Position not found: {0}")]
-    PositionNotFound(String),
-
-    /// WebSocket error.
-    #[error("WebSocket error: {0}")]
-    WebSocket(String),
-
-    /// Exchange-specific error.
-    #[error("{exchange} error ({code}): {message}")]
-    ExchangeSpecific {
-        exchange: String,
-        code: i32,
-        message: String,
-    },
-
-    /// Generic error.
-    #[error("{0}")]
-    Other(String),
+#[derive(Clone, PartialEq, Eq)]
+struct Inner {
+    kind: ErrorKind,
+    exchange: &'static str,
+    code: Option<String>,
+    message: String,
+    retry_after: Option<Duration>,
+    client_order_id: Option<String>,
 }
 
 impl ExchangeError {
-    /// Create an authentication error.
-    pub fn auth(msg: impl Into<String>) -> Self {
-        Self::Authentication(msg.into())
-    }
-
-    /// Create an invalid response error.
-    pub fn invalid_response(msg: impl Into<String>) -> Self {
-        Self::InvalidResponse(msg.into())
-    }
-
-    /// Create a rate limited error.
-    pub fn rate_limited(retry_after_ms: u64) -> Self {
-        Self::RateLimited { retry_after_ms }
-    }
-
-    /// Create an order rejected error.
-    pub fn order_rejected(msg: impl Into<String>) -> Self {
-        Self::OrderRejected(msg.into())
-    }
-
-    /// Create an insufficient funds error.
-    pub fn insufficient_funds(msg: impl Into<String>) -> Self {
-        Self::InsufficientFunds(msg.into())
-    }
-
-    /// Create a symbol not found error.
-    pub fn symbol_not_found(symbol: impl Into<String>) -> Self {
-        Self::SymbolNotFound(symbol.into())
-    }
-
-    /// Create an invalid order error.
-    pub fn invalid_order(msg: impl Into<String>) -> Self {
-        Self::InvalidOrder(msg.into())
-    }
-
-    /// Create a WebSocket error.
-    pub fn websocket(msg: impl Into<String>) -> Self {
-        Self::WebSocket(msg.into())
-    }
-
-    /// Create an exchange-specific error.
-    #[allow(clippy::self_named_constructors)]
-    pub fn exchange_error(exchange: &str, code: i32, message: impl Into<String>) -> Self {
-        Self::ExchangeSpecific {
-            exchange: exchange.to_string(),
-            code,
+    /// Create an error. `exchange` is the lowercase name of the adapter.
+    pub fn new(kind: ErrorKind, exchange: &'static str, message: impl Into<String>) -> Self {
+        Self(Box::new(Inner {
+            kind,
+            exchange,
+            code: None,
             message: message.into(),
-        }
+            retry_after: None,
+            client_order_id: None,
+        }))
     }
 
-    /// Check if error is retryable.
+    /// The adapter or the exchange cannot do `what`.
+    pub fn unsupported(exchange: &'static str, what: impl fmt::Display) -> Self {
+        Self::new(ErrorKind::Unsupported, exchange, what.to_string())
+    }
+
+    /// The order breaks a rule and was not sent.
+    pub fn invalid_order(exchange: &'static str, message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::InvalidOrder, exchange, message)
+    }
+
+    /// The answer could not be read.
+    pub fn invalid_response(exchange: &'static str, message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::InvalidResponse, exchange, message)
+    }
+
+    /// The exchange does not list `symbol`.
+    pub fn symbol_not_found(exchange: &'static str, symbol: &str) -> Self {
+        Self::new(ErrorKind::SymbolNotFound, exchange, symbol)
+    }
+
+    /// The request limit is reached.
+    pub fn rate_limited(exchange: &'static str, retry_after: Option<Duration>) -> Self {
+        let mut error = Self::new(ErrorKind::RateLimited, exchange, "too many requests");
+        error.0.retry_after = retry_after;
+        error
+    }
+
+    /// Keep the code of the exchange, as it was sent.
+    pub fn with_code(mut self, code: impl fmt::Display) -> Self {
+        self.0.code = Some(code.to_string());
+        self
+    }
+
+    /// Say how long to wait before the next request.
+    pub fn with_retry_after(mut self, wait: Duration) -> Self {
+        self.0.retry_after = Some(wait);
+        self
+    }
+
+    /// Name the order the error is about.
+    pub fn with_client_order_id(mut self, id: impl Into<String>) -> Self {
+        self.0.client_order_id = Some(id.into());
+        self
+    }
+
+    /// The same error with another kind.
+    pub fn with_kind(mut self, kind: ErrorKind) -> Self {
+        self.0.kind = kind;
+        self
+    }
+
+    /// Rewrite the message, for example to remove a secret from it.
+    pub fn map_message(mut self, change: impl FnOnce(String) -> String) -> Self {
+        self.0.message = change(std::mem::take(&mut self.0.message));
+        self
+    }
+
+    /// What went wrong.
+    pub fn kind(&self) -> ErrorKind {
+        self.0.kind
+    }
+
+    /// The adapter that returned the error.
+    pub fn exchange(&self) -> &'static str {
+        self.0.exchange
+    }
+
+    /// The code of the exchange, when it sent one.
+    pub fn code(&self) -> Option<&str> {
+        self.0.code.as_deref()
+    }
+
+    /// The message of the exchange or of the adapter.
+    pub fn message(&self) -> &str {
+        &self.0.message
+    }
+
+    /// How long to wait before the next request.
+    pub fn retry_after(&self) -> Option<Duration> {
+        self.0.retry_after
+    }
+
+    /// The client id of the order the error is about.
+    ///
+    /// Always present when the kind of a failed order is
+    /// [`ErrorKind::OutcomeUnknown`].
+    pub fn client_order_id(&self) -> Option<&str> {
+        self.0.client_order_id.as_deref()
+    }
+
+    /// Whether the same request can be sent again without a risk.
+    ///
+    /// False for [`ErrorKind::OutcomeUnknown`]: the first one may have worked.
     pub fn is_retryable(&self) -> bool {
         matches!(
-            self,
-            Self::Network(_) | Self::RateLimited { .. } | Self::WebSocket(_)
+            self.0.kind,
+            ErrorKind::Network
+                | ErrorKind::Timeout
+                | ErrorKind::Unavailable
+                | ErrorKind::RateLimited
+                | ErrorKind::WebSocket
         )
     }
 
-    /// Check if error is due to rate limiting.
+    /// Whether the request limit is reached.
     pub fn is_rate_limited(&self) -> bool {
-        matches!(self, Self::RateLimited { .. })
+        self.0.kind == ErrorKind::RateLimited
     }
+}
 
-    /// Get retry delay if rate limited.
-    pub fn retry_after(&self) -> Option<u64> {
-        match self {
-            Self::RateLimited { retry_after_ms } => Some(*retry_after_ms),
-            _ => None,
+impl fmt::Display for ExchangeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let inner = &self.0;
+        write!(f, "{}: {}", inner.exchange, inner.kind.text())?;
+        if !inner.message.is_empty() {
+            write!(f, ": {}", inner.message)?;
         }
+        if let Some(code) = &inner.code {
+            write!(f, " (code {code})")?;
+        }
+        if let Some(id) = &inner.client_order_id {
+            write!(f, " (client order id {id})")?;
+        }
+        if let Some(wait) = inner.retry_after {
+            write!(f, " (retry after {} ms)", wait.as_millis())?;
+        }
+        Ok(())
     }
 }
 
-impl From<String> for ExchangeError {
-    fn from(s: String) -> Self {
-        Self::Other(s)
+impl fmt::Debug for ExchangeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ExchangeError({:?}: {self})", self.0.kind)
     }
 }
 
-impl From<&str> for ExchangeError {
-    fn from(s: &str) -> Self {
-        Self::Other(s.to_string())
-    }
-}
+impl std::error::Error for ExchangeError {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_error_is_retryable() {
-        let rate_limited = ExchangeError::rate_limited(1000);
-        assert!(rate_limited.is_retryable());
-        assert!(rate_limited.is_rate_limited());
-        assert_eq!(rate_limited.retry_after(), Some(1000));
+    fn unknown_outcome_is_not_retryable() {
+        let error = ExchangeError::new(ErrorKind::OutcomeUnknown, "okx", "timeout")
+            .with_client_order_id("abc");
+        assert!(!error.is_retryable());
+        assert_eq!(error.client_order_id(), Some("abc"));
+        assert!(error.to_string().contains("client order id abc"));
+    }
 
-        let auth_error = ExchangeError::auth("invalid key");
-        assert!(!auth_error.is_retryable());
+    #[test]
+    fn rate_limit_says_how_long_to_wait() {
+        let error = ExchangeError::rate_limited("binance", Some(Duration::from_secs(2)));
+        assert!(error.is_retryable());
+        assert!(error.is_rate_limited());
+        assert_eq!(error.retry_after(), Some(Duration::from_secs(2)));
+        assert_eq!(
+            error.to_string(),
+            "binance: rate limited: too many requests (retry after 2000 ms)"
+        );
+    }
+
+    #[test]
+    fn result_stays_small_and_converts_to_anyhow() {
+        assert_eq!(std::mem::size_of::<ExchangeResult<()>>(), 8);
+        let error: anyhow::Error = ExchangeError::unsupported("gate", "edit_order").into();
+        let back = error.downcast_ref::<ExchangeError>().unwrap();
+        assert_eq!(back.kind(), ErrorKind::Unsupported);
     }
 }
