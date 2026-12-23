@@ -330,7 +330,11 @@ impl HttpClient {
             .pool_idle_timeout(Duration::from_secs(60))
             .build()
             .map_err(|error| {
-                ExchangeError::new(ErrorKind::Other, exchange, format!("no HTTP client: {error}"))
+                ExchangeError::new(
+                    ErrorKind::Other,
+                    exchange,
+                    format!("no HTTP client: {error}"),
+                )
             })?;
         Ok(Self {
             shared: Arc::new(Shared {

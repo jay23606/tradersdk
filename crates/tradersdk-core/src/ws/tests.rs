@@ -1,0 +1,190 @@
+//! The connection and the account feed against a local server.
+
+use super::*;
+use crate::exchange::{run_account_feed, AccountEvent, AccountFeed, FeedOutput, Order};
+use crate::models::{OrderSide, OrderStatus};
+use async_trait::async_trait;
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+
+type Socket = WebSocketStream<TcpStream>;
+
+async fn listen() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/ws?token=secret", listener.local_addr().unwrap());
+    (listener, url)
+}
+
+async fn accept(listener: &TcpListener) -> Socket {
+    let (stream, _) = listener.accept().await.unwrap();
+    tokio_tungstenite::accept_async(stream).await.unwrap()
+}
+
+#[tokio::test]
+async fn frames_come_and_the_end_is_an_error() {
+    let (listener, url) = listen().await;
+    let server = tokio::spawn(async move {
+        let mut socket = accept(&listener).await;
+        let hello = socket.next().await.unwrap().unwrap();
+        socket.send(hello).await.unwrap();
+        socket.send(Message::binary(vec![1, 2])).await.unwrap();
+        socket.close(None).await.unwrap();
+    });
+    let config = WsConfig::new("test", url).header("X-Token", "abc");
+    assert!(!format!("{config:?}").contains("secret"));
+    let mut connection = WsConnection::connect(config).await.unwrap();
+    connection.send("hello").await.unwrap();
+    assert!(matches!(connection.next().await.unwrap(), Frame::Text(text) if text == "hello"));
+    assert!(matches!(connection.next().await.unwrap(), Frame::Binary(bytes) if bytes == [1, 2]));
+    let error = connection.next().await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WebSocket);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_text_ping_is_sent_while_waiting() {
+    let (listener, url) = listen().await;
+    let server = tokio::spawn(async move {
+        let mut socket = accept(&listener).await;
+        let ping = socket.next().await.unwrap().unwrap();
+        socket.send(Message::text("done")).await.unwrap();
+        ping.into_text().unwrap().to_string()
+    });
+    let ping = Ping::Text(Duration::from_millis(50), || "{\"op\":\"ping\"}".into());
+    let config = WsConfig::new("test", url).ping(ping);
+    let mut connection = WsConnection::connect(config).await.unwrap();
+    connection.next().await.unwrap();
+    assert_eq!(server.await.unwrap(), "{\"op\":\"ping\"}");
+}
+
+#[tokio::test]
+async fn a_silent_connection_is_given_up() {
+    let (listener, url) = listen().await;
+    tokio::spawn(async move {
+        let _socket = accept(&listener).await;
+        std::future::pending::<()>().await;
+    });
+    let config = WsConfig::new("test", url)
+        .ping(Ping::Text(Duration::from_millis(40), String::new))
+        .idle_timeout(Duration::from_millis(150));
+    let mut connection = WsConnection::connect(config).await.unwrap();
+    let error = connection.next().await.unwrap_err();
+    assert!(error.message().starts_with("no message in"), "{error}");
+}
+
+#[tokio::test]
+async fn a_wrong_address_does_not_show_the_token() {
+    let (listener, url) = listen().await;
+    drop(listener);
+    let error = WsConnection::connect(WsConfig::new("test", url))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WebSocket);
+    assert!(!error.to_string().contains("secret"), "{error}");
+}
+
+#[test]
+fn pauses_grow_to_the_limit() {
+    let mut backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(4));
+    for most in [1, 2, 4, 4] {
+        let most = Duration::from_secs(most);
+        let pause = backoff.next_pause();
+        assert!(pause <= most && pause >= most / 2, "{pause:?}");
+    }
+}
+
+/// Every text is the id of an order; "bad" cannot be read.
+struct Feed {
+    url: String,
+    opened: usize,
+    refuse_after: usize,
+}
+
+#[async_trait]
+impl AccountFeed for Feed {
+    async fn open(&mut self) -> ExchangeResult<WsConnection> {
+        self.opened += 1;
+        if self.opened > self.refuse_after {
+            return Err(ExchangeError::new(
+                ErrorKind::Authentication,
+                "test",
+                "expired",
+            ));
+        }
+        WsConnection::connect(WsConfig::new("test", self.url.clone())).await
+    }
+
+    fn on_frame(&mut self, frame: Frame, out: &mut FeedOutput) -> ExchangeResult<()> {
+        let Frame::Text(id) = frame else {
+            return Ok(());
+        };
+        if id == "bad" {
+            return Err(ExchangeError::invalid_response("test", "bad"));
+        }
+        out.replies.push(format!("got {id}"));
+        let order = Order::new(id, "BTC/USDT", OrderSide::Buy, OrderStatus::New, "NEW");
+        out.events.push(AccountEvent::Order(order));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn an_account_feed_reconnects_says_so_and_ends_on_a_refused_key() {
+    let (listener, url) = listen().await;
+    let (replies, mut replied) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        for texts in [&["1", "bad", "2"][..], &["3"][..]] {
+            let mut socket = accept(&listener).await;
+            for text in texts {
+                socket.send(Message::text(*text)).await.unwrap();
+                if *text != "bad" {
+                    let reply = socket.next().await.unwrap().unwrap();
+                    replies
+                        .send(reply.into_text().unwrap().to_string())
+                        .unwrap();
+                }
+            }
+        }
+    });
+    let feed = Feed {
+        url,
+        opened: 0,
+        refuse_after: 2,
+    };
+    let mut stream = run_account_feed(feed, 16).await.unwrap();
+    let mut seen = Vec::new();
+    while let Some(event) = stream.recv().await {
+        seen.push(match event {
+            AccountEvent::Order(order) => order.order_id,
+            AccountEvent::Fill(_) => "fill".into(),
+            AccountEvent::Reconnected => "reconnected".into(),
+            AccountEvent::Unreadable(_) => "unreadable".into(),
+            AccountEvent::Closed(error) => format!("closed {:?}", error.kind()),
+        });
+    }
+    assert_eq!(
+        seen,
+        [
+            "1",
+            "unreadable",
+            "2",
+            "reconnected",
+            "3",
+            "closed Authentication"
+        ]
+    );
+    for expected in ["got 1", "got 2", "got 3"] {
+        assert_eq!(replied.recv().await.unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_key_is_an_error_of_the_first_call() {
+    let feed = Feed {
+        url: String::new(),
+        opened: 0,
+        refuse_after: 0,
+    };
+    let error = run_account_feed(feed, 16).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Authentication);
+}

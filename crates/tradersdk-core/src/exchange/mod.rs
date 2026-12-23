@@ -227,7 +227,9 @@ pub trait Exchange: Send + Sync {
     /// All instruments of this market, at most an hour old.
     async fn instruments(&self) -> ExchangeResult<Arc<InstrumentBook>> {
         self.instrument_cache()
-            .get(self.name(), InstrumentCache::FRESH, || self.load_instruments())
+            .get(self.name(), InstrumentCache::FRESH, || {
+                self.load_instruments()
+            })
             .await
     }
 
@@ -238,7 +240,9 @@ pub trait Exchange: Send + Sync {
     async fn instrument(&self, symbol: &str) -> ExchangeResult<Arc<Instrument>> {
         let load = || self.load_instruments();
         let cache = self.instrument_cache();
-        let book = cache.get(self.name(), InstrumentCache::USABLE, load).await?;
+        let book = cache
+            .get(self.name(), InstrumentCache::USABLE, load)
+            .await?;
         match book.find(self.name(), symbol) {
             Ok(found) => Ok(found),
             Err(_) => cache
@@ -357,11 +361,11 @@ async fn place_prepared<E: Exchange + ?Sized>(
     let rules = exchange.order_rules();
     let mut exits = Vec::new();
     if !rules.attached_exits && (order.take_profit.is_some() || order.stop_loss.is_some()) {
-        if order.order_type != OrderType::Market {
-            return Err(exchange.unsupported("a take profit or a stop loss on a waiting order"));
-        }
         // Check both before the entry is sent.
-        for (exit, profit) in [(order.take_profit.take(), true), (order.stop_loss.take(), false)] {
+        for (exit, profit) in [
+            (order.take_profit.take(), true),
+            (order.stop_loss.take(), false),
+        ] {
             if let Some(exit) = exit {
                 let request = order::exit_request(&order, exit, profit);
                 let exit = order::prepare(
@@ -377,7 +381,22 @@ async fn place_prepared<E: Exchange + ?Sized>(
     }
     let mut ack = submit(exchange, &order).await?;
     for (exit, profit) in exits {
-        let leg = match submit(exchange, &exit).await {
+        let placed = match ack.died() {
+            true => Err(ExchangeError::new(
+                ErrorKind::PositionNotFound,
+                exchange.name(),
+                "the entry was not filled",
+            )),
+            false => submit(exchange, &exit).await,
+        };
+        let leg = match placed {
+            Ok(placed) if placed.died() => ExitLeg::Failed {
+                error: ExchangeError::new(
+                    ErrorKind::OrderRejected,
+                    exchange.name(),
+                    format!("order {} ended as {:?}", placed.order_id, placed.status),
+                ),
+            },
             Ok(placed) => ExitLeg::Placed {
                 order_id: placed.order_id,
             },
@@ -424,7 +443,9 @@ async fn close_positions<E: Exchange + ?Sized>(
         };
         let mut left = position.quantity;
         while left > Decimal::ZERO {
-            let most = instrument.max_order_qty(true).filter(|max| *max > Decimal::ZERO);
+            let most = instrument
+                .max_order_qty(true)
+                .filter(|max| *max > Decimal::ZERO);
             let quantity = most.map_or(left, |most| left.min(most));
             left -= quantity;
             let mut request =
@@ -482,12 +503,20 @@ async fn open_position<E: Exchange + ?Sized>(
     let exit_at = |percent: Decimal, profit: bool| {
         let share = percent / Decimal::ONE_HUNDRED;
         let up = profit == (entry.side == PositionSide::Long);
-        let factor = if up { Decimal::ONE + share } else { Decimal::ONE - share };
+        let factor = if up {
+            Decimal::ONE + share
+        } else {
+            Decimal::ONE - share
+        };
         ExitTrigger::market(price * factor)
     };
     let mut request = OrderRequest::market(&instrument.symbol, side, amount);
-    request.take_profit = entry.take_profit_percent.map(|percent| exit_at(percent, true));
-    request.stop_loss = entry.stop_loss_percent.map(|percent| exit_at(percent, false));
+    request.take_profit = entry
+        .take_profit_percent
+        .map(|percent| exit_at(percent, true));
+    request.stop_loss = entry
+        .stop_loss_percent
+        .map(|percent| exit_at(percent, false));
     request.client_order_id = entry.client_order_id.clone();
 
     // Refuse a bad order before the leverage of the account is changed.

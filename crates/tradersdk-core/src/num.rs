@@ -282,22 +282,36 @@ mod tests {
 
     #[test]
     fn a_wrong_value_is_an_error() {
-        for json in [r#"{"d":"--"}"#, r#"{"d":"abc"}"#, r#"{"d":[1]}"#, r#"{"i":"1.5"}"#] {
+        for json in [
+            r#"{"d":"--"}"#,
+            r#"{"d":"abc"}"#,
+            r#"{"d":[1]}"#,
+            r#"{"i":"1.5"}"#,
+        ] {
             assert!(serde_json::from_str::<Row>(json).is_err(), "{json}");
         }
     }
 
     #[test]
     fn times_become_microseconds() {
-        assert_eq!(row(r#"{"ms":"1700000000123"}"#).ms, Some(1_700_000_000_123_000));
-        assert_eq!(row(r#"{"s":1700000000.123456}"#).s, Some(1_700_000_000_123_456));
+        assert_eq!(
+            row(r#"{"ms":"1700000000123"}"#).ms,
+            Some(1_700_000_000_123_000)
+        );
+        assert_eq!(
+            row(r#"{"s":1700000000.123456}"#).s,
+            Some(1_700_000_000_123_456)
+        );
         assert_eq!(row(r#"{"s":"1700000000"}"#).s, Some(1_700_000_000_000_000));
         assert_eq!(row(r#"{"ms":0}"#).ms, None);
     }
 
     #[test]
     fn ids_and_whole_numbers() {
-        assert_eq!(row(r#"{"id":18446744073709551615}"#).id.unwrap(), "18446744073709551615");
+        assert_eq!(
+            row(r#"{"id":18446744073709551615}"#).id.unwrap(),
+            "18446744073709551615"
+        );
         assert_eq!(row(r#"{"id":"a-1"}"#).id.unwrap(), "a-1");
         assert_eq!(row(r#"{"id":""}"#).id, None);
         assert_eq!(row(r#"{"i":"25.0"}"#).i, Some(25));
@@ -305,7 +319,10 @@ mod tests {
 
     #[test]
     fn floats_keep_the_digits_they_print() {
-        assert_eq!(decimal_from_f64(0.1 + 0.2).unwrap().to_string(), "0.30000000000000004");
+        assert_eq!(
+            decimal_from_f64(0.1 + 0.2).unwrap().to_string(),
+            "0.30000000000000004"
+        );
         assert_eq!(decimal_from_f64(0.29).unwrap().to_string(), "0.29");
         assert_eq!(decimal_from_f64(f64::NAN), None);
         assert_eq!(decimal_from_f64(f64::INFINITY), None);

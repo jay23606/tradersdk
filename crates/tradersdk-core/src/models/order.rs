@@ -1,5 +1,6 @@
 //! Order types, statuses, and results.
 
+use crate::error::UnknownName;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -21,11 +22,24 @@ impl std::fmt::Display for OrderSide {
     }
 }
 
-impl From<&str> for OrderSide {
-    fn from(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "sell" | "short" => Self::Sell,
-            _ => Self::Buy,
+impl OrderSide {
+    /// The side that closes a position opened with this one.
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Buy => Self::Sell,
+            Self::Sell => Self::Buy,
+        }
+    }
+}
+
+impl std::str::FromStr for OrderSide {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "buy" | "long" => Ok(Self::Buy),
+            "sell" | "short" => Ok(Self::Sell),
+            _ => Err(UnknownName::new("the side of an order: buy or sell", name)),
         }
     }
 }
@@ -78,6 +92,9 @@ pub enum OrderStatus {
     Rejected,
     /// Order expired.
     Expired,
+    /// The exchange sent a status this version does not know. The order may
+    /// still be open: ask the exchange before acting on it.
+    Unknown,
 }
 
 impl OrderStatus {

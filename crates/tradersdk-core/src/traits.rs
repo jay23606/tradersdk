@@ -174,18 +174,14 @@ pub trait ExchangeTrader: Send + Sync {
 
     /// Get exchange-specific symbol format.
     ///
-    /// Converts a symbol to the exchange format.
-    /// Accepts formats: "BTC/USDT", "BTCUSDT", "BTC" -> "BTCUSDT"
+    /// Accepts "BTC/USDT", "BTC-USDT", "BTCUSDT" and "BTC", which means
+    /// "BTCUSDT". Another quote currency is kept: "BTCUSDC" stays "BTCUSDC".
     fn format_symbol(&self, base_symbol: &str) -> String {
-        let symbol = base_symbol.to_uppercase();
-        // Handle BTC/USDT format
-        if symbol.contains('/') {
-            return symbol.replace("/", "");
+        let symbol = crate::utils::normalize_symbol(base_symbol);
+        match crate::utils::parse_symbol(base_symbol) {
+            Some(_) => symbol,
+            None => format!("{symbol}USDT"),
         }
-        if symbol.ends_with("USDT") || symbol.ends_with("USD") {
-            return symbol;
-        }
-        format!("{}USDT", symbol)
     }
 
     // ═══════════════════════════════════════════════════════════════════

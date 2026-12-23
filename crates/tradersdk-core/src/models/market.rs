@@ -1,5 +1,6 @@
 //! Market types and symbol information.
 
+use crate::error::UnknownName;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -13,11 +14,14 @@ pub enum MarketType {
     Swap,
 }
 
-impl From<&str> for MarketType {
-    fn from(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "swap" | "futures" | "perp" | "perpetual" => Self::Swap,
-            _ => Self::Spot,
+impl std::str::FromStr for MarketType {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "spot" => Ok(Self::Spot),
+            "swap" | "futures" | "future" | "perp" | "perpetual" | "linear" => Ok(Self::Swap),
+            _ => Err(UnknownName::new("a market type: spot or swap", name)),
         }
     }
 }
@@ -51,6 +55,27 @@ pub enum Interval {
     D1,
     #[serde(rename = "1w")]
     W1,
+}
+
+impl std::str::FromStr for Interval {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "1" | "1m" | "1min" => Ok(Self::M1),
+            "5" | "5m" | "5min" => Ok(Self::M5),
+            "15" | "15m" | "15min" => Ok(Self::M15),
+            "30" | "30m" | "30min" => Ok(Self::M30),
+            "60" | "1h" | "60m" | "60min" => Ok(Self::H1),
+            "240" | "4h" | "240m" | "240min" => Ok(Self::H4),
+            "d" | "1d" => Ok(Self::D1),
+            "w" | "1w" => Ok(Self::W1),
+            _ => Err(UnknownName::new(
+                "an interval: 1m, 5m, 15m, 30m, 1h, 4h, 1d or 1w",
+                name,
+            )),
+        }
+    }
 }
 
 impl Interval {
@@ -157,11 +182,11 @@ mod tests {
 
     #[test]
     fn test_market_type_from_str() {
-        assert_eq!(MarketType::from("spot"), MarketType::Spot);
-        assert_eq!(MarketType::from("swap"), MarketType::Swap);
-        assert_eq!(MarketType::from("futures"), MarketType::Swap);
-        assert_eq!(MarketType::from("perp"), MarketType::Swap);
-        assert_eq!(MarketType::from("perpetual"), MarketType::Swap);
+        assert_eq!("spot".parse::<MarketType>().unwrap(), MarketType::Spot);
+        assert_eq!("swap".parse::<MarketType>().unwrap(), MarketType::Swap);
+        assert_eq!("futures".parse::<MarketType>().unwrap(), MarketType::Swap);
+        assert_eq!("perp".parse::<MarketType>().unwrap(), MarketType::Swap);
+        assert_eq!("perpetual".parse::<MarketType>().unwrap(), MarketType::Swap);
     }
 
     #[test]

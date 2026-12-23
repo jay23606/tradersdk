@@ -76,7 +76,10 @@ impl Credentials {
     /// repeats the key in its error message.
     pub fn scrub(&self, mut text: String) -> String {
         let passphrase = self.passphrase.iter();
-        for secret in [&self.api_key, &self.api_secret].into_iter().chain(passphrase) {
+        for secret in [&self.api_key, &self.api_secret]
+            .into_iter()
+            .chain(passphrase)
+        {
             // A very short value would match ordinary words.
             if secret.0.len() >= 6 && text.contains(&secret.0) {
                 text = text.replace(&secret.0, "<redacted>");

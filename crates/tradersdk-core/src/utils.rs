@@ -1,6 +1,7 @@
 //! Utility functions for exchange operations.
 
 use hmac::{Hmac, Mac};
+use rust_decimal::RoundingStrategy;
 use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -48,13 +49,23 @@ pub fn timestamp_secs() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// Format quantity to exchange precision.
+/// Format a quantity with `precision` decimals, rounded towards zero.
 ///
-/// Truncates (not rounds) the quantity to avoid exceeding limits.
+/// ```
+/// use tradersdk_core::utils::format_quantity;
+///
+/// assert_eq!(format_quantity(0.29, 2), "0.29");
+/// assert_eq!(format_quantity(1.23456789, 4), "1.2345");
+/// ```
 pub fn format_quantity(quantity: f64, precision: u8) -> String {
-    let factor = 10_f64.powi(precision as i32);
-    let truncated = (quantity * factor).floor() / factor;
-    format!("{:.prec$}", truncated, prec = precision as usize)
+    let precision = u32::from(precision);
+    match crate::num::decimal_from_f64(quantity) {
+        Some(quantity) => {
+            let cut = quantity.round_dp_with_strategy(precision, RoundingStrategy::ToZero);
+            format!("{cut:.width$}", width = precision as usize)
+        }
+        None => quantity.to_string(),
+    }
 }
 
 /// Format price to exchange precision.

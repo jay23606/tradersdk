@@ -114,6 +114,9 @@ static TLS: LazyLock<Arc<rustls::ClientConfig>> = LazyLock::new(|| {
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
+    // Named here because a program that also links aws-lc-rs has no default
+    // provider, and rustls panics then. ring is the one reqwest uses.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -136,9 +139,9 @@ impl WsConnection {
         for (name, value) in &config.headers {
             let value = HeaderValue::from_str(value)
                 .map_err(|_| failed(format!("the header {name} has a wrong character")))?;
-            request
-                .headers_mut()
-                .insert(HeaderName::from_static(name), value);
+            let name = HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| failed(format!("{name:?} is not a header")))?;
+            request.headers_mut().insert(name, value);
         }
         let connecting = tokio_tungstenite::connect_async_tls_with_config(
             request,

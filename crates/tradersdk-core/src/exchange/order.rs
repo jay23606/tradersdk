@@ -531,6 +531,16 @@ impl OrderAck {
             ts_us: None,
         }
     }
+
+    /// Whether the order ended without a fill. The exchange took it, and then
+    /// rejected or cancelled it.
+    pub fn died(&self) -> bool {
+        let ended = matches!(
+            self.status,
+            OrderStatus::Rejected | OrderStatus::Cancelled | OrderStatus::Expired
+        );
+        ended && self.filled.unwrap_or_default().is_zero()
+    }
 }
 
 /// Whether an order has a limit price of its own.
@@ -610,7 +620,9 @@ pub(super) fn prepare(
         return Err(unsupported("reduce-only orders".into()));
     }
     if request.position_side.is_some() && !rules.position_side {
-        return Err(unsupported("orders for one side of a hedged account".into()));
+        return Err(unsupported(
+            "orders for one side of a hedged account".into(),
+        ));
     }
     let opens_named_side = matches!(
         (request.position_side, request.side),
@@ -620,7 +632,9 @@ pub(super) fn prepare(
         return Err(invalid(format!(
             "a {} cannot reduce a {} position",
             request.side,
-            request.position_side.map_or(String::new(), |s| s.to_string())
+            request
+                .position_side
+                .map_or(String::new(), |s| s.to_string())
         )));
     }
 
@@ -629,7 +643,9 @@ pub(super) fn prepare(
         if price > Decimal::ZERO {
             Ok(price)
         } else {
-            Err(invalid(format!("the {name} must be above zero, got {price}")))
+            Err(invalid(format!(
+                "the {name} must be above zero, got {price}"
+            )))
         }
     };
     let price = match (is_limit(order_type), request.price) {
@@ -678,6 +694,12 @@ pub(super) fn prepare(
             unsupported("a take profit or a stop loss on spot".into())
         });
     }
+    if has_exits && !rules.attached_exits && order_type != OrderType::Market {
+        // They would be separate orders that close a position nobody has yet.
+        return Err(unsupported(
+            "a take profit or a stop loss on a waiting order".into(),
+        ));
+    }
     let exit = |exit: Option<ExitTrigger>| -> ExchangeResult<Option<ExitTrigger>> {
         let Some(exit) = exit else { return Ok(None) };
         let order_price = match exit.order_price {
@@ -709,7 +731,11 @@ pub(super) fn prepare(
         return Err(invalid(format!(
             "the stop loss, the entry and the take profit of a {} are in the wrong order: {}",
             request.side,
-            ladder.iter().map(Decimal::to_string).collect::<Vec<_>>().join(", ")
+            ladder
+                .iter()
+                .map(Decimal::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
         )));
     }
 
@@ -717,7 +743,9 @@ pub(super) fn prepare(
     let reference = price.or(trigger_price).or(market_price);
     let need_reference = || {
         reference.ok_or_else(|| {
-            invalid(format!("no price of {symbol} to work out the size of the order"))
+            invalid(format!(
+                "no price of {symbol} to work out the size of the order"
+            ))
         })
     };
     let (Amount::Base(asked) | Amount::Quote(asked)) = request.amount;

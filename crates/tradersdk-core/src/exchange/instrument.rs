@@ -102,7 +102,11 @@ impl PriceRule {
 /// Power of ten of the first significant digit: 0 for 5, 2 for 123, -3 for 0.001.
 fn magnitude(value: Decimal) -> i32 {
     let value = value.normalize();
-    let digits = value.mantissa().unsigned_abs().checked_ilog10().unwrap_or(0);
+    let digits = value
+        .mantissa()
+        .unsigned_abs()
+        .checked_ilog10()
+        .unwrap_or(0);
     digits as i32 - value.scale() as i32
 }
 
@@ -548,8 +552,7 @@ mod tests {
         assert_eq!(linear.max_qty, Some(d("100")));
         assert_eq!(linear.notional(d("0.05"), d("60000")), d("3000"));
 
-        let inverse =
-            Instrument::perp("BTCUSD", "BTC", "USD", "BTC").with_contract_size(d("100"));
+        let inverse = Instrument::perp("BTCUSD", "BTC", "USD", "BTC").with_contract_size(d("100"));
         assert_eq!(inverse.kind, InstrumentKind::Inverse);
         assert_eq!(inverse.symbol, "BTC/USD:BTC");
         assert_eq!(plain(inverse.to_contracts(d("500"))), "5");

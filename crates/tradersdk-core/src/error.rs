@@ -1,5 +1,7 @@
 //! The error every exchange call returns.
 
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
 use std::fmt;
 use std::time::Duration;
 
@@ -7,7 +9,8 @@ use std::time::Duration;
 pub type ExchangeResult<T> = Result<T, ExchangeError>;
 
 /// What went wrong, in terms a caller can act on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ErrorKind {
     /// No connection could be made. The request never reached the exchange.
@@ -249,6 +252,41 @@ impl fmt::Debug for ExchangeError {
 }
 
 impl std::error::Error for ExchangeError {}
+
+impl Serialize for ExchangeError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let inner = &self.0;
+        let wait = inner.retry_after.map(|wait| wait.as_micros() as u64);
+        let mut fields = serializer.serialize_struct("ExchangeError", 6)?;
+        fields.serialize_field("kind", &inner.kind)?;
+        fields.serialize_field("exchange", inner.exchange)?;
+        fields.serialize_field("code", &inner.code)?;
+        fields.serialize_field("message", &inner.message)?;
+        fields.serialize_field("client_order_id", &inner.client_order_id)?;
+        fields.serialize_field("retry_after_us", &wait)?;
+        fields.end()
+    }
+}
+
+/// A word that is not one of the names a type has, such as `"up"` for the side
+/// of an order.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{got:?} is not {expected}")]
+pub struct UnknownName {
+    /// What was expected.
+    pub expected: &'static str,
+    /// What came.
+    pub got: String,
+}
+
+impl UnknownName {
+    pub(crate) fn new(expected: &'static str, got: &str) -> Self {
+        Self {
+            expected,
+            got: got.to_string(),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

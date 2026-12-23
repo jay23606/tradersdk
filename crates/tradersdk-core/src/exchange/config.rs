@@ -70,12 +70,7 @@ impl ExchangeConfig {
     ///
     /// Without a test value a testnet config fails: orders meant for a test
     /// must never reach the real market.
-    pub fn choose<T>(
-        &self,
-        exchange: &'static str,
-        live: T,
-        test: Option<T>,
-    ) -> ExchangeResult<T> {
+    pub fn choose<T>(&self, exchange: &'static str, live: T, test: Option<T>) -> ExchangeResult<T> {
         if !self.testnet {
             return Ok(live);
         }
@@ -126,8 +121,14 @@ mod tests {
             config.http_url("https://api.example.com/v5/order?a=1"),
             "http://127.0.0.1:9/v5/order?a=1"
         );
-        assert_eq!(config.http_url("https://api.example.com"), "http://127.0.0.1:9");
-        assert_eq!(config.ws_url("wss://ws.example.com/v5"), "wss://ws.example.com/v5");
+        assert_eq!(
+            config.http_url("https://api.example.com"),
+            "http://127.0.0.1:9"
+        );
+        assert_eq!(
+            config.ws_url("wss://ws.example.com/v5"),
+            "wss://ws.example.com/v5"
+        );
     }
 
     #[test]
@@ -135,6 +136,9 @@ mod tests {
         let config = ExchangeConfig::new(MarketType::Spot).testnet(true);
         let error = config.choose("lbank", "live", None).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
-        assert_eq!(config.choose("bybit", "live", Some("test")).unwrap(), "test");
+        assert_eq!(
+            config.choose("bybit", "live", Some("test")).unwrap(),
+            "test"
+        );
     }
 }
