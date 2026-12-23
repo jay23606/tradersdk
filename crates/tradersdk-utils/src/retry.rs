@@ -4,6 +4,7 @@ use std::future::Future;
 use std::time::Duration;
 use tokio::time::sleep;
 use tracing::warn;
+use tradersdk_core::ExchangeError;
 
 /// Configuration for retry behavior.
 #[derive(Debug, Clone)]
@@ -83,26 +84,52 @@ fn rand_jitter() -> f64 {
     (nanos % 1000) as f64 / 1000.0
 }
 
-/// Retry a fallible async operation with exponential backoff.
+/// What to do after a failed attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retry {
+    /// Give up and return the error.
+    Stop,
+    /// Try again after the usual pause.
+    Backoff,
+    /// Try again, but not before this much time has passed.
+    After(Duration),
+}
+
+impl Retry {
+    /// The answer for an error of an exchange call.
+    ///
+    /// Only errors that say the call had no effect are repeated. An order with
+    /// an unknown outcome is not one of them: a second attempt could place it
+    /// twice.
+    pub fn for_exchange(error: &ExchangeError) -> Self {
+        match error.retry_after() {
+            _ if !error.is_retryable() => Self::Stop,
+            Some(pause) => Self::After(pause),
+            None => Self::Backoff,
+        }
+    }
+}
+
+/// Repeat a failed async operation with growing pauses.
+///
+/// `decide` looks at each error and says whether another attempt makes sense.
+/// When it asks for a pause longer than `max_delay_ms`, the error is returned at
+/// once: trying earlier would only prolong a ban.
 ///
 /// # Example
 /// ```rust,no_run
-/// use tradersdk_utils::{retry_with_backoff, RetryConfig};
+/// use tradersdk_core::exchange::{Exchange, Ticker};
+/// use tradersdk_core::ExchangeResult;
+/// use tradersdk_utils::{retry_with_backoff, Retry, RetryConfig};
 ///
-/// async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// async fn ticker(exchange: &dyn Exchange) -> ExchangeResult<Ticker> {
 ///     let config = RetryConfig::new(3);
-///
-///     let result = retry_with_backoff(&config, || async {
-///         // Some operation that might fail
-///         Ok::<_, Box<dyn std::error::Error>>(42)
-///     }).await?;
-///
-///     assert_eq!(result, 42);
-///     Ok(())
+///     retry_with_backoff(&config, Retry::for_exchange, || exchange.ticker("BTC/USDT")).await
 /// }
 /// ```
 pub async fn retry_with_backoff<F, Fut, T, E>(
     config: &RetryConfig,
+    decide: impl Fn(&E) -> Retry,
     mut operation: F,
 ) -> Result<T, E>
 where
@@ -111,36 +138,34 @@ where
     E: std::fmt::Display,
 {
     let mut attempt = 0;
-
     loop {
-        match operation().await {
+        let error = match operation().await {
             Ok(result) => return Ok(result),
-            Err(e) if attempt < config.max_retries => {
-                let delay = config.delay_for_attempt(attempt);
-                warn!(
-                    "Attempt {} failed: {}. Retrying in {:?}...",
-                    attempt + 1,
-                    e,
-                    delay
-                );
-                sleep(delay).await;
-                attempt += 1;
-            }
-            Err(e) => {
-                warn!(
-                    "All {} attempts failed. Last error: {}",
-                    config.max_retries + 1,
-                    e
-                );
-                return Err(e);
-            }
-        }
+            Err(error) => error,
+        };
+        let usual = config.delay_for_attempt(attempt);
+        let delay = match decide(&error) {
+            _ if attempt >= config.max_retries => None,
+            Retry::Stop => None,
+            Retry::Backoff => Some(usual),
+            Retry::After(pause) if pause > Duration::from_millis(config.max_delay_ms) => None,
+            Retry::After(pause) => Some(usual.max(pause)),
+        };
+        attempt += 1;
+        let Some(delay) = delay else {
+            warn!("Attempt {attempt} failed, giving up: {error}");
+            return Err(error);
+        };
+        warn!("Attempt {attempt} failed: {error}. Next one in {delay:?}");
+        sleep(delay).await;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use tradersdk_core::ErrorKind;
 
     #[test]
     fn test_delay_calculation() {
@@ -167,13 +192,62 @@ mod tests {
         let config = RetryConfig::new(3);
         let mut calls = 0;
 
-        let result = retry_with_backoff(&config, || {
-            calls += 1;
-            async { Ok::<_, &str>(42) }
-        })
+        let result = retry_with_backoff(
+            &config,
+            |_| Retry::Backoff,
+            || {
+                calls += 1;
+                async { Ok::<_, &str>(42) }
+            },
+        )
         .await;
 
         assert_eq!(result, Ok(42));
         assert_eq!(calls, 1);
+    }
+
+    /// How often an operation runs that always fails, and how long it took.
+    async fn attempts(decide: impl Fn(&ExchangeError) -> Retry, error: ExchangeError) -> u32 {
+        let config = RetryConfig {
+            max_retries: 2,
+            base_delay_ms: 1,
+            max_delay_ms: 20,
+            multiplier: 1.0,
+            jitter: 0.0,
+        };
+        let calls = Cell::new(0);
+        let result = retry_with_backoff(&config, decide, || {
+            calls.set(calls.get() + 1);
+            std::future::ready(Err::<(), _>(error.clone()))
+        })
+        .await;
+        assert_eq!(result.unwrap_err().kind(), error.kind());
+        calls.get()
+    }
+
+    #[tokio::test]
+    async fn only_harmless_errors_are_repeated() {
+        for (kind, expected) in [
+            (ErrorKind::Network, 3),
+            (ErrorKind::Unavailable, 3),
+            (ErrorKind::OutcomeUnknown, 1),
+            (ErrorKind::InsufficientFunds, 1),
+            (ErrorKind::Authentication, 1),
+        ] {
+            let error = ExchangeError::new(kind, "test", "");
+            assert_eq!(
+                attempts(Retry::for_exchange, error).await,
+                expected,
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_ban_is_not_waited_out() {
+        for (pause, expected) in [(5, 3), (60_000, 1)] {
+            let error = ExchangeError::rate_limited("test", Some(Duration::from_millis(pause)));
+            assert_eq!(attempts(Retry::for_exchange, error).await, expected);
+        }
     }
 }

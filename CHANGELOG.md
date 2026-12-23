@@ -3,16 +3,33 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-24
+This release prepares every adapter for a new trait. The adapters themselves have not moved yet: their open problems are listed in the issues.
+### Added
+- `Exchange`, the trait that replaces `ExchangeTrader`: decimal sizes and prices, microseconds, typed errors, a client id on every order. An adapter that implements it gets `ExchangeTrader` for free. New calls: balances, positions, fills, open orders, order history, candles, order edits, margin and position mode, account events. (#2, #7)
+- `Instrument`: tick, step, limits and contract size of a market, cached for an hour. Orders are rounded to them, converted from coins to contracts, and refused before sending when they break a rule. (#3)
+- `HttpClient` and `WsConnection` for the adapters: time limits, a check of the HTTP status, pauses after 429 and 418 that all clients of the host respect, repeats for reads only, reconnects with growing pauses, no secrets in errors and logs. (#5)
+- `OrderStatus::Unknown` for a status the adapter does not know. It used to be read as a new order. (#6)
+- The new types are exported from the `tradersdk` crate: `exchange`, `ErrorKind`, `ExchangeResult`, `Credentials`, `Secret`.
 ### Security
 - `tradersdk-api`: every route except the health check needs `Authorization: Bearer <token>` (`TRADERSDK_API_TOKEN`, at least 16 characters; the server does not start without it). Before, anyone who could reach the port could read the balance and change the leverage of a configured account. The server listens on `127.0.0.1` instead of `0.0.0.0` unless `HOST` says otherwise, and sends no CORS headers. (#1)
 - `tradersdk-notifications`: the Telegram bot token and webhook URLs no longer appear in errors, results and logs. `Debug` of `TelegramConfig`, `WebhookConfig`, `ExchangeCredentials` and `BotAccountInfo` hides the secrets. (#12)
 ### Changed
+- **`testnet: true` is an error where the adapter has no test environment:** Gate, KuCoin, MEXC, HTX, Bitget, XT, LBank, WEEX, Bitfinex, BitMart, Ourbit, and spot on BingX and Kraken. Before, the flag was ignored and test orders went to the real market. (#4)
+- `OrderSide`, `PositionSide` and `MarketType` are parsed with `"buy".parse()` and return an error for an unknown word. `From<&str>` is gone: it read any unknown word as a sell, a long or spot. (#6)
+- `ExchangeError` is a struct with a `kind()`, the code of the exchange and the time to wait, not an enum. (#5)
+- `tradersdk-trading`: the PnL and exit grid functions take a `PositionSide` instead of a string. An unknown string counted as a long. (#6)
+- `retry_with_backoff` asks a function what to do with each error. `Retry::for_exchange` repeats only errors after which nothing happened on the exchange, and never an order with an unknown outcome. (#5)
+- `TimeInForce` is written to JSON as `gtc`, `ioc`, `fok` and `gtx`. The old `g_t_c` form is still read. CI now checks that `schemas/` matches the code; the files were out of date and the check itself did not run.
 - `ApiServer::new` takes the access token and returns a `Result`. (#1)
 - `tradersdk-api` tests only bots with `"enabled": true`, answers 400 to an unknown test method or market type, and no longer offers `set_leverage`: a test never changes an account. The health check reports the SDK version. (#1)
 - Notification channels are served at the same time, so a slow one does not delay the others. (#12)
 ### Removed
 - CoinEx: the exchange closed on 2026-12-22 and its API no longer answers. The `tradersdk-coinex` crate, the `coinex` feature, the factory entry, `Exchange::Coinex` and the ticker spec are gone. (#74)
 ### Fixed
+- `format_quantity` rounds down in decimals: 0.29 with 2 digits gave "0.28". (#3)
+- `format_symbol` keeps the quote currency: `BTCUSDC` became `BTCUSDCUSDT`. (#3)
 - Telegram alerts with `<`, `>` or `&` arrive instead of being rejected. HTML tags inside the title or body of a `NotificationMessage` are now shown as text; use `send_text` for markup. (#12)
 - Telegram requests time out after 10 seconds instead of waiting forever. (#12)
 

@@ -4,7 +4,7 @@
   "description": "Order side (buy/sell).",
   "type": "string",
   "enum": [
-    "BUY",
-    "SELL"
+    "buy",
+    "sell"
   ]
 }

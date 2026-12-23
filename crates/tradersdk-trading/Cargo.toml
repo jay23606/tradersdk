@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-trading"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Trading logic: PnL calculators, symbol formatting, position sizing, exit grid"
 

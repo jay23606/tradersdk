@@ -50,6 +50,10 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 | Bitfinex | Bitmart | LBank | Phemex |
 | XT | WEEX | Ourbit | |
 
+`testnet: true` works for Binance, Bybit, OKX, Deribit, Hyperliquid and Phemex, and for
+swaps on BingX and Kraken. Elsewhere `create_trader` returns an error, so an order meant
+for a test never reaches the real market.
+
 Coverage is not uniform — every adapter reports what it actually supports through
 `trader.capabilities()`, so you can check before you call rather than discovering
 at runtime.
@@ -104,6 +108,34 @@ pub trait ExchangeTrader: Send + Sync {
 single call, on exchanges whose API allows it — meaningfully faster than placing
 three separate orders.
 
+## The new trait: `Exchange`
+
+`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. No adapter has moved yet.
+
+```rust
+use tradersdk::exchange::{Amount, Exchange, ExitTrigger, OrderRequest};
+use tradersdk::{ErrorKind, ExchangeResult, OrderSide};
+
+async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
+    let size = Amount::Base("0.01".parse().expect("a number"));
+    let order = OrderRequest::market("BTC/USDT:USDT", OrderSide::Buy, size)
+        .stop_loss(ExitTrigger::market("90000".parse().expect("a number")));
+    match exchange.place_order(&order).await {
+        Ok(placed) => println!("{} {:?}, stop loss {:?}", placed.order_id, placed.status, placed.stop_loss),
+        // The order may exist: look it up by its client id before trying again.
+        Err(error) if error.kind() == ErrorKind::OutcomeUnknown => println!("{:?}", error.client_order_id()),
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+```
+
+- **Sizes and prices are decimals** in coins, rounded to the rules of the instrument. An order that breaks a rule is refused before it is sent. Contracts are converted by the adapter.
+- **Every order has a client id.** When the answer to an order is lost, the error is `OutcomeUnknown` and carries the id. The order is never sent twice.
+- **Errors are typed:** `InsufficientFunds`, `RateLimited` with the time to wait, `Authentication` and so on, with the code of the exchange.
+- **A call the exchange lacks is `Unsupported`,** and `capabilities()` says so in advance.
+- **Times are in microseconds.**
+
 ## Workspace
 
 The SDK is a workspace of small crates. Depend on the `tradersdk` facade for everything,
@@ -111,7 +143,7 @@ or pick individual crates to keep your build lean.
 
 | Crate | Purpose |
 |---|---|
-| `tradersdk-core` | The `ExchangeTrader` trait, shared models, capability reporting |
+| `tradersdk-core` | The `Exchange` and `ExchangeTrader` traits, instruments and order checks, shared models, the HTTP and WebSocket clients of the adapters |
 | `tradersdk-providers` | Exchange registry and the `create_trader` factory |
 | `tradersdk-<exchange>` | One crate per exchange adapter (19 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
@@ -125,7 +157,7 @@ or pick individual crates to keep your build lean.
 | `tradersdk-signal` | Signal parsing and routing |
 | `tradersdk-api` | HTTP API for exercising adapters |
 | `tradersdk-python` | Python bindings via PyO3 |
-| `tradersdk-utils` | Retry, rate limiting, circuit breaking |
+| `tradersdk-utils` | Retry with growing pauses, time helpers |
 | `tradersdk-schema-export` | JSON Schema export for the shared models |
 | `tradersdk-stream` | Stream (stream.marketmaker.cc) as a market data source, with its prices and a live bill (feature `stream`) |
 | `tradersdk-history` | Historical public trades from REST (Binance, OKX, Bitget, Kraken, Bitfinex) for backtests; library and CLI |

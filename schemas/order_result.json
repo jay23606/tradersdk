@@ -94,20 +94,21 @@
       "description": "Order side (buy/sell).",
       "type": "string",
       "enum": [
-        "BUY",
-        "SELL"
+        "buy",
+        "sell"
       ]
     },
     "OrderType": {
       "description": "Order type.",
       "type": "string",
       "enum": [
-        "Market",
-        "Limit",
-        "StopMarket",
-        "StopLimit",
-        "TakeProfitMarket",
-        "TakeProfitLimit"
+        "market",
+        "limit",
+        "stop_market",
+        "stop_limit",
+        "take_profit_market",
+        "take_profit_limit",
+        "trailing_stop"
       ]
     }
   }

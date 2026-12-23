@@ -23,9 +23,9 @@ echo "=== Step 2: Generate Pydantic models from JSON schemas ==="
 
 # Check if datamodel-code-generator is installed
 if ! command -v datamodel-codegen &> /dev/null; then
-    echo "ERROR: datamodel-codegen not found."
-    echo "Install it with: pip install datamodel-code-generator"
-    exit 1
+    echo "Skipped: datamodel-codegen not found, the JSON schemas are done."
+    echo "For the Python models install it: pip install datamodel-code-generator"
+    exit 0
 fi
 
 mkdir -p "$OUTPUT_DIR"

@@ -125,14 +125,18 @@ impl OrderStatus {
 pub enum TimeInForce {
     /// Good Till Cancelled.
     #[default]
+    #[serde(rename = "gtc", alias = "g_t_c")]
     GTC,
     /// Immediate Or Cancel.
+    #[serde(rename = "ioc", alias = "i_o_c")]
     IOC,
     /// Fill Or Kill.
+    #[serde(rename = "fok", alias = "f_o_k")]
     FOK,
     /// Post Only (maker only).
     PostOnly,
     /// Good Till Crossing (same as PostOnly on some exchanges).
+    #[serde(rename = "gtx", alias = "g_t_x")]
     GTX,
 }
 

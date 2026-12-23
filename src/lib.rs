@@ -63,3 +63,4 @@ pub use models::{
     AccountBalance, MarketType, OrderInfo, OrderResult, OrderSide, OrderStatus, OrderType,
     Orderbook, TickerInfo,
 };
+pub use tradersdk_core::{exchange, Credentials, ErrorKind, ExchangeError, ExchangeResult, Secret};

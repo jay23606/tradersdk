@@ -161,7 +161,7 @@
       ]
     },
     "execute_fast_entry": {
-      "description": "Execute listing trade (the main listing bot operation).",
+      "description": "Execute a fast market entry with optional TP/SL.",
       "allOf": [
         {
           "$ref": "#/definitions/CapabilityStatus"
