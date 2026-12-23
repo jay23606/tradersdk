@@ -3,6 +3,16 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+### Security
+- `tradersdk-api`: every route except the health check needs `Authorization: Bearer <token>` (`TRADERSDK_API_TOKEN`, at least 16 characters; the server does not start without it). Before, anyone who could reach the port could read the balance and change the leverage of a configured account. The server listens on `127.0.0.1` instead of `0.0.0.0` unless `HOST` says otherwise, and sends no CORS headers. (#1)
+- `tradersdk-notifications`: the Telegram bot token and webhook URLs no longer appear in errors, results and logs. `Debug` of `TelegramConfig`, `WebhookConfig`, `ExchangeCredentials` and `BotAccountInfo` hides the secrets. (#12)
+### Changed
+- `ApiServer::new` takes the access token and returns a `Result`. (#1)
+- `tradersdk-api` tests only bots with `"enabled": true`, answers 400 to an unknown test method or market type, and no longer offers `set_leverage`: a test never changes an account. The health check reports the SDK version. (#1)
+- Notification channels are served at the same time, so a slow one does not delay the others. (#12)
+### Fixed
+- Telegram alerts with `<`, `>` or `&` arrive instead of being rejected. HTML tags inside the title or body of a `NotificationMessage` are now shown as text; use `send_text` for markup. (#12)
+- Telegram requests time out after 10 seconds instead of waiting forever. (#12)
 
 ## [0.5.0] - 2026-12-15
 ### Added

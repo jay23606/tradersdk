@@ -5,6 +5,7 @@ use crate::{
     WebhookNotifier,
 };
 use anyhow::Result;
+use futures_util::future::join_all;
 use std::collections::HashMap;
 use tracing::{debug, error, info};
 
@@ -83,7 +84,8 @@ impl NotificationManager {
         self.channels.keys().map(|s| s.as_str()).collect()
     }
 
-    /// Send a notification to all channels.
+    /// Send a notification to all channels at the same time, so a slow channel
+    /// does not delay the others.
     pub async fn send_all(
         &self,
         message: &NotificationMessage,
@@ -93,24 +95,18 @@ impl NotificationManager {
             return vec![];
         }
 
-        let mut results = Vec::new();
-
-        for (name, channel) in &self.channels {
+        join_all(self.channels.iter().map(|(name, channel)| async move {
             let result = match channel {
                 Channel::Telegram(notifier) => notifier.send(message).await,
                 Channel::Webhook(notifier) => notifier.send(message).await,
             };
-
-            match result {
-                Ok(r) => results.push((name.clone(), r)),
-                Err(e) => {
-                    error!("Failed to send to channel {}: {}", name, e);
-                    results.push((name.clone(), NotificationResult::failure(&e.to_string())));
-                }
-            }
-        }
-
-        results
+            let result = result.unwrap_or_else(|e| {
+                error!("Failed to send to channel {}: {}", name, e);
+                NotificationResult::failure(&e.to_string())
+            });
+            (name.clone(), result)
+        }))
+        .await
     }
 
     /// Send a notification to a specific channel.

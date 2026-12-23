@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-api"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "HTTP API server for tradersdk — exchange adapter testing"
 
@@ -11,11 +11,17 @@ path = "src/main.rs"
 [dependencies]
 tradersdk-core = { path = "../tradersdk-core" }
 tradersdk-providers = { path = "../tradersdk-providers" }
-axum = { version = "0.7", features = ["ws"] }
-tower-http = { version = "0.5", features = ["cors", "trace"] }
+axum = "0.7"
+tower-http = { version = "0.5", features = ["trace"] }
+subtle = "2"
 tokio = { version = "1.35", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+async-trait = "0.1"
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

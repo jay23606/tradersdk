@@ -194,6 +194,22 @@ for change in detector.detect_changes(fetch_markets().await?) {
 }
 ```
 
+## Adapter test server
+
+`tradersdk-api` runs the read-only calls of an adapter over HTTP: connection, prices, order book, balance, public streams. It works with exchange keys from `config.json`, so it needs an access token, listens on `127.0.0.1` by default and never places orders or changes leverage.
+
+```bash
+export TRADERSDK_API_TOKEN="$(openssl rand -hex 32)"
+CONFIG_PATH=config.json cargo run -p tradersdk-api &
+curl -H "Authorization: Bearer $TRADERSDK_API_TOKEN" http://127.0.0.1:8085/api/v1/exchanges/bots
+```
+
+```json
+{ "bots": [ { "name": "okx-swap", "exchange": "okx", "market_type": "swap", "enabled": true, "api_key": "", "api_secret": "", "api_passphrase": "" } ] }
+```
+
+`HOST` and `PORT` (default `8085`) change the address. The server speaks plain HTTP, so put TLS in front of it before you open it to other machines.
+
 ## Python
 
 Bindings are built with PyO3 and require Python 3.9+.

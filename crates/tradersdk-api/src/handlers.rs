@@ -15,16 +15,24 @@ use tradersdk_providers::{
     create_trader, supported_exchanges, ExchangeCredentials, ExchangeTrader,
 };
 
+/// Builds the adapter a test runs against.
+pub type TraderFactory = Box<
+    dyn Fn(&str, ExchangeCredentials, MarketType) -> anyhow::Result<Arc<dyn ExchangeTrader>>
+        + Send
+        + Sync,
+>;
+
 use crate::config::Config;
 use crate::types::*;
 
-/// Adapter methods available for testing.
+/// Adapter methods available for testing. Calls that change the state of an
+/// account (orders, leverage) do not belong here: a test must be safe to run on
+/// a live account.
 pub const ADAPTER_METHODS: &[&str] = &[
     "test_connection",
     "get_server_time",
     "get_current_price",
     "get_balance",
-    "set_leverage",
     "format_symbol",
     "get_orderbook",
     "test_ws_orderbook",
@@ -41,13 +49,20 @@ pub const ADAPTER_METHODS: &[&str] = &[
 pub struct AppState {
     pub config: RwLock<Config>,
     pub config_path: String,
+    factory: TraderFactory,
 }
 
 impl AppState {
     pub fn new(config: Config, config_path: String) -> Self {
+        Self::with_factory(config, config_path, Box::new(create_trader))
+    }
+
+    /// Use another adapter factory, for example one that returns a mock.
+    pub fn with_factory(config: Config, config_path: String, factory: TraderFactory) -> Self {
         Self {
             config: RwLock::new(config),
             config_path,
+            factory,
         }
     }
 }
@@ -76,8 +91,7 @@ pub async fn list_bots_for_testing(State(state): State<Arc<AppState>>) -> impl I
     let config = state.config.read().await;
 
     let bots: Vec<BotTestInfo> = config
-        .bots
-        .iter()
+        .enabled_bots()
         .map(|bot| BotTestInfo {
             name: bot.name.clone(),
             exchange: bot.exchange.clone(),
@@ -97,11 +111,37 @@ pub async fn test_exchange(
     State(state): State<Arc<AppState>>,
     Json(request): Json<TestExchangeRequest>,
 ) -> impl IntoResponse {
-    let config = state.config.read().await;
+    if let Some(unknown) = request
+        .methods
+        .iter()
+        .find(|m| !ADAPTER_METHODS.contains(&m.as_str()))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ApiResponse::<TestExchangeResponse>::error(format!(
+                "Unknown test method '{unknown}'"
+            ))),
+        );
+    }
 
-    // Find bot configuration
-    let bot = match config.get_bot(&request.bot_name) {
-        Some(bot) => bot.clone(),
+    // Find bot configuration. The lock is not held while the tests run.
+    let bot = state
+        .config
+        .read()
+        .await
+        .get_bot(&request.bot_name)
+        .cloned();
+    let bot = match bot {
+        Some(bot) if !bot.enabled => {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(ApiResponse::<TestExchangeResponse>::error(format!(
+                    "Bot '{}' is disabled in configuration",
+                    request.bot_name
+                ))),
+            );
+        }
+        Some(bot) => bot,
         None => {
             return (
                 StatusCode::NOT_FOUND,
@@ -130,11 +170,19 @@ pub async fn test_exchange(
     // Parse market type
     let market_type = match bot.market_type.to_lowercase().as_str() {
         "spot" => MarketType::Spot,
-        _ => MarketType::Swap,
+        "swap" => MarketType::Swap,
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(ApiResponse::<TestExchangeResponse>::error(format!(
+                    "Unknown market type '{other}', expected 'spot' or 'swap'"
+                ))),
+            );
+        }
     };
 
     // Create trader
-    let trader = match create_trader(&bot.exchange, credentials, market_type) {
+    let trader = match (state.factory)(&bot.exchange, credentials, market_type) {
         Ok(t) => t,
         Err(e) => {
             return (
@@ -151,12 +199,7 @@ pub async fn test_exchange(
     let methods_to_test: Vec<&str> = if request.methods.is_empty() {
         ADAPTER_METHODS.to_vec()
     } else {
-        request
-            .methods
-            .iter()
-            .filter(|m| ADAPTER_METHODS.contains(&m.as_str()))
-            .map(|s| s.as_str())
-            .collect()
+        request.methods.iter().map(|s| s.as_str()).collect()
     };
 
     // Run tests
@@ -222,26 +265,6 @@ async fn run_test_method(
                     Ok(balance) => (
                         true,
                         Some(serde_json::to_value(&balance).unwrap_or_default()),
-                        None,
-                    ),
-                    Err(e) => (false, None, Some(e.to_string())),
-                }
-            }
-        }
-        "set_leverage" => {
-            if !has_credentials {
-                (false, None, Some("Requires API credentials".to_string()))
-            } else if market_type == MarketType::Spot {
-                (
-                    false,
-                    None,
-                    Some("Not available for spot market".to_string()),
-                )
-            } else {
-                match trader.set_leverage(Some(symbol), 10).await {
-                    Ok(success) => (
-                        true,
-                        Some(serde_json::json!({ "leverage_set": success, "leverage": 10 })),
                         None,
                     ),
                     Err(e) => (false, None, Some(e.to_string())),
