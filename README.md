@@ -1,6 +1,6 @@
 # TraderSDK
 
-Unified Rust SDK for cryptocurrency trading. One trait, 20 exchanges, spot and perpetuals.
+Unified Rust SDK for cryptocurrency trading. One trait, 19 exchanges, spot and perpetuals.
 
 ```rust
 use tradersdk::prelude::*;
@@ -34,7 +34,7 @@ Not published to crates.io yet — depend on the repository directly:
 tradersdk = { git = "https://github.com/suenot/tradersdk" }
 ```
 
-Every exchange is behind a feature flag. The default `full` feature pulls all 20; compile only what you use:
+Every exchange is behind a feature flag. The default `full` feature pulls all 19; compile only what you use:
 
 ```toml
 tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = false, features = ["bybit", "binance"] }
@@ -47,8 +47,8 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 | Binance | Bybit | OKX | Gate.io |
 | Bitget | BingX | MEXC | KuCoin |
 | HTX | Kraken | Deribit | Hyperliquid |
-| Bitfinex | Bitmart | CoinEx | LBank |
-| Phemex | XT | WEEX | Ourbit |
+| Bitfinex | Bitmart | LBank | Phemex |
+| XT | WEEX | Ourbit | |
 
 Coverage is not uniform — every adapter reports what it actually supports through
 `trader.capabilities()`, so you can check before you call rather than discovering
@@ -113,7 +113,7 @@ or pick individual crates to keep your build lean.
 |---|---|
 | `tradersdk-core` | The `ExchangeTrader` trait, shared models, capability reporting |
 | `tradersdk-providers` | Exchange registry and the `create_trader` factory |
-| `tradersdk-<exchange>` | One crate per exchange adapter (20 of them) |
+| `tradersdk-<exchange>` | One crate per exchange adapter (19 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
 | `tradersdk-proxy` | Proxy rotation with cooldown, request scheduling |
 | `tradersdk-storage` | In-memory cache with TTL, file persistence |

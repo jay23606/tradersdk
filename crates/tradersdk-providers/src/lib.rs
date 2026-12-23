@@ -60,9 +60,6 @@ pub use tradersdk_bitfinex as bitfinex;
 #[cfg(feature = "bitmart")]
 pub use tradersdk_bitmart as bitmart;
 
-#[cfg(feature = "coinex")]
-pub use tradersdk_coinex as coinex;
-
 #[cfg(feature = "lbank")]
 pub use tradersdk_lbank as lbank;
 
@@ -263,14 +260,6 @@ pub fn create_trader(
             market_type,
         ))),
 
-        #[cfg(feature = "coinex")]
-        "coinex" => Ok(Arc::new(coinex::CoinexTrader::new(
-            &credentials.api_key,
-            &credentials.api_secret,
-            credentials.testnet,
-            market_type,
-        ))),
-
         #[cfg(feature = "lbank")]
         "lbank" => Ok(Arc::new(lbank::LbankTrader::new(
             &credentials.api_key,
@@ -352,9 +341,6 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "bitmart")]
     exchanges.push("bitmart");
-
-    #[cfg(feature = "coinex")]
-    exchanges.push("coinex");
 
     #[cfg(feature = "lbank")]
     exchanges.push("lbank");

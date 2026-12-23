@@ -26,7 +26,6 @@ pub enum Exchange {
     HTX,
     Bitfinex,
     Bitmart,
-    Coinex,
     Lbank,
     Weex,
     Ourbit,
@@ -51,7 +50,6 @@ impl fmt::Display for Exchange {
             Exchange::HTX => write!(f, "htx"),
             Exchange::Bitfinex => write!(f, "bitfinex"),
             Exchange::Bitmart => write!(f, "bitmart"),
-            Exchange::Coinex => write!(f, "coinex"),
             Exchange::Lbank => write!(f, "lbank"),
             Exchange::Weex => write!(f, "weex"),
             Exchange::Ourbit => write!(f, "ourbit"),
@@ -82,7 +80,6 @@ impl Exchange {
             "htx" => Some(Exchange::HTX),
             "bitfinex" => Some(Exchange::Bitfinex),
             "bitmart" => Some(Exchange::Bitmart),
-            "coinex" => Some(Exchange::Coinex),
             "lbank" => Some(Exchange::Lbank),
             "weex" => Some(Exchange::Weex),
             "ourbit" => Some(Exchange::Ourbit),
@@ -232,7 +229,6 @@ mod tests {
         assert_eq!(Exchange::from_str("htx"), Some(Exchange::HTX));
         assert_eq!(Exchange::from_str("bitfinex"), Some(Exchange::Bitfinex));
         assert_eq!(Exchange::from_str("bitmart"), Some(Exchange::Bitmart));
-        assert_eq!(Exchange::from_str("coinex"), Some(Exchange::Coinex));
         assert_eq!(Exchange::from_str("lbank"), Some(Exchange::Lbank));
         assert_eq!(Exchange::from_str("weex"), Some(Exchange::Weex));
         assert_eq!(Exchange::from_str("ourbit"), Some(Exchange::Ourbit));
@@ -293,7 +289,6 @@ mod tests {
         assert_eq!(Exchange::HTX.format_symbol("BTC"), "BTCUSDT");
         assert_eq!(Exchange::Bitfinex.format_symbol("BTC"), "BTCUSDT");
         assert_eq!(Exchange::Bitmart.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Coinex.format_symbol("BTC"), "BTCUSDT");
         assert_eq!(Exchange::Lbank.format_symbol("BTC"), "BTCUSDT");
         assert_eq!(Exchange::Weex.format_symbol("BTC"), "BTCUSDT");
         assert_eq!(Exchange::Ourbit.format_symbol("BTC"), "BTCUSDT");
