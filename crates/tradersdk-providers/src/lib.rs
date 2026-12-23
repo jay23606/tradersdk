@@ -76,8 +76,9 @@ use anyhow::Result;
 use std::sync::Arc;
 use tradersdk_core::models::MarketType;
 
-/// Exchange credentials for API authentication.
-#[derive(Debug, Clone)]
+/// Exchange credentials for API authentication. `Debug` hides the key, the
+/// secret and the passphrase.
+#[derive(Clone)]
 pub struct ExchangeCredentials {
     /// API key.
     pub api_key: String,
@@ -87,6 +88,16 @@ pub struct ExchangeCredentials {
     pub passphrase: Option<String>,
     /// Whether to use testnet.
     pub testnet: bool,
+}
+
+impl std::fmt::Debug for ExchangeCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExchangeCredentials")
+            .field("has_api_key", &!self.api_key.is_empty())
+            .field("has_passphrase", &self.passphrase.is_some())
+            .field("testnet", &self.testnet)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ExchangeCredentials {
@@ -355,4 +366,21 @@ pub fn supported_exchanges() -> Vec<&'static str> {
     exchanges.push("ourbit");
 
     exchanges
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_hides_the_credentials() {
+        let credentials = ExchangeCredentials::new("AAAA-key", "BBBB-secret")
+            .with_passphrase("CCCC-pass")
+            .with_testnet(true);
+        let text = format!("{credentials:?}");
+        assert!(text.contains("testnet: true"), "{text}");
+        for secret in ["AAAA", "BBBB", "CCCC"] {
+            assert!(!text.contains(secret), "{text}");
+        }
+    }
 }

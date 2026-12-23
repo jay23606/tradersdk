@@ -1,6 +1,16 @@
 //! Base notification types.
 
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+/// HTTP client of a notifier. A silent server must not hold an alert forever.
+pub(crate) fn http_client(timeout: Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(timeout.min(Duration::from_secs(5)))
+        .build()
+        .expect("the TLS backend is compiled in")
+}
 
 /// Notification severity level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

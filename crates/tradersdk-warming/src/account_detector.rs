@@ -1,11 +1,12 @@
 use std::collections::HashMap;
+use std::fmt;
 
 use sha2::{Digest, Sha256};
 
 use crate::types::{AccountStats, UniqueAccount};
 
-/// Input information for a bot's exchange account.
-#[derive(Debug, Clone)]
+/// Input information for a bot's exchange account. `Debug` hides the credentials.
+#[derive(Clone)]
 pub struct BotAccountInfo {
     /// Bot name / identifier.
     pub name: String,
@@ -15,6 +16,15 @@ pub struct BotAccountInfo {
     pub api_key: String,
     /// API secret for the exchange account.
     pub api_secret: String,
+}
+
+impl fmt::Debug for BotAccountInfo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BotAccountInfo")
+            .field("name", &self.name)
+            .field("exchange", &self.exchange)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Detects unique exchange accounts from bot configurations.
@@ -141,6 +151,16 @@ mod tests {
             api_key: key.to_string(),
             api_secret: secret.to_string(),
         }
+    }
+
+    #[test]
+    fn debug_hides_the_credentials() {
+        let text = format!("{:?}", make_bot("bot1", "bybit", "key123", "secret123456"));
+        assert!(text.contains("bot1"));
+        assert!(
+            !text.contains("key123") && !text.contains("secret123456"),
+            "{text}"
+        );
     }
 
     #[test]

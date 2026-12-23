@@ -4,10 +4,14 @@ use crate::{NotificationMessage, NotificationResult};
 use anyhow::Result;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::time::Duration;
 use tracing::{debug, error, info};
 
-/// Telegram notifier configuration.
-#[derive(Debug, Clone)]
+const API_URL: &str = "https://api.telegram.org";
+
+/// Telegram notifier configuration. `Debug` hides the bot token.
+#[derive(Clone)]
 pub struct TelegramConfig {
     /// Telegram bot token.
     pub bot_token: String,
@@ -17,6 +21,23 @@ pub struct TelegramConfig {
     pub disable_web_preview: bool,
     /// Whether to disable notifications.
     pub disable_notification: bool,
+    /// Request timeout.
+    pub timeout: Duration,
+    /// Bot API server, for a self-hosted one or for tests.
+    pub api_url: String,
+}
+
+impl fmt::Debug for TelegramConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TelegramConfig")
+            .field("bot_token", &"<hidden>")
+            .field("chat_id", &self.chat_id)
+            .field("disable_web_preview", &self.disable_web_preview)
+            .field("disable_notification", &self.disable_notification)
+            .field("timeout", &self.timeout)
+            .field("api_url", &self.api_url)
+            .finish()
+    }
 }
 
 impl TelegramConfig {
@@ -27,6 +48,8 @@ impl TelegramConfig {
             chat_id,
             disable_web_preview: true,
             disable_notification: false,
+            timeout: Duration::from_secs(10),
+            api_url: API_URL.to_string(),
         }
     }
 }
@@ -40,35 +63,32 @@ pub struct TelegramNotifier {
 impl TelegramNotifier {
     /// Create a new Telegram notifier.
     pub fn new(bot_token: &str, chat_id: i64) -> Self {
-        Self {
-            config: TelegramConfig::new(bot_token, chat_id),
-            client: Client::new(),
-        }
+        Self::from_config(TelegramConfig::new(bot_token, chat_id))
     }
 
     /// Create from config.
     pub fn from_config(config: TelegramConfig) -> Self {
-        Self {
-            config,
-            client: Client::new(),
-        }
+        let client = crate::base::http_client(config.timeout);
+        Self { config, client }
     }
 
     /// Get the API URL for sending messages.
     fn api_url(&self) -> String {
         format!(
-            "https://api.telegram.org/bot{}/sendMessage",
+            "{}/bot{}/sendMessage",
+            self.config.api_url.trim_end_matches('/'),
             self.config.bot_token
         )
     }
 
-    /// Send a message.
+    /// Send a message. Its title and body are shown as they are.
     pub async fn send(&self, message: &NotificationMessage) -> Result<NotificationResult> {
-        let text = message.to_text();
-        self.send_text(&text).await
+        self.send_text(&escape_html(&message.to_text())).await
     }
 
-    /// Send raw text.
+    /// Send text in the Telegram HTML markup. Pass foreign values (symbols,
+    /// error texts) through [`escape_html`]: Telegram rejects the whole message
+    /// on a stray `<` or `&`.
     pub async fn send_text(&self, text: &str) -> Result<NotificationResult> {
         let request = TelegramRequest {
             chat_id: self.config.chat_id,
@@ -85,9 +105,11 @@ impl TelegramNotifier {
             .post(self.api_url())
             .json(&request)
             .send()
-            .await?;
+            .await
+            // The URL holds the bot token.
+            .map_err(reqwest::Error::without_url)?;
 
-        let response_text = response.text().await?;
+        let response_text = response.text().await.map_err(reqwest::Error::without_url)?;
         debug!("Telegram response: {}", response_text);
 
         let result: TelegramResponse = serde_json::from_str(&response_text)?;
@@ -140,11 +162,21 @@ impl TelegramNotifier {
              Side: <b>{}</b>\n\
              Price: <code>{:.4}</code>\n\
              Amount: <code>{:.4}</code>",
-            symbol, side, price, amount
+            escape_html(symbol),
+            escape_html(side),
+            price,
+            amount
         );
 
         self.send_text(&message).await
     }
+}
+
+/// Escape text for the Telegram HTML markup.
+pub fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[derive(Debug, Serialize)]

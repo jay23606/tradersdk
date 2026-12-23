@@ -5,11 +5,13 @@ use anyhow::Result;
 use reqwest::Client;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::fmt;
 use std::time::Duration;
 use tracing::{debug, error, info};
 
-/// Webhook notifier configuration.
-#[derive(Debug, Clone)]
+/// Webhook notifier configuration. `Debug` hides the URL, which usually holds
+/// the access key of the webhook, the signing secret and the header values.
+#[derive(Clone)]
 pub struct WebhookConfig {
     /// Webhook URL.
     pub url: String,
@@ -21,6 +23,18 @@ pub struct WebhookConfig {
     pub retry_count: u32,
     /// Custom headers.
     pub headers: HashMap<String, String>,
+}
+
+impl fmt::Debug for WebhookConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebhookConfig")
+            .field("url", &"<hidden>")
+            .field("signed", &self.secret.is_some())
+            .field("timeout", &self.timeout)
+            .field("retry_count", &self.retry_count)
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 impl WebhookConfig {
@@ -63,22 +77,12 @@ pub struct WebhookNotifier {
 impl WebhookNotifier {
     /// Create a new webhook notifier.
     pub fn new(url: &str) -> Self {
-        Self {
-            config: WebhookConfig::new(url),
-            client: Client::builder()
-                .timeout(Duration::from_secs(10))
-                .build()
-                .unwrap_or_default(),
-        }
+        Self::from_config(WebhookConfig::new(url))
     }
 
     /// Create from config.
     pub fn from_config(config: WebhookConfig) -> Self {
-        let client = Client::builder()
-            .timeout(config.timeout)
-            .build()
-            .unwrap_or_default();
-
+        let client = crate::base::http_client(config.timeout);
         Self { config, client }
     }
 
@@ -139,6 +143,8 @@ impl WebhookNotifier {
                     }
                 }
                 Err(e) => {
+                    // The URL often holds the access key of the webhook.
+                    let e = e.without_url();
                     error!("Webhook request failed: {}", e);
 
                     if attempts >= max_attempts {

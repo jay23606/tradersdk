@@ -8,6 +8,9 @@ mod manager;
 mod telegram;
 mod webhook;
 
+#[cfg(test)]
+mod tests;
+
 pub use base::*;
 pub use manager::*;
 pub use telegram::*;

@@ -2,9 +2,12 @@
 members = ["crates/*"]
 resolver = "2"
 
+[workspace.package]
+version = "0.5.0"
+
 [package]
 name = "tradersdk"
-version = "0.5.0"
+version.workspace = true
 edition = "2021"
 authors = ["suenot"]
 description = "High-performance Rust SDK for cryptocurrency trading across multiple exchanges"
