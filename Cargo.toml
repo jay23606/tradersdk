@@ -22,7 +22,7 @@ readme = "README.md"
 default = ["full"]
 
 # All available exchanges
-full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "bitmart", "coinex", "lbank", "weex", "ourbit"]
+full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "bitmart", "lbank", "weex", "ourbit"]
 
 # Individual exchanges — propagate to tradersdk-providers features
 bybit = ["tradersdk-providers/bybit"]
@@ -41,7 +41,6 @@ xt = ["tradersdk-providers/xt"]
 htx = ["tradersdk-providers/htx"]
 bitfinex = ["tradersdk-providers/bitfinex"]
 bitmart = ["tradersdk-providers/bitmart"]
-coinex = ["tradersdk-providers/coinex"]
 lbank = ["tradersdk-providers/lbank"]
 weex = ["tradersdk-providers/weex"]
 ourbit = ["tradersdk-providers/ourbit"]

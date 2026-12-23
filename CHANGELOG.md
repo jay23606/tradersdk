@@ -10,6 +10,8 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `ApiServer::new` takes the access token and returns a `Result`. (#1)
 - `tradersdk-api` tests only bots with `"enabled": true`, answers 400 to an unknown test method or market type, and no longer offers `set_leverage`: a test never changes an account. The health check reports the SDK version. (#1)
 - Notification channels are served at the same time, so a slow one does not delay the others. (#12)
+### Removed
+- CoinEx: the exchange closed on 2026-12-22 and its API no longer answers. The `tradersdk-coinex` crate, the `coinex` feature, the factory entry, `Exchange::Coinex` and the ticker spec are gone. (#74)
 ### Fixed
 - Telegram alerts with `<`, `>` or `&` arrive instead of being rejected. HTML tags inside the title or body of a `NotificationMessage` are now shown as text; use `send_text` for markup. (#12)
 - Telegram requests time out after 10 seconds instead of waiting forever. (#12)
