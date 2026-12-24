@@ -1,10 +1,16 @@
-//! Deribit exchange adapter.
+//! Deribit for tradersdk: spot and perpetual contracts, inverse and linear.
 //!
-//! This module provides trading functionality for the Deribit exchange.
-//! Deribit is a major derivatives exchange focusing on BTC and ETH options/futures.
+//! [`DeribitTrader`] implements `tradersdk_core::exchange::Exchange`, and
+//! [`MarketStreamService`] gives public trades and order books.
 
-mod client;
-pub mod models;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
+mod orders;
+mod trader;
+mod wire;
 
-pub use client::DeribitTrader;
-pub use models::*;
+pub use market_stream::MarketStreamService;
+pub use trader::DeribitTrader;
