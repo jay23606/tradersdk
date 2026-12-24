@@ -15,7 +15,10 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `tradersdk-storage`: `PriceCache` takes the time of a price in microseconds and refuses a price older than the stored one. `TradeRecord` has a `PositionSide` and times in microseconds; `realized_pnl` is before fees and `net_pnl()` after them; `profit_factor` is `None` without losses. (#9, #10)
 - `tradersdk-trading`: `calculate_limit_orders_grid` works in decimals, follows the rules of the instrument and returns an error for a grid that cannot be placed. `format_symbol_for_exchange` and `extract_base_symbol` return an error for a text that is not a pair, an unknown exchange and a market the exchange does not have. (#9)
 - `tradersdk-leverage-cache`: `last_refresh_us` replaces the time in seconds. (#10)
+- Stream: a `Gap` without numbers says that a book is out of date for now, because the broker is not connected or nobody serves snapshots of the symbol. `Reconnected` says that the broker is back; a snapshot of every book follows. (#13)
 ### Fixed
+- Stream: a book no longer goes on from a snapshot that is too old. Changes that arrive before the snapshot are held and applied after it, so none is missed. (#13)
+- Stream: a symbol without a snapshot no longer stops the trades and books of the other symbols. (#13)
 - Signals: a full cache no longer forgets a message when a known one comes again, and its work per message no longer grows with its size. (#11)
 - `tradersdk-price-cache`: updating one price no longer makes the day-old price of another coin look fresh. Saves at the same time no longer damage the file, and a price that is not a number no longer makes it unreadable. (#10)
 - `tradersdk-storage`: a full `MemoryCache` drops the oldest entry, not a random one. `FileStorage` replaces a file in one step, and a key cannot name a file outside its directory. (#10)

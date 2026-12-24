@@ -1,6 +1,8 @@
-//! End to end against a real NATS server: a fake edge publishes and serves snapshots,
-//! the client reads through the TraderSDK trait. Runs when STREAM_TEST_NATS_URL is set
-//! (for example a local `nats-server -p 14222`), skipped otherwise.
+//! End to end: a fake edge publishes and serves snapshots, the client reads through the
+//! TraderSDK trait. Runs against the NATS server at STREAM_TEST_NATS_URL (for example a
+//! local `nats-server -p 14222`) when it is set, otherwise against the small one in `fake`.
+
+mod fake;
 
 use futures_util::StreamExt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -59,11 +61,9 @@ async fn next(rx: &mut tokio::sync::mpsc::Receiver<MarketDataEvent>) -> MarketDa
 }
 
 #[tokio::test]
-async fn subscribe_resync_and_gap_through_a_real_broker() {
-    let Ok(url) = std::env::var("STREAM_TEST_NATS_URL") else {
-        eprintln!("STREAM_TEST_NATS_URL not set: skipped");
-        return;
-    };
+async fn subscribe_resync_and_gap_through_a_broker() {
+    let broker = fake::Broker::start().await;
+    let url = std::env::var("STREAM_TEST_NATS_URL").unwrap_or_else(|_| broker.url());
     let edge = async_nats::connect(&url).await.unwrap();
     let book_subject = subject("binance", "spot", "BTCUSDT", Kind::Book).unwrap();
     let trade_subject = subject("binance", "spot", "BTCUSDT", Kind::Trade).unwrap();

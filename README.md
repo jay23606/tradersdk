@@ -172,7 +172,7 @@ or pick individual crates to keep your build lean.
 
 ## Stream
 
-[Stream](https://stream.marketmaker.cc) delivers exchange trades and order books from servers next to the exchanges. In TraderSDK it is one more `MarketDataStream`: the bot code that reads Binance directly reads Stream after one changed constructor, with the same events, the same book snapshot first, and the same `Gap` on a lost message followed by a fresh snapshot.
+[Stream](https://stream.marketmaker.cc) delivers exchange trades and order books from servers next to the exchanges. In TraderSDK it is one more `MarketDataStream`: the bot code that reads Binance directly reads Stream after one changed constructor, with the same events, the same book snapshot first, and the same `Gap` on a lost message followed by a fresh snapshot. After a `Gap` no change of that book comes before the snapshot. A `Gap` without numbers means the book is out of date for now: the connection is lost, or nobody serves snapshots of this symbol. The client keeps trying, and the other symbols go on. After an outage it sends `Reconnected` and a fresh snapshot of every book.
 
 ```toml
 tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = false, features = ["stream"] }
