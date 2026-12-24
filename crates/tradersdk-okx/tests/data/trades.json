@@ -1,0 +1,33 @@
+{
+ "code": "0",
+ "data": [
+  {
+   "instId": "BTC-USDT-SWAP",
+   "tradeId": "3345101355",
+   "px": "48223",
+   "sz": "0.84",
+   "side": "sell",
+   "ts": "1798106474486",
+   "source": "0"
+  },
+  {
+   "instId": "BTC-USDT-SWAP",
+   "tradeId": "3345101354",
+   "px": "48223.1",
+   "sz": "36.32",
+   "side": "buy",
+   "ts": "1798106474461",
+   "source": "0"
+  },
+  {
+   "instId": "BTC-USDT-SWAP",
+   "tradeId": "3345101353",
+   "px": "48223.1",
+   "sz": "25.5",
+   "side": "buy",
+   "ts": "1798106474461",
+   "source": "0"
+  }
+ ],
+ "msg": ""
+}
