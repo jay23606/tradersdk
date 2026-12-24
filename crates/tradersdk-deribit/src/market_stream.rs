@@ -44,7 +44,8 @@ const STABLE: Duration = Duration::from_secs(60);
 /// The stream connects again by itself, and asks for a new order book when
 /// updates are missing. It ends when the reader has gone, and when Deribit
 /// refuses a subscription, for example to an unknown symbol: the reason is in
-/// the log.
+/// the log. Spot pairs routed to Coinbase have no public trades, so ask for
+/// their order books alone.
 #[derive(Debug, Clone)]
 pub struct MarketStreamService {
     market_type: MarketType,
