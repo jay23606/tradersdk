@@ -276,3 +276,26 @@ async fn a_call_the_market_lacks_is_unsupported() {
     assert!(!swap.capabilities().has(Capability::OrderHistory));
     assert!(server.requests().is_empty());
 }
+
+#[tokio::test]
+async fn an_order_sent_over_the_socket_is_not_sent_again() {
+    // The first order is refused, the second gets no answer.
+    let (server, socket, kraken) = kraken_ws(MarketType::Spot, |frame| {
+        let price = frame["params"]["limit_price"].to_string();
+        match price.as_str() {
+            "40000" => vec![denial(frame, "EOrder:Insufficient funds")],
+            _ => Vec::new(),
+        }
+    })
+    .await;
+    kraken.connect_orders().await.unwrap();
+
+    let refused = limit("BTC/USD", OrderSide::Buy, "0.001", "40000");
+    let error = kraken.place_order(&refused).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InsufficientFunds);
+
+    let silent = limit("BTC/USD", OrderSide::Buy, "0.001", "41000");
+    assert!(kraken.place_order(&silent).await.is_err());
+    assert_eq!(sent(&socket, "add_order").len(), 2);
+    assert!(server.requests_to("POST", ADD).is_empty());
+}
