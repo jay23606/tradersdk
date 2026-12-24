@@ -59,9 +59,6 @@ pub use tradersdk_htx as htx;
 #[cfg(feature = "bitfinex")]
 pub use tradersdk_bitfinex as bitfinex;
 
-#[cfg(feature = "bitmart")]
-pub use tradersdk_bitmart as bitmart;
-
 #[cfg(feature = "lbank")]
 pub use tradersdk_lbank as lbank;
 
@@ -127,14 +124,10 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// HTX, Hyperliquid, KuCoin, MEXC, OKX, Phemex and XT have moved.
-///
 /// # Errors
 ///
-/// [`ErrorKind::Unsupported`] for an unknown name, for an adapter that has only
-/// the old interface so far (use [`create_trader`]), and for a test account where
-/// the exchange has no test environment.
+/// [`ErrorKind::Unsupported`] for an unknown name, for an exchange whose feature
+/// is off, and for a test account where the exchange has no test environment.
 pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>> {
     let name = name.to_lowercase();
     match name.as_str() {
@@ -167,15 +160,32 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
 
+        #[cfg(feature = "kraken")]
+        "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
+
+        #[cfg(feature = "bitfinex")]
+        "bitfinex" => Ok(Arc::new(bitfinex::BitfinexTrader::with_config(config)?)),
+
+        #[cfg(feature = "bingx")]
+        "bingx" => Ok(Arc::new(bingx::BingxTrader::with_config(config)?)),
+
+        #[cfg(feature = "deribit")]
+        "deribit" => Ok(Arc::new(deribit::DeribitTrader::with_config(config)?)),
+
+        #[cfg(feature = "lbank")]
+        "lbank" => Ok(Arc::new(lbank::LbankTrader::with_config(config)?)),
+
+        #[cfg(feature = "weex")]
+        "weex" => Ok(Arc::new(weex::WeexTrader::with_config(config)?)),
+
+        #[cfg(feature = "ourbit")]
+        "ourbit" => Ok(Arc::new(ourbit::OurbitTrader::with_config(config)?)),
+
         #[cfg(feature = "xt")]
         "xt" => Ok(Arc::new(xt::XtTrader::with_config(config)?)),
 
         name => {
-            let market = config.market_type;
-            let message = match supported_exchanges().contains(&name) {
-                true => format!("{name} {market} has only the old interface, see create_trader"),
-                false => format!("no exchange with the name {name:?}"),
-            };
+            let message = format!("no exchange with the name {name:?}, or its feature is off");
             Err(ExchangeError::unsupported("tradersdk", message))
         }
     }
@@ -184,10 +194,10 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 /// Whether the adapter sends its requests to a test environment when asked to.
 fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
     match exchange {
-        "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex" => {
-            true
-        }
-        "bingx" | "kraken" => market_type == MarketType::Swap,
+        // Bitfinex has its test pairs on the same hosts, only those are listed then.
+        "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex"
+        | "bitfinex" => true,
+        "bingx" | "weex" => market_type == MarketType::Swap,
         _ => false,
     }
 }
@@ -338,15 +348,6 @@ pub fn create_trader(
             market_type,
         ))),
 
-        #[cfg(feature = "bitmart")]
-        "bitmart" => Ok(Arc::new(bitmart::BitmartTrader::new(
-            &credentials.api_key,
-            &credentials.api_secret,
-            credentials.passphrase.as_deref(),
-            credentials.testnet,
-            market_type,
-        ))),
-
         #[cfg(feature = "lbank")]
         "lbank" => Ok(Arc::new(lbank::LbankTrader::new(
             &credentials.api_key,
@@ -426,9 +427,6 @@ pub fn supported_exchanges() -> Vec<&'static str> {
     #[cfg(feature = "bitfinex")]
     exchanges.push("bitfinex");
 
-    #[cfg(feature = "bitmart")]
-    exchanges.push("bitmart");
-
     #[cfg(feature = "lbank")]
     exchanges.push("lbank");
 
@@ -461,22 +459,11 @@ mod tests {
     fn exchanges_are_created_by_name() {
         let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
         for name in supported_exchanges() {
-            match create(name) {
-                Ok(exchange) => assert_eq!(exchange.name(), name),
-                Err(error) => {
-                    assert_eq!(error.kind(), ErrorKind::Unsupported);
-                    assert!(error.message().contains("create_trader"), "{error}");
-                }
-            }
+            let exchange = create(name).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(exchange.name(), name);
         }
         #[cfg(feature = "bybit")]
         assert!(create("Bybit").is_ok());
-        #[cfg(feature = "binance")]
-        assert!(create("binance").is_ok());
-        #[cfg(feature = "bitget")]
-        assert!(create("bitget").is_ok());
-        #[cfg(feature = "phemex")]
-        assert!(create("phemex").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
@@ -498,7 +485,7 @@ mod tests {
                 refused.push((name, market));
             }
         }
-        for name in ["kucoin", "mexc", "htx", "lbank", "xt"] {
+        for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit"] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
             }

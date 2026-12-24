@@ -8,6 +8,7 @@ use tradersdk_core::exchange::{
     Amount, Capability, EntryRequest, ErrorKind, Exchange, ExitTrigger, Interval, MarketType,
     OrderId, OrderRequest, OrderSide, OrderStatus, PositionSide, TriggerBy,
 };
+use tradersdk_core::models::TimeInForce;
 use tradersdk_testkit::{Answer, MockHttp, Request};
 use tradersdk_xt::XtTrader;
 

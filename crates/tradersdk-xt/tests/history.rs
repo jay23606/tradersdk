@@ -246,9 +246,9 @@ async fn contract_fills_are_read_over_pages_and_take_their_side_from_the_order()
     );
 }
 
-/// XT gives the last 1000 candles of the asked range, newest first.
-/// As XT does: only candles closed by `endTime` (or the forming one when that
-/// lies ahead), the last `limit` of them, and `startTime` for spot alone.
+/// The server answers as XT does: only candles closed by `endTime`, or also the
+/// forming one when that lies ahead or is not named, and the last `limit` of
+/// them, newest first. It heeds `startTime` for spot alone.
 #[tokio::test]
 async fn candles_are_read_over_pages() {
     for (market, path, symbol) in [
@@ -260,7 +260,7 @@ async fn candles_are_read_over_pages() {
         let first = newest - 2_499 * HOUR;
         server.on_fn("GET", path, move |request| {
             let now = timestamp_ms();
-            let end = number(request.field("endTime")).unwrap();
+            let end = number(request.field("endTime")).unwrap_or(i64::MAX);
             let start = match market {
                 MarketType::Spot => number(request.field("startTime")).unwrap_or(0),
                 MarketType::Swap => 0,

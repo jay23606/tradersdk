@@ -1,0 +1,30 @@
+{
+ "code": 200,
+ "message": "Success",
+ "data": {
+  "list": [
+   {
+    "symbol": "BTCUSDT",
+    "indexPrice": "48359.0",
+    "markPrice": "48334.1",
+    "fundingRate": "0.0001",
+    "lastPrice": "48333.8",
+    "highestPrice24": "49945.7",
+    "lowestPrice24": "46826.2",
+    "volume24": "6734.7869",
+    "turnover24": "324780609.8730",
+    "openPrice24": "47078.5",
+    "openInterest": "4252.9254",
+    "bid1Price": "48333.7",
+    "bid1Size": "14.4837",
+    "ask1Price": "48333.8",
+    "ask1Size": "34.5901",
+    "ts": "1798141430684",
+    "fundingRateInterval": 8,
+    "nextFundingRateTime": "1798156800000",
+    "price24hPcnt": "0.02666398"
+   }
+  ]
+ },
+ "extras": null
+}

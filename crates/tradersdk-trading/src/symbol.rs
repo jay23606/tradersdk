@@ -27,7 +27,6 @@ pub enum Exchange {
     XT,
     HTX,
     Bitfinex,
-    Bitmart,
     Lbank,
     Weex,
     Ourbit,
@@ -56,7 +55,7 @@ pub enum FormatError {
 
 impl Exchange {
     /// Every exchange.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 18] = [
         Self::Bybit,
         Self::Binance,
         Self::BingX,
@@ -72,7 +71,6 @@ impl Exchange {
         Self::XT,
         Self::HTX,
         Self::Bitfinex,
-        Self::Bitmart,
         Self::Lbank,
         Self::Weex,
         Self::Ourbit,
@@ -96,7 +94,6 @@ impl Exchange {
             Exchange::XT => "xt",
             Exchange::HTX => "htx",
             Exchange::Bitfinex => "bitfinex",
-            Exchange::Bitmart => "bitmart",
             Exchange::Lbank => "lbank",
             Exchange::Weex => "weex",
             Exchange::Ourbit => "ourbit",
@@ -134,11 +131,11 @@ impl Exchange {
 
     fn spot(self, base: &str, quote: &str) -> Result<String, &'static str> {
         Ok(match self {
-            Self::Binance | Self::Bybit | Self::Bitget | Self::MEXC | Self::Weex => {
+            Self::Binance | Self::Bybit | Self::Bitget | Self::MEXC | Self::Weex | Self::Ourbit => {
                 format!("{base}{quote}")
             }
             Self::OKX | Self::Kucoin | Self::BingX => format!("{base}-{quote}"),
-            Self::Gate | Self::Bitmart | Self::Deribit => format!("{base}_{quote}"),
+            Self::Gate | Self::Deribit => format!("{base}_{quote}"),
             Self::HTX => format!("{base}{quote}").to_lowercase(),
             Self::Lbank | Self::XT => format!("{base}_{quote}").to_lowercase(),
             Self::Phemex => format!("s{base}{quote}"),
@@ -155,7 +152,6 @@ impl Exchange {
             Self::Hyperliquid => {
                 return Err("its spot pairs have numbers, see its instrument list")
             }
-            Self::Ourbit => return Err("the adapter trades perpetuals only"),
         })
     }
 
@@ -170,7 +166,6 @@ impl Exchange {
             | Self::Bybit
             | Self::Bitget
             | Self::Phemex
-            | Self::Bitmart
             | Self::Lbank
             | Self::Weex => format!("{base}{quote}"),
             Self::OKX => format!("{base}-{quote}-SWAP"),
@@ -194,18 +189,15 @@ impl Exchange {
             Self::Bybit | Self::Bitget => format!("{base}USD"),
             Self::OKX => format!("{base}-USD-SWAP"),
             Self::BingX | Self::HTX => format!("{base}-USD"),
-            Self::Gate | Self::MEXC => format!("{base}_USD"),
+            Self::Gate | Self::MEXC | Self::Ourbit => format!("{base}_USD"),
             Self::XT => format!("{base}_usd").to_lowercase(),
             Self::Kucoin => format!("{}USDM", xbt(base)),
             Self::Deribit => format!("{base}-PERPETUAL"),
             Self::Kraken => format!("PI_{}USD", xbt(base)),
             Self::Phemex => return Err("its names in USD are irregular, see the instrument list"),
-            Self::Bitfinex
-            | Self::Bitmart
-            | Self::Hyperliquid
-            | Self::Lbank
-            | Self::Weex
-            | Self::Ourbit => return Err("no perpetual that settles in its coin"),
+            Self::Bitfinex | Self::Hyperliquid | Self::Lbank | Self::Weex => {
+                return Err("no perpetual that settles in its coin")
+            }
         })
     }
 }
@@ -306,7 +298,6 @@ mod tests {
     }
 
     /// Names read from the public market lists of the exchanges in December 2026.
-    /// Those of BitMart and Ourbit come from their adapters.
     #[test]
     fn names_match_the_exchanges() {
         // BTC/USDT, BTC/USDC, BTC/USDT:USDT, BTC/USDC:USDC, BTC/USD:BTC
@@ -373,10 +364,6 @@ mod tests {
                 ["tBTCUST", "tBTCUDC", "tBTCF0:USTF0", "tBTCF0:UDCF0", NONE],
             ),
             (
-                "bitmart",
-                ["BTC_USDT", "BTC_USDC", "BTCUSDT", "BTCUSDC", NONE],
-            ),
-            (
                 "lbank",
                 ["btc_usdt", "btc_usdc", "BTCUSDT", "BTCUSDC", NONE],
             ),
@@ -386,7 +373,10 @@ mod tests {
             ),
             ("weex", ["BTCUSDT", "BTCUSDC", "BTCUSDT", "BTCUSDC", NONE]),
             ("hyperliquid", [NONE, NONE, NONE, "BTC", NONE]),
-            ("ourbit", [NONE, NONE, "BTC_USDT", "BTC_USDC", NONE]),
+            (
+                "ourbit",
+                ["BTCUSDT", "BTCUSDC", "BTC_USDT", "BTC_USDC", "BTC_USD"],
+            ),
         ] {
             let exchange: Exchange = exchange.parse().unwrap();
             let names = [

@@ -1,0 +1,8346 @@
+{
+ "assets": [
+  {
+   "asset": "BTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USDT",
+   "marginAvailable": true
+  },
+  {
+   "asset": "ETH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BGB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ETC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUSDT",
+   "marginAvailable": true
+  },
+  {
+   "asset": "DOGE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XRP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BNB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MATIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ADA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RNDR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHIB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USDC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PEPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LINA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AAVE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CFX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WAVES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COMP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DYDX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MASK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ENJ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FXS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INJ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LINK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AXS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANTOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LDO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MTL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IMX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUSHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OCEAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MANA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLUR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FTM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ID",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AGIX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LRC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WOO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GRT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NKN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARPA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GALA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PEOPLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KEY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AGLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALICE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AUDIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "C98",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1INCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALCX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AUCTION",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BADGER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BETA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BICO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COMBO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DUSK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLUX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LITOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LPT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LQTY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MDT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NMR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OMG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PENDLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RAD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RLC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RPL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SNX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SSV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUPER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "API3",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CYBER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000PEPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XLM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ICP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ATOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RUNE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XMR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DASH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KSM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GMX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EGLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LUNA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YGG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SFP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LEVER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STXOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARKM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAGIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KNC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SEI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALPHAOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SXP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ROSE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HBAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EDU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KAVA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORDI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GTCOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000FLOKI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000SHIB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PYTH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ETHW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000SATS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000RATS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JTO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIGTIME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BSV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NFP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POWR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000BONK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WXT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MANTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ONDO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIAOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JUP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DYM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LUNC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GLMR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CELO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STRK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GLM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XAUT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EURT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WIF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIXEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PORTAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLERF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AEVO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZETA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ETHFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "METIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ONE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "THETA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MINA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ENS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QTUM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STORJ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PERP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZRX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLOW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CELR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RSS3",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POLYX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HIFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TURBO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORBS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CORE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LSK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RVN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOVR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OGN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JOE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FRONT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RDNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOOK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XEM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ENA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "W",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COTI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPELL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CTSI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CVX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XTZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JASMY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PHB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CVC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REEF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CKB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TNSR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAGA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IOTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ICX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IOST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IOTX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KLAY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "T",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RSR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OMNI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RAY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AXL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POPCAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MERL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZENT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GNO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZERO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VGX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAFE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DRIFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CANTO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BRETT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GROK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PHA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MON_OLD123",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OSMO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NYAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CTK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NTRN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ONG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VELO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VTHO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STETH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZKJ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ULTI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GME_OLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HIGH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAIKO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WOJAK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NULS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAVIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAGA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ATH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RIF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STEEM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COOKIE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PONKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BEER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OXT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALPACA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LISTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PRCL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MYRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PAXG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RONIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLAST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AKRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ILV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TWT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BNX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NRN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOBILE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZBCN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BEAMX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZKF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FITFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FOXY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WAXP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MUBI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TOMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TOKEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STPT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VANRY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CSPR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VRA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEGEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CEEK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XVS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AGI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZEUS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEXO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEXEOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STMX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOCA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BONE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DMAIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XVG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAPO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOBA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ONT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SWEAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KDA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DENT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TLM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BSW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIGHT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UXLINK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLOUD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BANANA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DODOX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GODS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LOOKS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XRD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ATA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1CAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CETUS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IDEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FORTH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XNO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RARE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MASA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DATA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RENDER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MANEKI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BENDOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LRDS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "G",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PENGOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MYRIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVAIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZKL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "A8",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LOOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FUN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SCRT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "L3",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AERO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIOZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIXFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AKT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BCCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BILLY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SANTOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HARD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CVP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FOR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CTXC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QKC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DCR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GNS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IRIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DAO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AERGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XCN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PROM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MBL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SCA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEIRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FTN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAGATRUMP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOTHER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PDA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NPC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LTO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FTT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MIGGLES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KP3R",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAZIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LOKA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MLN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PROS_OLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PYR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QUICK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TKO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALPINE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ERN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EPX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RUNECOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SYN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TFUEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SYS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CATDOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BURGER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOGS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEIROETH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARDR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ATM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHESS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CITY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CREAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FARM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIDA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GHST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HIVE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JUV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KMD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIVX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PSG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PUNDIX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DAG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MBOX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VOXEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UTK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VIDT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VITE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUNDOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TROY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WING",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORDER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VISTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PORTO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STRAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VIB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PEPECOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SILLY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CATI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOCIAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BRISE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UBOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HMSTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ICE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RACA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QUBIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CATE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOODENG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EGP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAMB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALEO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EIGEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIRE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOMINING",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LOGX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLORE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CARV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KMNO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CATS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SCR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HIPPO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LUMIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PUFFER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GEMS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ULTIMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DBR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SWELL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TLOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TUBES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BSTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOCHU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "X",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CROS_OLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VIRTUAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GRASS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARCA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LUCE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KAIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARTYOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SMILE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEEP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DADDY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PNUT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PAAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRIAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PEAQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HAPPY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FARTCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHOGGOTH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOGEGOV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HUND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USUAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZRC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEMEFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MORPHO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHILLGUY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAJOR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FWOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RADAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "THE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MODE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XDC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SNEK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NAKA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DSYNC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ROOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIXBT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLANKER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BZZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PHIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MVL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CFGOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HEART",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CPOOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SWFTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUPRA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TOSHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZEREBRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOVE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SCIHUB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WILD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GHX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POLS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CGPT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KOMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SEND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STNK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MONKY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLUE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOATS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GEAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VANAOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XION",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SYRUP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PENGU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MNRY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ISLAND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AI16ZELIZA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BORA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STREAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRUST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AI16Z",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORCA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FUEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EARNM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KIMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MPLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GRIFFAIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HYPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANDYETH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAMO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VSG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GIGA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NIKO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZCX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "URO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ERT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PURR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PEPU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VVAIFU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BARSIK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TEVA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OGC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AURORA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOODENGETH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LINGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FRED",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KEKIUS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GAMEVIRTUAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LOFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAOCAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PHNIX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SWARMS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEIROCTO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOON123",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RIFSOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVAAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PUMPAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SONIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "S",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHEEMS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GALAXIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SWAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HINT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIPUMP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BUTTHOLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AKUMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GINNAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DUKO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOVRN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VELODROME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SQT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "F",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LLM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INSN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BUZZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "D",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CBK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TUP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BULLY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RBNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NAVX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OVER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AZERO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AITECH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALPH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MICHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GLQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZIG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XPR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIPPIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POWER_SPOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KASTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APEPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COOK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TALENT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIRATE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OPEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XTER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LMWR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WUF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VRTX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BABYSHARK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELIZA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SYNTH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEVVE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PROPC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DUCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BSX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GPS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BANANAS31",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AGIXT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MXNA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KEYCAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOLV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLAY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRUMP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GRPH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MELANIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PRIME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BGSC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WMTXCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHRUB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BERT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CULT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TREAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SQD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PLUME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "U2U",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DMTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOBY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "J",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1DOLLAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OBT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GRIFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRISIG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TORN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VINE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YULI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANIME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PINEYE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BID",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOTIFY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TICO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VVV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOSO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ISLM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOGEAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GFM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANLOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MDOGS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "N3",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NOW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PASTERNAK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XYRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZACHXBT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JELLYJELLY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALPHAOFSOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAFEMOONSOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GANG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOOD_OLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STONKS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLAY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UFD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELON4AFD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WHITE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MLG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEUR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GENE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LWOLF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MBX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CATTON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BERA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FEG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PEP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAYER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JAILSTOOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOBBSC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OKM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHIP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TJRM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "B3",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAPTAINBNB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "M",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HEI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "G7",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BROWNIE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FULLSEND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHELL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BROCCOLI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WINK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLEND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LIBRA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BROCCOLIF2B",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TARA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ONON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XOXO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VIVI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BROCCOLIF3B",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CGX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SIREN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PAIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QUAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GPU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KAITO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BADAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MARS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RIZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLUIDOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FARTBOY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DHN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EGGS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COLLAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FORM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEMHASH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PSTAKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STAR10",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RED",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PWEASE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLUBAVAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ROAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MINT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GROKCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COCORO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DRB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BNKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YZY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SERAPH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VADER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LESTER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YNE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HARRY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OIK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FAI_OLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LUNAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAVA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PELL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EPIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOGINME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MUBARAK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YZYSOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PALU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TUT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MUBARAKAH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DLC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLING",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BNBCARD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SZN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PAWS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BUBB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PARTI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TITCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RFC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TIBBIR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ESIM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GHIBLI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KILO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CORN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WAV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WIZZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GUN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "K",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOUSE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PUMP123",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EDGE_LDO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SEED",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EUR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BRL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DARK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BABY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FHE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PROMPT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WCT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KERNEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEMECOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAROS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BANK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKYAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TROLLSOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EPT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HYPER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZORA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OZK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INIT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NOBODY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOSICO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SIGN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MILK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HAEDAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "B2",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GORK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOOP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DONKEY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MYX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OBOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BFTOKEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SXT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BULL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOOD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USELESS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOONPIG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAUNCHCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOONC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LABUBU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PORT3",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PRAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NXPC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MIRAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AGT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UBER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "B",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GIZA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TGT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOODRAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AWE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SATO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RWA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VELAAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HUMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOPH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAMO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "A",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELDE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RDO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOXCAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASRR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EDGEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POKT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BDXN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CUDIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAMBO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKATE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EGL1",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RESOLV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AURASOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LIBERTY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PUMPBTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOMB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IDOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SGC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IRISVIRTUAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KORI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WEV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GORILLABSC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAHARA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CESS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BRIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FORT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UPTOP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DMC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "H",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MORE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLUM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NODE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FRAG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ICNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEWT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CROSS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APETH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MORI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMZNX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ESPORTS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TSLAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TANSSI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RCADE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VELVET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "C",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PUMP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HYB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RION",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ERA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAKER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YALA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PHY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DELABS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TREE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "A2Z",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RHEA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RSC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PLAY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NAORIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TOKABU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "URANUS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNITE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GAIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IKA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VSN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CYC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DARKSTAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TOWNS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PROVE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALLOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BSU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XCX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1MBABYDOGE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BULLA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XEMPIRE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XNY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LIGHT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HSK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAPIEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000X",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VERSEWORLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XPIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OKB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAMP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HEMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MITO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YURU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WLFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PTB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRADOOR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "U",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOTOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LINEA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OPEN1234",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PINGPONG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRCL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZKC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STBL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XPL_OLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BARD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASTER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GIGGLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RIVER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "0G",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLESS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EDEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XPL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MIRA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HANA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VFY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "4",
+   "marginAvailable": false
+  },
+  {
+   "asset": "2Z",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "P",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EVAA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRUTH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CYPR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LYN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KGEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIANRENSHENG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MNDE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MARSCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EUL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ENSO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RECALL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SVSA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZBT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOONZD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RVV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLUAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVICI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TURTLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEGA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "42",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COMMON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CGN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANOME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIEVERSE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSFT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KITE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BEAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TEAFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TYCOON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BDX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SENTIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000BTT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FOLKS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LONG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARIAIP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELIZAOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STABLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JCT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DREAMSX402",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WOJAKONX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PLANCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PLAYSOLANA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GAIB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DGRAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZKP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SENT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PYBOBO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARTX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IRYS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BEST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GUA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GAIX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REPPO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RLS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FRANKLIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WHITEWHALE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NIGHT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CYS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "US",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RAVE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAGMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VOOI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RTX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRAC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "雪球",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TESTICLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COLLECTOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OOOO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BREV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIAV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "人生K线",
+   "marginAvailable": false
+  },
+  {
+   "asset": "114514",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RALPH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "我踏马来了",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XAG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELSA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "老子",
+   "marginAvailable": false
+  },
+  {
+   "asset": "黑马",
+   "marginAvailable": false
+  },
+  {
+   "asset": "草根文化",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZAMA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "哈基米_OLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BUTTCOIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FOGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FRAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PSYOPANIME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SIGHT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "死了么",
+   "marginAvailable": false
+  },
+  {
+   "asset": "小股东",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AAPL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NVDA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OWL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ROLL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TQQQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IMU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WARD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GASTOWN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPACE_OLD1",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEZO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GWEI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEMES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TSLA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMZN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PENGUIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALPHA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORCL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PLTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DONT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPACE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FUTU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RDDT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DFDV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIRB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "META",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOOGL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLAWDBASE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "3KDS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOOD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QQQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RNBW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOLT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLAWNCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ECHELON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XPD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XPT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XAU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ESP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AZTEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OPN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLAWDONBASE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PUNCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KIMCHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAXXING",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MANTRA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ROBO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "龙虾",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRIPLET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BSB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TSM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XCU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XTI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPACEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DISTORTED",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SN3",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XBR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BASED",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHECK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EWY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EWJ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BMNR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PRL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHIBI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EDGE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SNDK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LOL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PAYP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IEFA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAPTCHA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPORTFUN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RKLB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PDD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRWV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VCX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BILL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "R2",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NBIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STXSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NATGAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ADI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COPPER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "共建",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OFC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GENIUS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANTHROPIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OPENAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MINIMAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LENOVO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AKESO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CITIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUNAC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SBP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEEPTECH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POLYMARKET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANDURIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KALSHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASTS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IONQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WFC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASTEROID",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ABT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PEACE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OPG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CEG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CCJ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BWXT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FSLR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NXT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CARR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WDC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "V",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JNJ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NFLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ABBV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HSBC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JCI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VRT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOXX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TXN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PROS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIGENSYN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "熊猫头",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QCOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KAIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DRAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOBLIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XLE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RKC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRAHK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PHAROS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVGO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BABA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CBRS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOXL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MRVL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JPM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GLW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZEST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRAC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PITCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAMSUNG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKHYNIX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPCX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "URNM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AXTI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRDO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KLAC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SURPLUS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTCDOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KOPN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LWLG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COHR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INFQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AAOI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NOK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EWT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LLY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NVO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BBSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BBX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HYUNDAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DELL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IBM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IREN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ONDS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ADBE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LUNR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RDW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YOM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRWDOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IWM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JOTCHUA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HIMS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EBAY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RIVN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EWZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DKNG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UVXY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASML",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LITE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLNC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GEOD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "O",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QNTX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CSCO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BRKB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AXON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JOBY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OKLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PYPL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TEM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZHIPU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALAB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AXP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UPST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FCX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CIEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KORU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SONY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LRCX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SMCI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RGTI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SATSSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHOP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SITM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SNOW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XBI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CMCSA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FOXA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INTU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MVLL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SQQQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ISRG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KIOXIA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NTAP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OUST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PANW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TWLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CVXSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OXY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GEV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ETN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MAR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MCD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QBTSOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SP500",
+   "marginAvailable": false
+  },
+  {
+   "asset": "US30",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HK50",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SMH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ADVANTESTSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUMIELECSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TOKYOELSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XLK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XLU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOXS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NIOOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AVAV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SMR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AEHR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AZN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IBKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SBUX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ADM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIDU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TJR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BKNG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DDOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KHC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SLS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CATSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARKK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOFI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MXL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NVTS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MARA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SYF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AFRM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STRC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TTWO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KSTR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BSP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DATAIP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LEVI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OPENSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CELH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSTUOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TSEM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ABNB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ROK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GROVE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CASHCAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HBM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INDA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INTW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SNXX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BNC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FWDI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARROW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QXO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AKAMOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLUT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GRAB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VEXAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JUGGERNAUT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TSLL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NVDL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WISHBONE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FIG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IONS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FRMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DRV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INDEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PONS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKHY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLSK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WULFOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FAST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TENDIES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MUU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TZA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ONSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STMOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BRIAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TENCENT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HK0700",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XIAOMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MUFG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JIMOTHY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STONKBROKER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SNPS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CDNS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHAZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HK1810",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LASERTEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SUMIELEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIINU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POPMART",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WOOD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GMEROBINHOOD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RIOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARWR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WAB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NVD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FEFER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ROL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GGLL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AEON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSFU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AAPU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMZU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CXMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TMF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TBT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BITO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EPIK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PIPEDOG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GILD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IBB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WDAY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HUBS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HUTOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XLV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GRVT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IQV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RCL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GDX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CTSH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EXPE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "REGN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AJG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LHX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNITREE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GIGADEV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "1000XEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMGN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JMKE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STONK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XYZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XPB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XNI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XZN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GFS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FTNT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SCCO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TECK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RBRK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VEEV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRCLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NAS100",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QQQX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BROCCOLI714",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AUD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RAIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GBP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CJS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SINOCERA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TUNGSTEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LUXSHARE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CCTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DPZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BROS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KUAISHOU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEITUAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CSOPSKHYNIX2L",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CSOPSAMSUNG2L",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KOSPI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CHYM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RCAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKUU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKDD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MTSI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ENTG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JPY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CCL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOOGLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UTILITY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AAPLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NTRA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JP225",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HANMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KODEX200",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SAMSUNGEM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ENFLAME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZHONGJI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "牛来",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MITSUBISHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOFTBANK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LYTE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EYE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LGELECTRONICS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NAVER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NIULAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LGSTOCKS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CDE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOCU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GPN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOONSHOTOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VGT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RTXSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RBLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VUG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MPC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STXX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ENPH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QNTSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAVA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DVN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DXCM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "APO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WPM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IVV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TLT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PFE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MRK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CVNAOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MELI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MRNA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TRGP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SMTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PSX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LULU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FUJIKURA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FURUKAWA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TOYOTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HITACHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IBIDEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AEM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DHR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TGTSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSTRX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NVDAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COINX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPYX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TQQQX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "METAX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MNST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DISCO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RENESAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GER40",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PLTRX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HOODX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ORCLX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DJT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MICRODUCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHEIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IGV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OKTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMKR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKSQUARE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XLI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RECRUIT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VLO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TWST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ACN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HK0625",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TEAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MDB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GTLB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CLS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CMG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TSTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PWR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TMO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TTMI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UMC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GPRO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SKINNOV",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KBFIN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "4STOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BYD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HK0992",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BUN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HANWHAAERO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEMEROBINHOOD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CNPY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "哈基米",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DGAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KEYENCE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ILMN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PATH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CYPH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AGPU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HUT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "OURA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MEDIATEK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TSMC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DELTAELEC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AJINOMOTO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FANUC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FASTRETAIL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MURATA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NINTENDO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KOKUSAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAKEDA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TAIYOYUDEN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHINETSU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MELCO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PANASONIC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MPWR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WBD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIIB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CIFR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RUM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "XDP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRML",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BWET",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SECZ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USDBRL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BIZLINK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ASE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GOLDCIR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NANYATECH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNIMICRON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WINBOND",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LARGAN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ELITEMAT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KBLAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WUXIBIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "INNOVENT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GENSCRIPT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YMTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NANYAPLST",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GUC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "YAGEO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TUC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CVS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZHENDING",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GLOBALWFR",
+   "marginAvailable": false
+  },
+  {
+   "asset": "USDEX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VKTX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALCHIP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BABAHK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SHEL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ZCSH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WMB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MRSH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BLSH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CONL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DOOSENER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LGENERGY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SPCH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UNITAS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CAH",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "KMB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AKAM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ALL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CVNA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOONSHOT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "UB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VANA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSTU",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DIASTOCK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AXIS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CFG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CRWD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DEXE",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FLUID",
+   "marginAvailable": false
+  },
+  {
+   "asset": "GTC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PENG",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MSCI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "PREDICT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HLT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MCHP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EIDO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EQT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ADP",
+   "marginAvailable": false
+  },
+  {
+   "asset": "DHI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "HONHAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ITUB",
+   "marginAvailable": false
+  },
+  {
+   "asset": "COLLECT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "Q",
+   "marginAvailable": false
+  },
+  {
+   "asset": "TWDELTA",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CSXOLD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STM",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EME",
+   "marginAvailable": false
+  },
+  {
+   "asset": "EWZS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FTAI",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RVMD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "FRHC",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ANT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "ARTY",
+   "marginAvailable": false
+  },
+  {
+   "asset": "IBIT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VRSK",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AMDL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "NIO",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "JEPQ",
+   "marginAvailable": false
+  },
+  {
+   "asset": "CSX",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SMMT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "WULF",
+   "marginAvailable": false
+  },
+  {
+   "asset": "RITUAL",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LAES",
+   "marginAvailable": false
+  },
+  {
+   "asset": "QBTS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MOD",
+   "marginAvailable": false
+  },
+  {
+   "asset": "STRN",
+   "marginAvailable": false
+  },
+  {
+   "asset": "VXUS",
+   "marginAvailable": false
+  },
+  {
+   "asset": "MON",
+   "marginAvailable": false
+  },
+  {
+   "asset": "POWER",
+   "marginAvailable": false
+  },
+  {
+   "asset": "LIT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "AIA_CONTRACT",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC21",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC22",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC23",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC24",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC25",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC26",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC27",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC28",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC29",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC30",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC31",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC32",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC33",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC34",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC35",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC36",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC37",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC38",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC39",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC40",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC41",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC42",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC43",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC44",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC45",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC46",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC47",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC48",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC49",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC50",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC51",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC52_NEW",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC53",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC54",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC55",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC56",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC57",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC58",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC59",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC60",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC61",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC62",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC63",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC64",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC65",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC66",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC67",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC68",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC69",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC70",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC71",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC72",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC73",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC74",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC75",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC76",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC77",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC78",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC79",
+   "marginAvailable": false
+  },
+  {
+   "asset": "BTC80",
+   "marginAvailable": false
+  },
+  {
+   "asset": "SOON",
+   "marginAvailable": false
+  }
+ ],
+ "rateLimits": [
+  {
+   "rateLimitType": "REQUEST_WEIGHT",
+   "interval": "SECOND",
+   "intervalNum": 10,
+   "limit": 500
+  },
+  {
+   "rateLimitType": "ORDERS",
+   "interval": "MINUTE",
+   "intervalNum": 1,
+   "limit": 300
+  }
+ ],
+ "symbols": [
+  {
+   "symbol": "BTCUSDT",
+   "displaySymbol": "BTCUSDT",
+   "baseAsset": "BTC",
+   "quoteAsset": "USDT",
+   "marginAsset": "USDT",
+   "contractType": "PERPETUAL",
+   "underlyingType": "COIN",
+   "underlyingSubType": [
+    "POW"
+   ],
+   "pricePrecision": 1,
+   "quantityPrecision": 4,
+   "baseAssetPrecision": 3,
+   "quotePrecision": 8,
+   "contractVal": 0.0001,
+   "delivery": [
+    "00:00:00",
+    "08:00:00",
+    "16:00:00"
+   ],
+   "forwardContractFlag": true,
+   "minLeverage": 1,
+   "maxLeverage": 400,
+   "buyLimitPriceRatio": 0.01,
+   "sellLimitPriceRatio": 0.01,
+   "makerFeeRate": 0.0002,
+   "takerFeeRate": 0.0008,
+   "minOrderSize": 0.0001,
+   "maxOrderSize": 1000,
+   "maxPositionSize": 1000,
+   "marketOpenLimitSize": 120
+  },
+  {
+   "symbol": "1000PEPEUSDT",
+   "displaySymbol": "1000PEPEUSDT",
+   "baseAsset": "1000PEPE",
+   "quoteAsset": "USDT",
+   "marginAsset": "USDT",
+   "contractType": "PERPETUAL",
+   "underlyingType": "COIN",
+   "underlyingSubType": [
+    "Meme"
+   ],
+   "pricePrecision": 7,
+   "quantityPrecision": -2,
+   "baseAssetPrecision": 4,
+   "quotePrecision": 8,
+   "contractVal": 100,
+   "delivery": [
+    "00:00:00",
+    "08:00:00",
+    "16:00:00"
+   ],
+   "forwardContractFlag": true,
+   "minLeverage": 1,
+   "maxLeverage": 200,
+   "buyLimitPriceRatio": 0.05,
+   "sellLimitPriceRatio": 0.05,
+   "makerFeeRate": 0.0002,
+   "takerFeeRate": 0.0008,
+   "minOrderSize": 100,
+   "maxOrderSize": 10000000,
+   "maxPositionSize": 50000000,
+   "marketOpenLimitSize": 10000000
+  }
+ ]
+}

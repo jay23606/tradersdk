@@ -1,619 +1,975 @@
-//! Ourbit service-based trader implementation.
+//! The [`Exchange`] of Ourbit.
 
-use anyhow::Result;
+use std::sync::Arc;
+
 use async_trait::async_trait;
-use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
-use tracing::{debug, error};
-use tradersdk_core::models::{
-    AccountBalance, ExchangeCapabilities, FundingRateEntry, MarketType, OpenInterestEntry,
-    OrderInfo, OrderResult, OrderSide, OrderType, OrderUpdateEvent, Orderbook, OrderbookLevel,
-    TickerInfo, TimeInForce, WsTestResult,
-};
-use tradersdk_core::utils::timestamp_ms;
-use tradersdk_core::ExchangeTrader;
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use tradersdk_core::exchange::*;
+use tradersdk_core::http::{Method, Mode};
+use tradersdk_core::num;
+use tradersdk_core::Credentials;
 
-use crate::config::endpoints;
-use crate::helpers::{
-    convert_order_type_from_ourbit, convert_order_type_to_ourbit, convert_side_from_ourbit,
-    convert_side_to_ourbit, format_symbol, parse_order_status,
-};
-use crate::models::{OurbitBalance, OurbitOrder, OurbitPosition, OurbitResponse, OurbitTicker};
-use crate::services::RestService;
+use crate::api::{futures_kind, Access, Api};
+use crate::config::{NAME, SPOT_HTTP};
+use crate::wire::*;
+use crate::{account, history};
 
-/// Ourbit exchange trader using service-based architecture.
+const SPOT: Capabilities = Capabilities::of(&[
+    Capability::Ticker,
+    Capability::OrderBook,
+    Capability::Candles,
+    Capability::PublicTrades,
+    Capability::Balances,
+    Capability::PlaceOrder,
+    Capability::CancelOrder,
+    Capability::CancelAllOrders,
+    Capability::GetOrder,
+    Capability::OpenOrders,
+    Capability::OrderHistory,
+    Capability::Fills,
+    Capability::AccountEvents,
+]);
+
+// No order change: Ourbit documents none for either market.
+
+const SWAP: Capabilities = SPOT.with(&[
+    Capability::FundingRate,
+    Capability::FundingHistory,
+    Capability::OpenInterest,
+    Capability::Positions,
+    Capability::SetLeverage,
+    Capability::PositionMode,
+]);
+
+const SPOT_RULES: OrderRules = OrderRules {
+    spot_market_buy: MarketUnit::Quote,
+    reduce_only: false,
+    position_side: false,
+    ..OrderRules::BASIC
+};
+
+const SWAP_RULES: OrderRules = OrderRules {
+    trigger_by: &[TriggerBy::Last, TriggerBy::Mark, TriggerBy::Index],
+    attached_exits: true,
+    ..OrderRules::BASIC
+};
+
+/// Rows of one page of open orders.
+const OPEN_PAGE: usize = 100;
+/// More pages of open orders than an account can have.
+const OPEN_PAGES: u32 = 1000;
+
+/// Ourbit spot or perpetual contracts.
+///
+/// What is special here:
+/// - Orders go over HTTP: Ourbit documents no WebSocket for them, and no
+///   change of an order for either market.
+/// - A new contract order carries the margin mode and leverage, so each one
+///   first reads the position it closes or the settings it opens with.
+/// - The take profit and stop loss of a contract order travel with it and
+///   leave at the market price.
+/// - A spot market buy takes an amount of quote money, a market sell an
+///   amount of coins.
+/// - Spot takes API orders for a few pairs only. The instrument list marks
+///   the others as not trading.
+/// - Spot open orders and [`cancel_all_orders`](Exchange::cancel_all_orders)
+///   need a symbol. Order history and fills need one on both markets.
+/// - [`cancel_all_orders`](Exchange::cancel_all_orders) covers plain orders.
+///   Trigger orders and the exits of a position made on the site have their
+///   own requests and stay. The answer names no order that was not cancelled.
+#[derive(Clone)]
 pub struct OurbitTrader {
-    rest_service: RestService,
+    api: Api,
+    cache: Arc<InstrumentCache>,
 }
 
 impl OurbitTrader {
-    /// Create a new Ourbit trader with service-based architecture.
-    pub fn new(api_key: &str, api_secret: &str, _testnet: bool, _market_type: MarketType) -> Self {
-        Self {
-            rest_service: RestService::new(api_key, api_secret),
+    /// Ourbit has no test environment: a config that asks for one is refused.
+    pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        config.choose(NAME, SPOT_HTTP, None)?;
+        Self::build(config)
+    }
+
+    /// A trader with API keys. Empty keys leave it public only. With
+    /// `testnet` every call fails, because Ourbit has no test environment.
+    ///
+    /// # Panics
+    ///
+    /// When the HTTP client cannot start.
+    pub fn new(api_key: &str, api_secret: &str, testnet: bool, market_type: MarketType) -> Self {
+        let mut config = ExchangeConfig::new(market_type).testnet(testnet);
+        if !api_key.is_empty() && !api_secret.is_empty() {
+            config = config.credentials(Credentials::new(api_key, api_secret));
+        }
+        Self::build(config).expect("the HTTP client starts")
+    }
+
+    fn build(config: ExchangeConfig) -> ExchangeResult<Self> {
+        Ok(Self {
+            api: Api::new(config)?,
+            cache: Arc::default(),
+        })
+    }
+
+    pub(crate) fn api(&self) -> &Api {
+        &self.api
+    }
+
+    fn is_spot(&self) -> bool {
+        self.api.config().market_type == MarketType::Spot
+    }
+
+    fn contracts_only(&self, call: &str) -> ExchangeResult<()> {
+        match self.is_spot() {
+            true => Err(self.unsupported(call)),
+            false => Ok(()),
         }
     }
 
-    fn fmt_symbol(&self, symbol: &str) -> String {
-        format_symbol(symbol)
+    /// The instrument of `symbol`, when a call takes one.
+    pub(crate) async fn scope(
+        &self,
+        symbol: Option<&str>,
+    ) -> ExchangeResult<Option<Arc<Instrument>>> {
+        match symbol {
+            Some(symbol) => Ok(Some(self.instrument(symbol).await?)),
+            None => Ok(None),
+        }
     }
+
+    /// Parameters of a spot call about one symbol.
+    fn of(instrument: &Instrument) -> Vec<(&'static str, String)> {
+        vec![("symbol", instrument.native.clone())]
+    }
+
+    async fn contract_ticker(&self, instrument: &Instrument) -> ExchangeResult<FuturesTicker> {
+        self.api
+            .get(
+                Access::Public,
+                "/api/v1/contract/ticker",
+                &Self::of(instrument),
+            )
+            .await
+    }
+
+    pub(crate) async fn open_rows(
+        &self,
+        instrument: Option<&Instrument>,
+    ) -> ExchangeResult<Vec<PositionRow>> {
+        let params = instrument.map(Self::of).unwrap_or_default();
+        let rows: Vec<PositionRow> = self
+            .api
+            .get(
+                Access::Signed,
+                "/api/v1/private/position/open_positions",
+                &params,
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter(|row| row.hold_vol > Decimal::ZERO)
+            .collect())
+    }
+
+    async fn leverage_rows(&self, instrument: &Instrument) -> ExchangeResult<Vec<LeverageRow>> {
+        self.api
+            .get(
+                Access::Signed,
+                "/api/v1/private/position/leverage",
+                &Self::of(instrument),
+            )
+            .await
+    }
+
+    async fn current_position_mode(&self) -> ExchangeResult<PositionMode> {
+        #[derive(Deserialize)]
+        struct Mode(#[serde(with = "num::int")] i64);
+        let mode: Mode = self
+            .api
+            .get(
+                Access::Signed,
+                "/api/v1/private/position/position_mode",
+                &[],
+            )
+            .await?;
+        match mode.0 {
+            1 => Ok(PositionMode::Hedge),
+            2 => Ok(PositionMode::OneWay),
+            other => Err(ExchangeError::invalid_response(
+                NAME,
+                format!("position mode {other}"),
+            )),
+        }
+    }
+
+    async fn submit_spot(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
+        let kind = match (order.order_type, order.time_in_force) {
+            (OrderType::Market, _) => "MARKET",
+            (OrderType::Limit, TimeInForce::GTC) => "LIMIT",
+            (OrderType::Limit, TimeInForce::IOC) => "IMMEDIATE_OR_CANCEL",
+            (OrderType::Limit, TimeInForce::FOK) => "FILL_OR_KILL",
+            (OrderType::Limit, TimeInForce::PostOnly | TimeInForce::GTX) => "LIMIT_MAKER",
+            _ => return Err(self.unsupported("this order type")),
+        };
+        let mut params = Self::of(&order.instrument);
+        params.push((
+            "side",
+            match order.side {
+                OrderSide::Buy => "BUY",
+                OrderSide::Sell => "SELL",
+            }
+            .to_owned(),
+        ));
+        params.push(("type", kind.to_owned()));
+        match order.amount {
+            Amount::Base(quantity) => params.push(("quantity", num::plain(quantity))),
+            Amount::Quote(amount) => params.push(("quoteOrderQty", num::plain(amount))),
+        }
+        if let Some(price) = order.price {
+            params.push(("price", num::plain(price)));
+        }
+        params.push(("newClientOrderId", order.client_order_id.clone()));
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Created {
+            #[serde(with = "num::text")]
+            order_id: String,
+            #[serde(default, with = "num::ms_opt")]
+            transact_time: Option<i64>,
+        }
+        let created: Created = self
+            .api
+            .spot(
+                Method::Post,
+                Mode::Write,
+                Access::Signed,
+                "/api/v3/order",
+                &params,
+            )
+            .await?;
+        let mut ack = OrderAck::new(order, created.order_id);
+        ack.ts_us = created.transact_time;
+        Ok(ack)
+    }
+
+    async fn submit_contract(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
+        let instrument = &order.instrument;
+        let Some(contracts) = order.contracts() else {
+            return Err(ExchangeError::invalid_order(
+                NAME,
+                "a contract order needs a size in coins",
+            ));
+        };
+        let kind = match (order.order_type, order.time_in_force) {
+            (OrderType::Market, _) => 5,
+            (OrderType::Limit, TimeInForce::GTC) => 1,
+            (OrderType::Limit, TimeInForce::PostOnly | TimeInForce::GTX) => 2,
+            (OrderType::Limit, TimeInForce::IOC) => 3,
+            (OrderType::Limit, TimeInForce::FOK) => 4,
+            _ => return Err(self.unsupported("this order type")),
+        };
+        let mut body = Map::new();
+        body.insert("symbol".into(), json!(instrument.native));
+        body.insert("type".into(), json!(kind));
+        body.insert("vol".into(), number(contracts)?);
+        if let Some(price) = order.price {
+            body.insert("price".into(), number(price)?);
+        }
+        for (exit, price_field, trend_field) in [
+            (&order.take_profit, "takeProfitPrice", "profitTrend"),
+            (&order.stop_loss, "stopLossPrice", "lossTrend"),
+        ] {
+            let Some(exit) = exit else { continue };
+            // An exit that travels with the order leaves at the market price.
+            if exit.order_price.is_some() {
+                return Err(ExchangeError::invalid_order(
+                    NAME,
+                    "a take profit or stop loss of an order cannot have a limit price",
+                ));
+            }
+            body.insert(price_field.into(), number(exit.trigger_price)?);
+            let trend = match exit.trigger_by {
+                TriggerBy::Last => 1,
+                TriggerBy::Mark => 2,
+                TriggerBy::Index => 3,
+            };
+            body.insert(trend_field.into(), json!(trend));
+        }
+        body.insert("externalOid".into(), json!(order.client_order_id));
+
+        // Sides are 1 open long, 2 close short, 3 open short, 4 close long.
+        let closing = order.closes_position();
+        let buy = order.side == OrderSide::Buy;
+        let side = match (buy, closing) {
+            (true, false) => 1,
+            (true, true) => 2,
+            (false, false) => 3,
+            (false, true) => 4,
+        };
+        body.insert("side".into(), json!(side));
+        match order.position_side {
+            Some(_) => {
+                body.insert("positionMode".into(), json!(1));
+            }
+            None if order.reduce_only => {
+                body.insert("reduceOnly".into(), json!(true));
+            }
+            None => {}
+        }
+
+        // The margin mode travels with every order, so it is read from the
+        // account: from the position that closes, else from the settings.
+        let position_type: i64 = match order.position_side {
+            Some(PositionSide::Long) => 1,
+            Some(PositionSide::Short) => 2,
+            None if buy != closing => 1,
+            None => 2,
+        };
+        let cross = 2;
+        if closing {
+            let position = self
+                .open_rows(Some(instrument))
+                .await?
+                .into_iter()
+                .find(|row| row.symbol == instrument.native && row.position_type == position_type);
+            match position {
+                Some(position) => {
+                    body.insert("openType".into(), json!(position.open_type));
+                    let id = position.position_id.parse::<i64>().map_err(|_| {
+                        ExchangeError::invalid_response(NAME, "a position id that is no number")
+                    })?;
+                    body.insert("positionId".into(), json!(id));
+                }
+                None => {
+                    body.insert("openType".into(), json!(cross));
+                }
+            }
+        } else {
+            let settings = self
+                .leverage_rows(instrument)
+                .await?
+                .into_iter()
+                .find(|row| row.position_type == position_type);
+            match settings {
+                Some(settings) => {
+                    body.insert("openType".into(), json!(settings.open_type));
+                    body.insert("leverage".into(), json!(settings.leverage));
+                }
+                None => {
+                    body.insert("openType".into(), json!(cross));
+                }
+            }
+        }
+
+        let created: Value = self
+            .api
+            .post("/api/v1/private/order/submit", &Value::Object(body))
+            .await?;
+        // The id comes alone, or with the time of the order.
+        let (id, time) = match &created {
+            Value::Object(fields) => (
+                fields.get("orderId"),
+                fields.get("ts").and_then(Value::as_i64),
+            ),
+            other => (Some(other), None),
+        };
+        let id = match id {
+            Some(Value::String(id)) if !id.is_empty() => id.clone(),
+            Some(Value::Number(id)) => id.to_string(),
+            // The order was taken, but nothing names it.
+            _ => {
+                return Err(ExchangeError::new(
+                    ErrorKind::OutcomeUnknown,
+                    NAME,
+                    "the order was accepted without an id",
+                ))
+            }
+        };
+        let mut ack = OrderAck::new(order, id);
+        ack.ts_us = time.map(|ms| ms * 1_000);
+        Ok(ack)
+    }
+
+    async fn contract_order(
+        &self,
+        instrument: &Instrument,
+        id: &OrderId,
+    ) -> ExchangeResult<FuturesOrder> {
+        let path = match id {
+            OrderId::Exchange(id) => format!(
+                "/api/v1/private/order/get/{}",
+                tradersdk_core::http::percent_encode(id)
+            ),
+            OrderId::Client(id) => format!(
+                "/api/v1/private/order/external/{}/{}",
+                instrument.native,
+                tradersdk_core::http::percent_encode(id)
+            ),
+        };
+        let found: Option<FuturesOrder> = self.api.get(Access::Signed, &path, &[]).await?;
+        found
+            .filter(|order| order.symbol == instrument.native)
+            .ok_or_else(|| {
+                ExchangeError::new(
+                    ErrorKind::OrderNotFound,
+                    NAME,
+                    format!("no order {} on {}", id.as_str(), instrument.symbol),
+                )
+            })
+    }
+
+    async fn cancel_contract(&self, instrument: &Instrument, id: &OrderId) -> ExchangeResult<()> {
+        let (path, body) = match id {
+            OrderId::Exchange(id) => ("/api/v1/private/order/cancel", json!([id])),
+            OrderId::Client(id) => (
+                "/api/v1/private/order/cancel_with_external",
+                json!({"symbol": instrument.native, "externalOid": id}),
+            ),
+        };
+        let answer: Value = self.api.post(path, &body).await?;
+        // The request succeeds even when the order was not cancelled: each row
+        // says what happened.
+        let row = match &answer {
+            Value::Array(rows) => rows.first(),
+            other => Some(other),
+        };
+        let code = row
+            .and_then(|row| row.get("errorCode"))
+            .and_then(Value::as_i64);
+        match code {
+            Some(0) => Ok(()),
+            Some(code) => {
+                let message = row
+                    .and_then(|row| row.get("errorMsg"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("the order was not cancelled");
+                let kind = futures_kind(code, path).unwrap_or(ErrorKind::Exchange);
+                Err(ExchangeError::new(kind, NAME, message).with_code(code.to_string()))
+            }
+            None => Err(ExchangeError::new(
+                ErrorKind::OutcomeUnknown,
+                NAME,
+                "the answer does not say whether the order was cancelled",
+            )),
+        }
+    }
+}
+
+/// A decimal as a JSON number, which the futures API takes.
+fn number(value: Decimal) -> ExchangeResult<Value> {
+    serde_json::from_str(&num::plain(value))
+        .map_err(|_| ExchangeError::invalid_order(NAME, format!("{value} is not a number")))
 }
 
 #[async_trait]
-impl ExchangeTrader for OurbitTrader {
-    fn exchange_name(&self) -> &str {
-        "ourbit"
+impl Exchange for OurbitTrader {
+    fn name(&self) -> &'static str {
+        NAME
     }
 
     fn market_type(&self) -> MarketType {
-        MarketType::Swap
+        self.api.config().market_type
     }
 
-    fn capabilities(&self) -> ExchangeCapabilities {
-        tradersdk_core::exchange_capabilities! {
-            swap: Supported,
-            create_market_order: Supported,
-            create_limit_order: Supported,
-            cancel_order: Supported,
-            get_order_status: Supported,
-            set_leverage: Supported,
-            close_position: Supported,
-            get_current_price: Supported,
-            get_ticker: Supported,
-            get_orderbook: Supported,
-            get_balance: Supported,
-            get_server_time: Supported,
-            test_connection: Supported,
-            execute_fast_entry: Supported,
-            format_symbol: Supported,
-            ws_orderbook: NotSupported,
-            ws_trades: NotSupported,
-            ws_ticker: NotSupported,
-            ws_orders: NotSupported,
-            get_funding_rate_history: NotSupported,
-            get_open_interest_history: NotSupported,
+    fn capabilities(&self) -> Capabilities {
+        match self.is_spot() {
+            true => SPOT,
+            false => SWAP,
         }
     }
 
-    async fn test_connection(&self) -> Result<bool> {
-        let response: OurbitResponse<Vec<OurbitTicker>> =
-            self.rest_service.public_get(endpoints::TICKER).await?;
-        Ok(response.success)
-    }
-
-    async fn get_server_time(&self) -> Result<i64> {
-        Ok(timestamp_ms())
-    }
-
-    async fn get_balance(&self) -> Result<AccountBalance> {
-        let response: OurbitResponse<Vec<OurbitBalance>> =
-            self.rest_service.signed_get(endpoints::ASSETS, "").await?;
-
-        if !response.success {
-            anyhow::bail!(
-                "Failed to get balance: {}",
-                response.message.unwrap_or_default()
-            );
+    fn order_rules(&self) -> OrderRules {
+        match self.is_spot() {
+            true => SPOT_RULES,
+            false => SWAP_RULES,
         }
-
-        let balances = response.data.unwrap_or_default();
-        let usdt = balances
-            .iter()
-            .find(|b| b.asset == "USDT")
-            .map(|b| {
-                let balance: f64 = b.balance.parse().unwrap_or(0.0);
-                let available: f64 = b.available_balance.parse().unwrap_or(0.0);
-                (balance, available)
-            })
-            .unwrap_or((0.0, 0.0));
-
-        Ok(AccountBalance::simple(usdt.0, usdt.1, "USDT"))
     }
 
-    async fn get_current_price(&self, symbol: &str) -> Result<f64> {
-        let formatted = self.fmt_symbol(symbol);
-
-        let response: OurbitResponse<Vec<OurbitTicker>> =
-            self.rest_service.public_get(endpoints::TICKER).await?;
-
-        if !response.success {
-            anyhow::bail!(
-                "Failed to get ticker: {}",
-                response.message.unwrap_or_default()
-            );
-        }
-
-        let tickers = response.data.unwrap_or_default();
-        let ticker = tickers
-            .iter()
-            .find(|t| t.symbol == formatted)
-            .ok_or_else(|| anyhow::anyhow!("Ticker not found for {}", formatted))?;
-
-        ticker
-            .last_price
-            .parse()
-            .map_err(|_| anyhow::anyhow!("Failed to parse price"))
+    fn instrument_cache(&self) -> &InstrumentCache {
+        &self.cache
     }
 
-    async fn set_leverage(&self, symbol: Option<&str>, leverage: u32) -> Result<bool> {
-        let contract = symbol.ok_or_else(|| anyhow::anyhow!("Symbol required for leverage"))?;
-        let formatted = self.fmt_symbol(contract);
-
-        let body = serde_json::json!({
-            "symbol": formatted,
-            "leverage": leverage
-        });
-
-        let response: OurbitResponse<serde_json::Value> = self
-            .rest_service
-            .signed_post(endpoints::LEVERAGE, &body)
-            .await?;
-
-        if !response.success {
-            error!(
-                "Failed to set leverage: {}",
-                response.message.unwrap_or_default()
-            );
-            return Ok(false);
-        }
-
-        Ok(true)
-    }
-
-    async fn execute_fast_entry(
-        &self,
-        symbol: &str,
-        direction: &str,
-        usdt_amount: f64,
-        leverage: u32,
-        _tp_percent: Option<f64>,
-        _sl_percent: Option<f64>,
-        current_price: Option<f64>,
-    ) -> Result<OrderResult> {
-        let formatted = self.fmt_symbol(symbol);
-        let price = current_price.unwrap_or(self.get_current_price(&formatted).await?);
-
-        if let Err(e) = self.set_leverage(Some(&formatted), leverage).await {
-            error!("Failed to set leverage on Ourbit: {}", e);
-        }
-
-        let quantity = usdt_amount / price * leverage as f64;
-
-        let side = if direction.to_lowercase() == "long" {
-            OrderSide::Buy
-        } else {
-            OrderSide::Sell
-        };
-
-        self.place_market_order(&formatted, side, quantity).await
-    }
-
-    async fn place_market_order(
-        &self,
-        symbol: &str,
-        side: OrderSide,
-        quantity: f64,
-    ) -> Result<OrderResult> {
-        let formatted = self.fmt_symbol(symbol);
-        let ourbit_side = convert_side_to_ourbit(side, false);
-        let ourbit_type = convert_order_type_to_ourbit(OrderType::Market);
-
-        let body = serde_json::json!({
-            "symbol": formatted,
-            "vol": quantity.to_string(),
-            "side": ourbit_side,
-            "type": ourbit_type,
-            "openType": 1
-        });
-
-        debug!("Ourbit place market order: {:?}", body);
-
-        let response: OurbitResponse<OurbitOrder> = self
-            .rest_service
-            .signed_post(endpoints::ORDER_SUBMIT, &body)
-            .await?;
-
-        if !response.success {
-            return Ok(OrderResult::failure(
-                formatted,
-                side,
-                response
-                    .message
-                    .unwrap_or_else(|| "Unknown error".to_string()),
-            ));
-        }
-
-        let order = response
-            .data
-            .ok_or_else(|| anyhow::anyhow!("No order data in response"))?;
-
-        Ok(OrderResult {
-            success: true,
-            order_id: Some(order.order_id),
-            symbol: formatted,
-            side,
-            order_type: OrderType::Market,
-            quantity: Some(quantity),
-            entry_price: order.avg_price.as_ref().and_then(|p| p.parse().ok()),
-            position_size: None,
-            position_usdt: None,
-            error: None,
-            raw_response: None,
-        })
-    }
-
-    async fn place_limit_order(
-        &self,
-        symbol: &str,
-        side: OrderSide,
-        quantity: f64,
-        price: f64,
-        reduce_only: bool,
-    ) -> Result<OrderResult> {
-        let formatted = self.fmt_symbol(symbol);
-        let ourbit_side = convert_side_to_ourbit(side, reduce_only);
-        let ourbit_type = convert_order_type_to_ourbit(OrderType::Limit);
-
-        let body = serde_json::json!({
-            "symbol": formatted,
-            "vol": quantity.to_string(),
-            "price": price.to_string(),
-            "side": ourbit_side,
-            "type": ourbit_type,
-            "openType": 1
-        });
-
-        debug!("Ourbit place limit order: {:?}", body);
-
-        let response: OurbitResponse<OurbitOrder> = self
-            .rest_service
-            .signed_post(endpoints::ORDER_SUBMIT, &body)
-            .await?;
-
-        if !response.success {
-            return Ok(OrderResult::failure(
-                formatted,
-                side,
-                response
-                    .message
-                    .unwrap_or_else(|| "Unknown error".to_string()),
-            ));
-        }
-
-        let order = response
-            .data
-            .ok_or_else(|| anyhow::anyhow!("No order data in response"))?;
-
-        Ok(OrderResult {
-            success: true,
-            order_id: Some(order.order_id),
-            symbol: formatted,
-            side,
-            order_type: OrderType::Limit,
-            quantity: Some(quantity),
-            entry_price: Some(price),
-            position_size: None,
-            position_usdt: None,
-            error: None,
-            raw_response: None,
-        })
-    }
-
-    async fn cancel_order(&self, _symbol: &str, order_id: &str) -> Result<bool> {
-        let body = serde_json::json!([order_id]);
-
-        debug!("Ourbit cancel order: {:?}", body);
-
-        let response: OurbitResponse<serde_json::Value> = self
-            .rest_service
-            .signed_post(endpoints::ORDER_CANCEL, &body)
-            .await?;
-
-        if !response.success {
-            error!(
-                "Failed to cancel order: {}",
-                response.message.unwrap_or_default()
-            );
-            return Ok(false);
-        }
-
-        Ok(true)
-    }
-
-    async fn get_order_status(&self, _symbol: &str, order_id: &str) -> Result<OrderInfo> {
-        let endpoint = format!("{}/{}", endpoints::ORDER_GET, order_id);
-
-        let response: OurbitResponse<OurbitOrder> =
-            self.rest_service.signed_get(&endpoint, "").await?;
-
-        if !response.success {
-            anyhow::bail!(
-                "Failed to get order: {}",
-                response.message.unwrap_or_default()
-            );
-        }
-
-        let order = response
-            .data
-            .ok_or_else(|| anyhow::anyhow!("No order data in response"))?;
-
-        let status = parse_order_status(order.state);
-        let (side, reduce_only) = convert_side_from_ourbit(order.side);
-        let order_type = convert_order_type_from_ourbit(order.order_type);
-
-        let quantity: f64 = order.vol.parse().unwrap_or(0.0);
-        let filled_quantity: f64 = order
-            .deal_vol
-            .as_ref()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0.0);
-
-        Ok(OrderInfo {
-            order_id: order.order_id,
-            client_order_id: None,
-            symbol: order.symbol,
-            status,
-            side,
-            order_type,
-            price: order
-                .price
-                .as_ref()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0.0),
-            quantity,
-            filled_quantity,
-            remaining_quantity: quantity - filled_quantity,
-            avg_price: order.avg_price.as_ref().and_then(|s| s.parse().ok()),
-            timestamp: timestamp_ms(),
-            time_in_force: TimeInForce::GTC,
-            reduce_only,
-        })
-    }
-
-    async fn close_position(&self, symbol: &str) -> Result<OrderResult> {
-        let formatted = self.fmt_symbol(symbol);
-
-        let response: OurbitResponse<Vec<OurbitPosition>> = self
-            .rest_service
-            .signed_get(endpoints::POSITIONS, "")
-            .await?;
-
-        if !response.success {
-            anyhow::bail!(
-                "Failed to get positions: {}",
-                response.message.unwrap_or_default()
-            );
-        }
-
-        let positions = response.data.unwrap_or_default();
-        let position = positions.iter().find(|p| p.symbol == formatted);
-
-        if let Some(pos) = position {
-            let size: f64 = pos.position_amt.parse().unwrap_or(0.0);
-
-            if size.abs() < 0.000001 {
-                return Ok(OrderResult::failure(
-                    formatted,
-                    OrderSide::Sell,
-                    "No position to close".to_string(),
-                ));
-            }
-
-            let (side, ourbit_side) = if pos.position_type == 1 {
-                (OrderSide::Sell, 4)
-            } else {
-                (OrderSide::Buy, 2)
-            };
-
-            let body = serde_json::json!({
-                "symbol": formatted,
-                "vol": size.abs().to_string(),
-                "side": ourbit_side,
-                "type": 5,
-                "openType": 1
-            });
-
-            let response: OurbitResponse<OurbitOrder> = self
-                .rest_service
-                .signed_post(endpoints::ORDER_SUBMIT, &body)
+    async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>> {
+        let mut instruments = Vec::new();
+        if self.is_spot() {
+            let info: SpotInfo = self
+                .api
+                .spot(
+                    Method::Get,
+                    Mode::Read,
+                    Access::Public,
+                    "/api/v3/exchangeInfo",
+                    &[],
+                )
                 .await?;
-
-            if !response.success {
-                return Ok(OrderResult::failure(
-                    formatted,
-                    side,
-                    response
-                        .message
-                        .unwrap_or_else(|| "Unknown error".to_string()),
-                ));
+            for row in info.symbols {
+                let name = row["symbol"].as_str().unwrap_or("?").to_owned();
+                let read = serde_json::from_value::<SpotSymbol>(row)
+                    .map_err(|error| ExchangeError::invalid_response(NAME, error.to_string()))
+                    .and_then(SpotSymbol::instrument);
+                match read {
+                    Ok(instrument) => instruments.push(instrument),
+                    Err(error) => tracing::warn!("ourbit: {name} is left out: {error}"),
+                }
             }
+        } else {
+            let rows: Vec<Value> = self
+                .api
+                .get(Access::Public, "/api/v1/contract/detail", &[])
+                .await?;
+            for row in rows {
+                let name = row["symbol"].as_str().unwrap_or("?").to_owned();
+                match serde_json::from_value::<Contract>(row) {
+                    Ok(contract) if contract.is_perpetual() => {
+                        instruments.push(contract.instrument());
+                    }
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!("ourbit: {name} is left out: {error}"),
+                }
+            }
+        }
+        Ok(instruments)
+    }
 
-            let order = response
-                .data
-                .ok_or_else(|| anyhow::anyhow!("No order data in response"))?;
+    async fn server_time_us(&self) -> ExchangeResult<i64> {
+        if self.is_spot() {
+            let time: ServerTime = self
+                .api
+                .spot(Method::Get, Mode::Read, Access::Public, "/api/v3/time", &[])
+                .await?;
+            return Ok(time.server_time);
+        }
+        #[derive(Deserialize)]
+        struct Time(#[serde(with = "num::ms")] i64);
+        let time: Time = self
+            .api
+            .get(Access::Public, "/api/v1/contract/ping", &[])
+            .await?;
+        Ok(time.0)
+    }
 
-            return Ok(OrderResult {
-                success: true,
-                order_id: Some(order.order_id),
-                symbol: formatted,
-                side,
-                order_type: OrderType::Market,
-                quantity: Some(size.abs()),
-                entry_price: order.avg_price.as_ref().and_then(|p| p.parse().ok()),
-                position_size: Some(0.0),
-                position_usdt: None,
-                error: None,
-                raw_response: None,
+    async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        if !self.is_spot() {
+            let ticker = self.contract_ticker(&instrument).await?;
+            return Ok(ticker.ticker(&instrument));
+        }
+        let ticker: SpotTicker = self
+            .api
+            .spot(
+                Method::Get,
+                Mode::Read,
+                Access::Public,
+                "/api/v3/ticker/24hr",
+                &Self::of(&instrument),
+            )
+            .await?;
+        Ok(ticker.ticker(&instrument.symbol))
+    }
+
+    async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
+        let instrument = self.instrument(symbol).await?;
+        if self.is_spot() {
+            let mut params = Self::of(&instrument);
+            params.push(("limit", depth.clamp(1, 5000).to_string()));
+            let book: SpotDepth = self
+                .api
+                .spot(
+                    Method::Get,
+                    Mode::Read,
+                    Access::Public,
+                    "/api/v3/depth",
+                    &params,
+                )
+                .await?;
+            return Ok(book.book(&instrument.symbol));
+        }
+        let depth = depth.max(1);
+        let path = format!("/api/v1/contract/depth/{}", instrument.native);
+        let book: FuturesDepth = self
+            .api
+            .get(Access::Public, &path, &[("limit", depth.to_string())])
+            .await?;
+        Ok(book.book(&instrument, depth as usize))
+    }
+
+    async fn candles(
+        &self,
+        symbol: &str,
+        interval: Interval,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Candle>> {
+        let instrument = self.instrument(symbol).await?;
+        history::candles(self, &instrument, interval, since_us, limit).await
+    }
+
+    async fn public_trades(&self, symbol: &str, limit: u32) -> ExchangeResult<Vec<PublicTrade>> {
+        let instrument = self.instrument(symbol).await?;
+        let mut trades: Vec<PublicTrade> = if self.is_spot() {
+            let mut params = Self::of(&instrument);
+            params.push(("limit", limit.clamp(1, 1000).to_string()));
+            let rows: Vec<SpotTrade> = self
+                .api
+                .spot(
+                    Method::Get,
+                    Mode::Read,
+                    Access::Public,
+                    "/api/v3/trades",
+                    &params,
+                )
+                .await?;
+            rows.into_iter()
+                .map(|row| row.trade(&instrument.symbol))
+                .collect()
+        } else {
+            let path = format!("/api/v1/contract/deals/{}", instrument.native);
+            let params = [("limit", limit.clamp(1, 100).to_string())];
+            let rows: Vec<FuturesDeal> = self.api.get(Access::Public, &path, &params).await?;
+            rows.into_iter()
+                .map(|row| row.trade(&instrument))
+                .collect::<ExchangeResult<Vec<_>>>()?
+        };
+        trades.sort_by_key(|trade| trade.ts_us);
+        history::newest(&mut trades, limit);
+        Ok(trades)
+    }
+
+    async fn funding_rate(&self, symbol: &str) -> ExchangeResult<FundingRate> {
+        self.contracts_only("funding_rate")?;
+        let instrument = self.instrument(symbol).await?;
+        let path = format!("/api/v1/contract/funding_rate/{}", instrument.native);
+        let funding: Funding = self.api.get(Access::Public, &path, &[]).await?;
+        funding.rate(&instrument.symbol)
+    }
+
+    async fn funding_history(
+        &self,
+        symbol: &str,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<FundingRate>> {
+        self.contracts_only("funding_history")?;
+        let instrument = self.instrument(symbol).await?;
+        history::funding(self, &instrument, since_us, limit).await
+    }
+
+    async fn open_interest(&self, symbol: &str) -> ExchangeResult<OpenInterest> {
+        self.contracts_only("open_interest")?;
+        let instrument = self.instrument(symbol).await?;
+        self.contract_ticker(&instrument)
+            .await?
+            .open_interest(&instrument)
+    }
+
+    async fn balances(&self) -> ExchangeResult<Balances> {
+        if self.is_spot() {
+            let account: SpotAccount = self
+                .api
+                .spot(
+                    Method::Get,
+                    Mode::Read,
+                    Access::Signed,
+                    "/api/v3/account",
+                    &[],
+                )
+                .await?;
+            let assets = account
+                .balances
+                .into_iter()
+                .map(|row| {
+                    let free = row.free.unwrap_or_default();
+                    AssetBalance {
+                        total: free + row.locked.unwrap_or_default(),
+                        available: free,
+                        asset: row.asset,
+                    }
+                })
+                .filter(|asset| !asset.total.is_zero())
+                .collect();
+            return Ok(Balances {
+                assets,
+                equity: None,
+                available: None,
+                currency: None,
             });
         }
-
-        Ok(OrderResult::failure(
-            formatted,
-            OrderSide::Sell,
-            "Position not found".to_string(),
-        ))
-    }
-
-    fn format_symbol(&self, base: &str) -> String {
-        self.fmt_symbol(base)
-    }
-
-    async fn get_orderbook(&self, symbol: &str, depth: u32) -> Result<Orderbook> {
-        let formatted = self.fmt_symbol(symbol);
-        let limit = depth.min(100);
-
-        let endpoint = format!("{}/{}/{}", endpoints::ORDERBOOK, formatted, limit);
-
-        let response: OurbitResponse<serde_json::Value> =
-            self.rest_service.public_get(&endpoint).await?;
-
-        if !response.success {
-            anyhow::bail!(
-                "Failed to get orderbook: {}",
-                response.message.unwrap_or_default()
-            );
-        }
-
-        let data = response.data.unwrap_or_default();
-
-        let parse_level = |level: &serde_json::Value| -> Option<OrderbookLevel> {
-            let price: f64 = level[0]
-                .as_str()
-                .or(level["price"].as_str())?
-                .parse()
-                .ok()?;
-            let qty: f64 = level[1].as_str().or(level["vol"].as_str())?.parse().ok()?;
-            Some(OrderbookLevel {
-                price,
-                quantity: qty,
+        let rows: Vec<FuturesAsset> = self
+            .api
+            .get(Access::Signed, "/api/v1/private/account/assets", &[])
+            .await?;
+        let usdt = rows.iter().find(|row| row.currency == "USDT");
+        let (equity, available) = (
+            usdt.map(|row| row.equity),
+            usdt.map(|row| row.available_balance),
+        );
+        let currency = usdt.map(|row| row.currency.clone());
+        let assets = rows
+            .into_iter()
+            .filter(|row| !row.equity.is_zero() || !row.available_balance.is_zero())
+            .map(|row| AssetBalance {
+                asset: row.currency,
+                total: row.equity,
+                available: row.available_balance,
             })
-        };
-
-        let bids: Vec<OrderbookLevel> = data["bids"]
-            .as_array()
-            .map(|arr| arr.iter().filter_map(parse_level).collect())
-            .unwrap_or_default();
-
-        let asks: Vec<OrderbookLevel> = data["asks"]
-            .as_array()
-            .map(|arr| arr.iter().filter_map(parse_level).collect())
-            .unwrap_or_default();
-
-        Ok(Orderbook {
-            symbol: formatted,
-            bids,
-            asks,
-            timestamp: timestamp_ms(),
+            .collect();
+        Ok(Balances {
+            assets,
+            equity,
+            available,
+            currency,
         })
     }
 
-    async fn test_ws_orderbook(
-        &self,
-        _symbol: &str,
-        _depth: u32,
-        _timeout_ms: u64,
-    ) -> Result<WsTestResult> {
-        anyhow::bail!("Ourbit does not support WebSocket API")
-    }
-
-    async fn test_ws_trades(&self, _symbol: &str, _timeout_ms: u64) -> Result<WsTestResult> {
-        anyhow::bail!("Ourbit does not support WebSocket API")
-    }
-
-    async fn get_ticker(&self, symbol: &str) -> Result<TickerInfo> {
-        let formatted = self.fmt_symbol(symbol);
-
-        let response: OurbitResponse<Vec<OurbitTicker>> =
-            self.rest_service.public_get(endpoints::TICKER).await?;
-
-        if !response.success {
-            anyhow::bail!(
-                "Failed to get ticker: {}",
-                response.message.unwrap_or_default()
-            );
+    async fn positions(&self, symbol: Option<&str>) -> ExchangeResult<Vec<Position>> {
+        self.contracts_only("positions")?;
+        let instrument = self.scope(symbol).await?;
+        let book = self.instruments().await?;
+        let names = Names(&book);
+        let rows = self.open_rows(instrument.as_deref()).await?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
         }
-
-        let tickers = response.data.unwrap_or_default();
-        let ticker = tickers
-            .iter()
-            .find(|t| t.symbol == formatted)
-            .ok_or_else(|| anyhow::anyhow!("Ticker not found for {}", formatted))?;
-
-        Ok(TickerInfo {
-            symbol: formatted,
-            last_price: ticker.last_price.parse().unwrap_or(0.0),
-            bid_price: ticker.bid1.as_ref().and_then(|s| s.parse().ok()),
-            ask_price: ticker.ask1.as_ref().and_then(|s| s.parse().ok()),
-            high_24h: None,
-            low_24h: None,
-            volume_24h: ticker.volume24.as_ref().and_then(|s| s.parse().ok()),
-            turnover_24h: None,
-            change_24h: ticker.rise_fall_rate.as_ref().and_then(|s| s.parse().ok()),
-            open_interest: None,
-            open_interest_value: None,
-            funding_rate: None,
-            next_funding_time: None,
-            mark_price: None,
-            index_price: None,
-            timestamp: timestamp_ms(),
-        })
+        let hedged = self.current_position_mode().await? == PositionMode::Hedge;
+        rows.into_iter()
+            .filter(|row| {
+                instrument
+                    .as_ref()
+                    .is_none_or(|instrument| row.symbol == instrument.native)
+            })
+            .map(|row| row.position(&names, hedged))
+            .collect()
     }
 
-    async fn test_ws_ticker(&self, _symbol: &str, _timeout_ms: u64) -> Result<WsTestResult> {
-        anyhow::bail!("Ourbit does not support WebSocket API")
+    async fn set_leverage(&self, symbol: &str, leverage: u32) -> ExchangeResult<()> {
+        self.contracts_only("set_leverage")?;
+        let instrument = self.instrument(symbol).await?;
+        let positions = self.open_rows(Some(&instrument)).await?;
+        let settings = self.leverage_rows(&instrument).await?;
+        const PATH: &str = "/api/v1/private/position/change_leverage";
+        // Longs and shorts have a leverage each. A side with a position is
+        // changed by its id, one without by its name.
+        for position_type in [1, 2] {
+            let current = settings
+                .iter()
+                .find(|row| row.position_type == position_type);
+            if current.is_some_and(|row| row.leverage == i64::from(leverage)) {
+                continue;
+            }
+            let position = positions
+                .iter()
+                .find(|row| row.symbol == instrument.native && row.position_type == position_type);
+            let body = match position {
+                Some(position) => {
+                    let id = position.position_id.parse::<i64>().map_err(|_| {
+                        ExchangeError::invalid_response(NAME, "a position id that is no number")
+                    })?;
+                    json!({"positionId": id, "leverage": leverage})
+                }
+                None => json!({
+                    "symbol": instrument.native,
+                    "leverage": leverage,
+                    "openType": current.map_or(2, |row| row.open_type),
+                    "positionType": position_type,
+                }),
+            };
+            let _: Value = self.api.post(PATH, &body).await?;
+        }
+        Ok(())
     }
 
-    async fn get_funding_rate_history(
+    async fn position_mode(&self, symbol: &str) -> ExchangeResult<PositionMode> {
+        self.contracts_only("position_mode")?;
+        self.instrument(symbol).await?;
+        self.current_position_mode().await
+    }
+
+    async fn set_position_mode(&self, symbol: &str, mode: PositionMode) -> ExchangeResult<()> {
+        self.contracts_only("set_position_mode")?;
+        self.instrument(symbol).await?;
+        if self.current_position_mode().await? == mode {
+            return Ok(());
+        }
+        let value = match mode {
+            PositionMode::Hedge => 1,
+            PositionMode::OneWay => 2,
+        };
+        let _: Value = self
+            .api
+            .post(
+                "/api/v1/private/position/change_position_mode",
+                &json!({"positionMode": value}),
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
+        match self.is_spot() {
+            true => self.submit_spot(order).await,
+            false => self.submit_contract(order).await,
+        }
+    }
+
+    async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
+        let instrument = self.instrument(symbol).await?;
+        if !self.is_spot() {
+            return self.cancel_contract(&instrument, id).await;
+        }
+        let mut params = Self::of(&instrument);
+        params.push(spot_id(id));
+        let _: Value = self
+            .api
+            .spot(
+                Method::Delete,
+                Mode::Write,
+                Access::Signed,
+                "/api/v3/order",
+                &params,
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn cancel_all_orders(&self, symbol: Option<&str>) -> ExchangeResult<()> {
+        let instrument = self.scope(symbol).await?;
+        if !self.is_spot() {
+            // An empty symbol means every contract.
+            let body = match &instrument {
+                Some(instrument) => json!({"symbol": instrument.native}),
+                None => json!({}),
+            };
+            let _: Value = self
+                .api
+                .post("/api/v1/private/order/cancel_all", &body)
+                .await?;
+            return Ok(());
+        }
+        let Some(instrument) = &instrument else {
+            return Err(self.unsupported("cancel_all_orders of all spot symbols at once"));
+        };
+        let _: Value = self
+            .api
+            .spot(
+                Method::Delete,
+                Mode::Write,
+                Access::Signed,
+                "/api/v3/openOrders",
+                &Self::of(instrument),
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<Order> {
+        let instrument = self.instrument(symbol).await?;
+        let book = self.instruments().await?;
+        if !self.is_spot() {
+            let order = self.contract_order(&instrument, id).await?;
+            return order.order(&Names(&book));
+        }
+        let mut params = Self::of(&instrument);
+        params.push(spot_id(id));
+        let order: SpotOrder = self
+            .api
+            .spot(
+                Method::Get,
+                Mode::Read,
+                Access::Signed,
+                "/api/v3/order",
+                &params,
+            )
+            .await?;
+        order.order(&Names(&book))
+    }
+
+    async fn open_orders(&self, symbol: Option<&str>) -> ExchangeResult<Vec<Order>> {
+        let instrument = self.scope(symbol).await?;
+        let book = self.instruments().await?;
+        let names = Names(&book);
+        let mut orders = Vec::new();
+        if self.is_spot() {
+            let Some(instrument) = &instrument else {
+                return Err(self.unsupported("open_orders of all spot symbols at once"));
+            };
+            let rows: Vec<SpotOrder> = self
+                .api
+                .spot(
+                    Method::Get,
+                    Mode::Read,
+                    Access::Signed,
+                    "/api/v3/openOrders",
+                    &Self::of(instrument),
+                )
+                .await?;
+            for row in rows {
+                orders.push(row.order(&names)?);
+            }
+        } else {
+            let listing = history::Listing {
+                path: "/api/v1/private/order/list/open_orders",
+                page: OPEN_PAGE,
+                params: Vec::new(),
+            };
+            let (rows, complete) =
+                history::pages::<FuturesOrder>(self, &listing, usize::MAX, OPEN_PAGES).await?;
+            if !complete {
+                return Err(ExchangeError::invalid_response(
+                    NAME,
+                    "the list of open orders does not end",
+                ));
+            }
+            for row in rows {
+                let wanted = instrument
+                    .as_ref()
+                    .is_none_or(|instrument| row.symbol == instrument.native);
+                if wanted {
+                    orders.push(row.order(&names)?);
+                }
+            }
+        }
+        orders.sort_by_key(|order| order.created_us);
+        Ok(orders)
+    }
+
+    async fn order_history(
         &self,
-        _symbol: &str,
-        _limit: u32,
-    ) -> Result<Vec<FundingRateEntry>> {
-        anyhow::bail!("Funding rate history not available for Ourbit")
+        symbol: Option<&str>,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Order>> {
+        let Some(symbol) = symbol else {
+            return Err(self.unsupported("order_history of all symbols at once"));
+        };
+        let instrument = self.instrument(symbol).await?;
+        history::orders(self, &instrument, since_us, limit).await
     }
 
-    async fn get_open_interest_history(
+    async fn fills(
         &self,
-        _symbol: &str,
-        _interval: &str,
-        _limit: u32,
-    ) -> Result<Vec<OpenInterestEntry>> {
-        anyhow::bail!("Open interest history not available for Ourbit")
+        symbol: Option<&str>,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Fill>> {
+        let Some(symbol) = symbol else {
+            return Err(self.unsupported("fills of all symbols at once"));
+        };
+        let instrument = self.instrument(symbol).await?;
+        history::fills(self, &instrument, since_us, limit).await
     }
 
-    async fn subscribe_order_updates(
-        &self,
-        _sender: broadcast::Sender<OrderUpdateEvent>,
-    ) -> Result<JoinHandle<()>> {
-        anyhow::bail!("Ourbit does not support WebSocket API for order updates")
+    async fn account_events(&self, buffer: usize) -> ExchangeResult<AccountStream> {
+        run_account_feed(account::Feed::new(self.clone()), buffer).await
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_trader_new() {
-        let trader = OurbitTrader::new("test_key", "test_secret", false, MarketType::Spot);
-        assert_eq!(trader.exchange_name(), "ourbit");
-        assert_eq!(trader.market_type(), MarketType::Swap);
-    }
-
-    #[test]
-    fn test_format_symbol() {
-        let trader = OurbitTrader::new("key", "secret", false, MarketType::Swap);
-        assert_eq!(trader.format_symbol("BTCUSDT"), "BTC_USDT");
-        assert_eq!(trader.format_symbol("BTC"), "BTC_USDT");
-        assert_eq!(trader.format_symbol("BTC_USDT"), "BTC_USDT");
-        assert_eq!(trader.format_symbol("BTC/USDT"), "BTC_USDT");
-    }
-
-    #[test]
-    fn test_market_type_always_swap() {
-        let trader_spot = OurbitTrader::new("key", "secret", false, MarketType::Spot);
-        assert_eq!(trader_spot.market_type(), MarketType::Swap);
-
-        let trader_swap = OurbitTrader::new("key", "secret", false, MarketType::Swap);
-        assert_eq!(trader_swap.market_type(), MarketType::Swap);
+/// The parameter that names a spot order.
+fn spot_id(id: &OrderId) -> (&'static str, String) {
+    match id {
+        OrderId::Exchange(id) => ("orderId", id.clone()),
+        OrderId::Client(id) => ("origClientOrderId", id.clone()),
     }
 }
