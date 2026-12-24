@@ -54,7 +54,11 @@ async fn futures_sizes_are_sent_in_contracts() {
         (SWAP, "0.0109", 10, "XBTUSDTM"),
     ] {
         let (server, trader) = swap().await;
-        server.on("GET", "/api/v2/position/getMarginMode", ok(json!({ "marginMode": "CROSS" })));
+        server.on(
+            "GET",
+            "/api/v2/position/getMarginMode",
+            ok(json!({ "marginMode": "CROSS" })),
+        );
         let order = OrderRequest::market(symbol, OrderSide::Buy, Amount::Base(dec(coins)));
         let ack = trader.place_order(&order).await.unwrap();
         let sent = orders(&server, MarketType::Swap);
@@ -89,7 +93,10 @@ async fn a_test_environment_is_refused() {
             MarketType::Spot => SPOT,
             MarketType::Swap => SWAP,
         };
-        assert_eq!(buy(&trader, symbol, "0.01").await, Err(ErrorKind::Unsupported));
+        assert_eq!(
+            buy(&trader, symbol, "0.01").await,
+            Err(ErrorKind::Unsupported)
+        );
         let error = trader.balances().await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
     }
@@ -99,7 +106,12 @@ async fn a_test_environment_is_refused() {
 async fn futures_order_states_are_read() {
     // open, partly filled, filled, cancelled after a part was filled
     let cases = [
-        (futures_order("open", 10, 0, "0", false), OrderStatus::New, "0", None),
+        (
+            futures_order("open", 10, 0, "0", false),
+            OrderStatus::New,
+            "0",
+            None,
+        ),
         (
             futures_order("open", 10, 4, "193.2", false),
             OrderStatus::PartiallyFilled,
@@ -156,9 +168,15 @@ async fn leverage_never_touches_the_risk_limit() {
     Exchange::set_leverage(&*trader, SWAP, 10).await.unwrap();
     let cross = server.requests_to("POST", "/api/v2/changeCrossUserLeverage");
     assert_eq!(cross.len(), 1);
-    assert_eq!(cross[0].json(), json!({ "symbol": "XBTUSDTM", "leverage": "10" }));
+    assert_eq!(
+        cross[0].json(),
+        json!({ "symbol": "XBTUSDTM", "leverage": "10" })
+    );
     trader.open_position(&entry(10)).await.unwrap();
-    assert!(server.requests().iter().all(|r| !r.path.contains(RISK_LIMIT)));
+    assert!(server
+        .requests()
+        .iter()
+        .all(|r| !r.path.contains(RISK_LIMIT)));
 }
 
 fn entry(leverage: u32) -> EntryRequest {
@@ -179,12 +197,19 @@ async fn an_entry_sends_its_leverage_once() {
     let contracts = body["size"].as_i64().unwrap();
     let value = dec("48332.5") * dec("0.001") * rust_decimal::Decimal::from(contracts);
     assert!(value > dec("4800") && value <= dec("5000"), "{value}");
-    assert!(server.requests_to("POST", "/api/v2/changeCrossUserLeverage").is_empty());
+    assert!(server
+        .requests_to("POST", "/api/v2/changeCrossUserLeverage")
+        .is_empty());
 
     // With cross margin it is set once for the symbol instead.
     let (server, trader) = swap().await;
     trader.open_position(&entry(10)).await.unwrap();
-    assert_eq!(server.requests_to("POST", "/api/v2/changeCrossUserLeverage").len(), 1);
+    assert_eq!(
+        server
+            .requests_to("POST", "/api/v2/changeCrossUserLeverage")
+            .len(),
+        1
+    );
     let sent = orders(&server, MarketType::Swap);
     assert_eq!(sent.len(), 1);
     assert!(sent[0].json().get("leverage").is_none());
@@ -219,9 +244,20 @@ async fn a_stop_loss_travels_with_the_entry() {
 
     // A refused protected entry is a refused entry: nothing else is sent.
     let (server, trader) = swap().await;
-    server.on("POST", "/api/v1/st-orders", refused("100001", "Bad stop price."));
+    server.on(
+        "POST",
+        "/api/v1/st-orders",
+        refused("100001", "Bad stop price."),
+    );
     let result = ExchangeTrader::execute_fast_entry(
-        &*trader, SWAP, "long", 500.0, 10, None, Some(2.0), None,
+        &*trader,
+        SWAP,
+        "long",
+        500.0,
+        10,
+        None,
+        Some(2.0),
+        None,
     )
     .await;
     result.unwrap_err();
@@ -274,7 +310,10 @@ async fn a_lost_answer_names_the_client_order_id() {
 async fn sizes_and_prices_keep_the_steps_of_the_market() {
     let (server, trader) = spot().await;
     buy(&trader, "ETH/USDT", "0.123456789").await.unwrap();
-    assert_eq!(orders(&server, MarketType::Spot)[0].json()["size"], "0.1234567");
+    assert_eq!(
+        orders(&server, MarketType::Spot)[0].json()["size"],
+        "0.1234567"
+    );
 
     let (server, trader) = swap().await;
     let order = OrderRequest::limit(
@@ -301,9 +340,14 @@ async fn both_sides_of_a_hedged_position_are_closed() {
     common::position_mode(&server, 1);
     let rows = json!([position("LONG", 10), position("SHORT", -4)]);
     server.on("GET", "/api/v1/positions", ok(rows));
-    let closed = Exchange::close_position(&*trader, SWAP, None).await.unwrap();
+    let closed = Exchange::close_position(&*trader, SWAP, None)
+        .await
+        .unwrap();
     assert_eq!(closed.len(), 2);
-    let sent: Vec<Value> = orders(&server, MarketType::Swap).iter().map(Request::json).collect();
+    let sent: Vec<Value> = orders(&server, MarketType::Swap)
+        .iter()
+        .map(Request::json)
+        .collect();
     let find = |side: &str| {
         let found = sent.iter().find(|body| body["positionSide"] == side);
         found.unwrap_or_else(|| panic!("nothing for {side} in {sent:?}"))
@@ -450,7 +494,9 @@ async fn candles_longer_than_a_page_are_read_whole() {
         .await
         .unwrap();
     assert_eq!(candles.len(), 451);
-    assert!(candles.windows(2).all(|two| two[1].open_us - two[0].open_us == MINUTE * 1_000));
+    assert!(candles
+        .windows(2)
+        .all(|two| two[1].open_us - two[0].open_us == MINUTE * 1_000));
     assert_eq!(server.requests_to("GET", "/api/v1/kline/query").len(), 3);
 }
 
@@ -461,7 +507,10 @@ async fn a_margin_mode_changed_elsewhere_is_read_again() {
         "POST",
         "/api/v1/orders",
         vec![
-            refused("330005", "The order's margin mode does not match the selected one."),
+            refused(
+                "330005",
+                "The order's margin mode does not match the selected one.",
+            ),
             common::created(),
         ],
     );
@@ -478,4 +527,20 @@ async fn a_margin_mode_changed_elsewhere_is_read_again() {
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[1].json()["marginMode"], "ISOLATED");
     assert_eq!(sent[0].json()["clientOid"], sent[1].json()["clientOid"]);
+}
+
+#[tokio::test]
+async fn an_inverse_turnover_is_in_the_quote_currency() {
+    let (server, trader) = swap().await;
+    server.on(
+        "GET",
+        "/api/v1/contracts/XBTUSDM",
+        ok(
+            json!({ "symbol": "XBTUSDM", "markPrice": 48000, "indexPrice": 48000,
+            "volumeOf24h": 3817270, "turnoverOf24h": 80.5, "openInterest": "46133194" }),
+        ),
+    );
+    let ticker = trader.ticker("BTC/USD:BTC").await.unwrap();
+    assert_eq!(ticker.volume_24h, Some(dec("3817270")));
+    assert_eq!(ticker.turnover_24h, Some(dec("3817270")));
 }

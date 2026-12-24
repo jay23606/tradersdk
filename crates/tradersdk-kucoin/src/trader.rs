@@ -628,7 +628,12 @@ impl Exchange for KucoinTrader {
             low_24h: stats.low_price,
             open_24h: stats.price_chg.map(|change| last - change),
             volume_24h: stats.volume,
-            turnover_24h: stats.turnover,
+            // An inverse contract is one unit of the quote currency, so the
+            // size is the value. KuCoin's turnover is in the coin.
+            turnover_24h: match instrument.kind {
+                InstrumentKind::Inverse => stats.volume,
+                _ => stats.turnover,
+            },
             ts_us: ticker.ts.map(|ns| ns / 1_000),
         })
     }

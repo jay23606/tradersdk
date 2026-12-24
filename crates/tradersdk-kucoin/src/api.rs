@@ -158,22 +158,41 @@ impl Api {
                     Method::Put => "PUT",
                     Method::Delete => "DELETE",
                 };
-                let secret = keys.api_secret.expose();
-                let signed = format!("{timestamp}{verb}{path}{}", body.unwrap_or_default());
+                let (signature, passphrase) = sign(
+                    keys.api_secret.expose(),
+                    passphrase.expose(),
+                    &timestamp,
+                    verb,
+                    path,
+                    body.unwrap_or_default(),
+                );
                 request = request
                     .header("KC-API-KEY", keys.api_key.expose())
-                    .header("KC-API-SIGN", hmac_sign_base64(secret, &signed))
+                    .header("KC-API-SIGN", signature)
                     .header("KC-API-TIMESTAMP", &timestamp)
-                    .header(
-                        "KC-API-PASSPHRASE",
-                        hmac_sign_base64(secret, passphrase.expose()),
-                    )
+                    .header("KC-API-PASSPHRASE", passphrase)
                     .header("KC-API-KEY-VERSION", self.key_version);
             }
             Ok(request)
         };
         self.http.send(mode, build, decode::<T>).await
     }
+}
+
+// The signature and the signed passphrase. `path` carries its query.
+fn sign(
+    secret: &str,
+    passphrase: &str,
+    timestamp: &str,
+    verb: &str,
+    path: &str,
+    body: &str,
+) -> (String, String) {
+    let signed = format!("{timestamp}{verb}{path}{body}");
+    (
+        hmac_sign_base64(secret, &signed),
+        hmac_sign_base64(secret, passphrase),
+    )
 }
 
 /// How long the exchange may take to greet a new connection.
@@ -338,6 +357,21 @@ mod tests {
 
     fn failure(status: u16, body: &str) -> ExchangeError {
         decode::<Value>(&Reply::new(NAME, status, body)).unwrap_err()
+    }
+
+    // Computed with `openssl dgst -sha256 -hmac test-secret -binary | base64`.
+    #[test]
+    fn the_signature_is_what_openssl_computes() {
+        let (signature, passphrase) = sign(
+            "test-secret",
+            "test-pass",
+            "1700000000000",
+            "POST",
+            "/api/v1/orders",
+            r#"{"symbol":"XBTUSDTM","size":1}"#,
+        );
+        assert_eq!(signature, "TgC5ymTuhJ8AIE5tlxkZiLXPKq88qST0XOy15nACyyg=");
+        assert_eq!(passphrase, "+KGfNXdTCAFagUD1lg/kgwlqIgMFeba97YWwVk6avzw=");
     }
 
     #[test]

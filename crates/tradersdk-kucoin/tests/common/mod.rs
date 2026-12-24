@@ -60,10 +60,16 @@ pub fn mount(server: &MockHttp, market: MarketType) {
     server.on(
         "GET",
         "/api/v1/ticker",
-        ok(json!({ "symbol": "XBTUSDTM", "price": "48327.9", "bestBidPrice": "48332.4",
-            "bestAskPrice": "48332.5", "ts": 1798106618957000000_i64 })),
+        ok(
+            json!({ "symbol": "XBTUSDTM", "price": "48327.9", "bestBidPrice": "48332.4",
+            "bestAskPrice": "48332.5", "ts": 1798106618957000000_i64 }),
+        ),
     );
-    server.on("GET", "/api/v1/contracts/XBTUSDTM", ok(contract("XBTUSDTM")));
+    server.on(
+        "GET",
+        "/api/v1/contracts/XBTUSDTM",
+        ok(contract("XBTUSDTM")),
+    );
     margin_mode(server, "CROSS");
     position_mode(server, 0);
 }

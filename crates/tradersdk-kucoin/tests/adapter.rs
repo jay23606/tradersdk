@@ -93,8 +93,15 @@ fn spot() -> Subject {
         mount: |server| {
             mount(server, MarketType::Spot);
             // A cancel that finds nothing goes on to the stop orders.
-            for path in ["/api/v1/stop-order/7310042", "/api/v1/stop-order/cancelOrderByClientOid"] {
-                server.on("DELETE", path, refused("100004", "The order does not exist."));
+            for path in [
+                "/api/v1/stop-order/7310042",
+                "/api/v1/stop-order/cancelOrderByClientOid",
+            ] {
+                server.on(
+                    "DELETE",
+                    path,
+                    refused("100004", "The order does not exist."),
+                );
             }
         },
         symbol: common::SPOT,
@@ -162,18 +169,30 @@ async fn cancels_name_the_order_in_the_path() {
     let unknown = || refused("100004", "The order cannot be canceled.");
     for (market, symbol, native, root) in [
         (MarketType::Swap, common::SWAP, "XBTUSDTM", "/api/v1/orders"),
-        (MarketType::Spot, common::SPOT, "BTC-USDT", "/api/v1/hf/orders"),
+        (
+            MarketType::Spot,
+            common::SPOT,
+            "BTC-USDT",
+            "/api/v1/hf/orders",
+        ),
     ] {
         let (server, trader) = common::stand(market).await;
         let ids = [
-            (OrderId::Exchange("7310042".into()), format!("{root}/7310042")),
+            (
+                OrderId::Exchange("7310042".into()),
+                format!("{root}/7310042"),
+            ),
             (
                 OrderId::Client("mine-1".into()),
                 format!("{root}/client-order/mine-1"),
             ),
         ];
         for (id, path) in ids {
-            server.on("DELETE", &path, ok(json!({ "cancelledOrderIds": ["7310042"] })));
+            server.on(
+                "DELETE",
+                &path,
+                ok(json!({ "cancelledOrderIds": ["7310042"] })),
+            );
             trader.cancel_order(symbol, &id).await.unwrap();
             let sent = server.requests_to("DELETE", &path);
             assert_eq!(sent.len(), 1, "{path}");
