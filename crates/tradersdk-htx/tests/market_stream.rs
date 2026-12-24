@@ -4,6 +4,8 @@ mod common;
 
 use common::*;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 use tokio::sync::mpsc;
 use tradersdk_core::exchange::MarketType;
 use tradersdk_core::models::{
@@ -211,4 +213,53 @@ async fn a_packed_ping_is_answered() {
     ws.push_bytes("", packed.to_vec());
     let pong = json!({"pong": 1_492_420_473_027_i64});
     ws.until("a pong", |ws| ws.frames().contains(&pong)).await;
+}
+
+/// Spot trades and the spot book come over two sockets. When one of them
+/// breaks, the reader drops its book at `Reconnected`, so the book starts anew.
+#[tokio::test]
+async fn a_break_of_the_trades_socket_starts_the_book_anew() {
+    let server = MockHttp::start().await;
+    mount(&server, MarketType::Spot);
+    // The first subscription to trades stays without an answer, so that
+    // socket alone is given up.
+    let asked = AtomicUsize::new(0);
+    let ws = MockWs::start(move |frame| {
+        let trades = frame["sub"]
+            .as_str()
+            .is_some_and(|topic| topic.ends_with(".trade.detail"));
+        match trades && asked.fetch_add(1, Ordering::SeqCst) == 0 {
+            true => Vec::new(),
+            false => accept(frame),
+        }
+    })
+    .await;
+    let subscription = MarketDataSubscription {
+        symbols: vec![SPOT.into()],
+        trades: true,
+        book: true,
+        book_depth: Some(20),
+    };
+    let (mut events, _handle) = MarketStreamService::new(false, MarketType::Spot)
+        .with_ws_url(ws.url())
+        .with_rest_url(server.url())
+        .subscribe(subscription, 64)
+        .await
+        .unwrap();
+    ws.until("a snapshot asked", |ws| requests(ws, "req") == 1)
+        .await;
+    ws.push(snapshot(100));
+    assert_eq!(book(&mut events).await.kind, BookUpdateKind::Snapshot);
+
+    let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
+    assert!(matches!(
+        event,
+        Ok(Some(MarketDataEvent::Reconnected { .. }))
+    ));
+    ws.until("a new snapshot asked", |ws| requests(ws, "req") == 2)
+        .await;
+    // Nothing of the old book is passed on before the new snapshot.
+    ws.push(update(100, 101, 0.1));
+    ws.push(snapshot(101));
+    assert_eq!(book(&mut events).await.kind, BookUpdateKind::Snapshot);
 }

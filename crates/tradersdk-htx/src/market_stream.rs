@@ -179,18 +179,12 @@ impl MarketStreamService {
                 book: subscription.book && line != Line::SpotTrades,
                 levels,
                 output: output.clone(),
-                connected_before: false,
             });
         }
         Ok(tokio::spawn(async move {
-            let mut tasks = tokio::task::JoinSet::new();
-            for stream in streams {
-                tasks.spawn(stream.run());
-            }
-            // One line that ends takes the others with it.
             tokio::select! {
                 () = output.closed() => {}
-                _ = tasks.join_next() => {}
+                () = run(streams) => {}
             }
         }))
     }
@@ -384,7 +378,6 @@ struct Stream {
     book: bool,
     levels: u32,
     output: Output,
-    connected_before: bool,
 }
 
 /// What one connection has asked for and knows.
@@ -396,29 +389,72 @@ struct Session {
     requests: usize,
 }
 
-impl Stream {
-    async fn run(mut self) {
-        let mut pauses = Backoff::default();
-        loop {
-            let started = Instant::now();
-            let Err(end) = self.attempt().await;
-            match end {
-                End::Gone => return,
-                End::Refused(reason) => {
-                    tracing::error!("htx: the market stream ends, {reason}");
-                    return;
-                }
-                End::Lost(_) => {}
+/// The lines of one subscription live and die together. A reader drops every
+/// book at `Reconnected`, so after a break on any line all books start anew.
+async fn run(mut streams: Vec<Stream>) {
+    let mut pauses = Backoff::default();
+    let mut connected_before = false;
+    loop {
+        let started = Instant::now();
+        let Err(end) = attempt(&mut streams, &mut connected_before).await;
+        match end {
+            End::Gone => return,
+            End::Refused(reason) => {
+                tracing::error!("htx: the market stream ends, {reason}");
+                return;
             }
-            if started.elapsed() >= STABLE {
-                pauses = Backoff::default();
-            }
-            tokio::time::sleep(pauses.next_pause()).await;
+            End::Lost(_) => {}
         }
+        if started.elapsed() >= STABLE {
+            pauses = Backoff::default();
+        }
+        tokio::time::sleep(pauses.next_pause()).await;
     }
+}
 
-    /// Connect and read until the connection is over.
-    async fn attempt(&mut self) -> Result<Infallible, End> {
+/// Connect every line and read until one of the connections is over.
+async fn attempt(streams: &mut [Stream], connected_before: &mut bool) -> Result<Infallible, End> {
+    let mut sockets = Vec::new();
+    for stream in streams.iter_mut() {
+        sockets.push(stream.connect().await?);
+    }
+    // Ahead of everything the new connections bring.
+    if std::mem::replace(connected_before, true) {
+        let event = MarketDataEvent::Reconnected {
+            exchange: NAME.into(),
+            ts_local_ns: now_ns(),
+        };
+        streams[0].output.send(event).await?;
+    }
+    let mut sockets = sockets.into_iter();
+    // Spot has a line of books and one of trades, contracts one line for
+    // those settled in USDT and one for those settled in coin.
+    let end = match (streams, sockets.next(), sockets.next()) {
+        ([only], Some(socket), None) => {
+            let end = only.follow(socket).await;
+            if let Err(End::Lost(reason)) = end {
+                only.disconnected(reason).await?;
+            }
+            end
+        }
+        ([first, second], Some(one), Some(two)) => {
+            let end = tokio::select! {
+                end = first.follow(one) => end,
+                end = second.follow(two) => end,
+            };
+            if let Err(End::Lost(reason)) = end {
+                first.disconnected(reason).await?;
+                second.disconnected(reason).await?;
+            }
+            end
+        }
+        _ => return Err(End::Refused("nothing to subscribe to".into())),
+    };
+    end
+}
+
+impl Stream {
+    async fn connect(&mut self) -> Result<WsConnection, End> {
         self.output.begin_attempt();
         self.output
             .observe(StreamObservation::ConnectAttempt, now_ns())
@@ -426,28 +462,28 @@ impl Stream {
         let config = WsConfig::new(NAME, &self.url)
             .packed(Packing::Gzip)
             .idle_timeout(self.silence);
-        let socket = match WsConnection::connect(config).await {
-            Ok(socket) => socket,
+        match WsConnection::connect(config).await {
+            Ok(socket) => {
+                self.output
+                    .observe(StreamObservation::Connected, now_ns())
+                    .await?;
+                Ok(socket)
+            }
             Err(error) => {
                 warn!("htx: no market stream: {error}");
                 self.output
                     .observe(StreamObservation::ConnectFailed, now_ns())
                     .await?;
-                return Err(End::Lost(LOOP_ENDED));
+                Err(End::Lost(LOOP_ENDED))
             }
-        };
-        self.output
-            .observe(StreamObservation::Connected, now_ns())
-            .await?;
-        // The socket is closed before a reader that is behind is waited for.
-        let Err(end) = self.follow(socket).await;
-        if let End::Lost(reason) = end {
-            let reason = reason.to_owned();
-            self.output
-                .observe(StreamObservation::Disconnected { reason }, now_ns())
-                .await?;
         }
-        Err(end)
+    }
+
+    async fn disconnected(&mut self, reason: &str) -> Result<(), Gone> {
+        let reason = reason.to_owned();
+        self.output
+            .observe(StreamObservation::Disconnected { reason }, now_ns())
+            .await
     }
 
     fn book_topic(&self, native: &str) -> String {
@@ -497,15 +533,6 @@ impl Stream {
             };
             self.output.observe(observation, now_ns()).await?;
         }
-        if self.connected_before {
-            self.output
-                .send(MarketDataEvent::Reconnected {
-                    exchange: NAME.into(),
-                    ts_local_ns: now_ns(),
-                })
-                .await?;
-        }
-        self.connected_before = true;
         loop {
             let frame = match session.unanswered.is_empty() {
                 true => socket.next().await,
