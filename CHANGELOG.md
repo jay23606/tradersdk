@@ -3,9 +3,9 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, kucoin 0.3.0, okx 0.3.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, hyperliquid 0.2.0, kucoin 0.3.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
 ### Added
-- Binance, Bitget, Bybit, Gate, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #114, #119, #127, #129)
+- Binance, Bitget, Bybit, Gate, Hyperliquid, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#46, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `ExchangeError::is_no_credentials` tells a client without an API key from one whose key the exchange refuses. (#121)
@@ -16,10 +16,16 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
 - `create_exchange("gate", ..)`: spot pairs and perpetuals settled in USDT, BTC and USD1, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, leverage, margin mode, position mode and an account stream with orders and fills. Trigger orders are not offered: at Gate they carry no client order id, so one whose answer is lost could not be found again. Not run on a real account yet: #128. (#26, #27)
 - Gate: `testnet: true` sends every request to the test network. Before, `create_trader` refused it. (#28)
+- `create_exchange("hyperliquid", ..)`: spot pairs and perpetuals settled in USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, funding, open interest, leverage, margin mode and an account stream with orders and fills. Not run on a real account yet: #147. (#44, #45, #46)
+- Hyperliquid: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A book has 5 levels about twice a second. With a `book_depth` above 5 it has 20 levels, and Hyperliquid sends it only every 5 to 18 seconds. (#46)
 - `create_exchange("kucoin", ..)`: spot pairs and perpetual futures in USDT, USDC and coins, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits on spot, leverage, margin mode, position mode and an account stream with orders and fills. Not run on a real account yet: #118. (#32, #33)
 - KuCoin: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. Without keys a spot book starts from the best 100 levels, because KuCoin gives the full one to signed requests only. (#86)
+- `create_exchange("mexc", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits on perpetuals, funding, open interest, leverage, position mode and an account stream with orders and fills. Orders go over REST, because MEXC takes none over a WebSocket. Not run on a real account yet: #144. (#35, #36, #37)
+- MEXC: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#87)
 - `create_exchange("okx", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. The account stream has no trigger orders. Not run on a real account yet: #130. (#23, #24, #25)
 - OKX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#84)
+- `create_exchange("phemex", ..)`: spot pairs, perpetuals in USDT and USDC, and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, funding, open interest, leverage, margin mode, position mode and an account stream with orders and fills. Orders go over REST, because Phemex takes none over a WebSocket. Sizes of inverse perpetuals are in the quote currency. Not run on a real account yet: #150. (#41, #42, #43)
+- Phemex: `MarketStreamService` is a `MarketDataStream` with live trades and order books. Books of spot pairs and of inverse perpetuals have 30 levels at most. A book out of order gives a `Gap` and then a new book. (#89)
 ### Changed
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
 - `test_connection` of the exchanges behind the new `Exchange` trait tries the API key with one signed read. Before, it asked for the time only, so a wrong key passed. Without a key it still checks the connection alone. (#121)
@@ -32,22 +38,39 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Gate: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#26)
 - Gate: every settlement currency of the perpetuals has its own order connection. `connect_orders` opens the one for USDT. Those for BTC and USD1 open with the first order in such a contract, which itself goes over REST. `cancel_all_orders` goes over REST too. (#127)
 - Gate: `MarketStreamService` starts a book from the WebSocket and not from a REST request. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#28)
+- Hyperliquid: the crate no longer depends on `ethers`, and signing is always built in. The `signing` feature is still there and does nothing. (#44)
+- Hyperliquid: `api_key` is the address of the account, and `api_secret` is the private key of the account or of an API wallet. (#44)
+- Hyperliquid: a trigger follows the mark price, and `TriggerBy::Mark` has to be named. An entry with a take profit or a stop loss in percent is refused until #148 is done. Before, both were ignored. (#44)
+- Hyperliquid: an entry is not sent when the leverage cannot be set. (#44)
+- Hyperliquid: an order that was changed has a new id, which `edit_order` returns. (#44)
 - KuCoin: a take profit and a stop loss travel with the futures entry. Before, both were ignored. (#32)
 - KuCoin: an entry is not sent when the leverage cannot be applied. (#32)
 - KuCoin: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#32)
 - KuCoin: a cancellation that failed is an error. Before, it was `Ok(false)`. (#32)
 - KuCoin: trigger orders, entries with a take profit or a stop loss, changes of an order and `cancel_all_orders` go over REST, because KuCoin does not document them for the WebSocket. An order to cancel that the WebSocket does not find is looked for over REST as well, because it may be a trigger order. (#119)
 - KuCoin: requests are signed for API keys of version 3. For an older key use `KucoinTrader::with_key_version("2")`. (#34)
+- MEXC: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. (#35)
+- MEXC: an entry is not sent when the leverage cannot be set. (#35)
+- MEXC: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#36)
+- MEXC: every order on perpetuals reads the leverage or the open positions first, because MEXC wants the margin mode in the order. (#145)
 - OKX: sizes are in coins, as the documentation of the trait says. Before, they were sent as a number of contracts. If you converted them yourself, stop doing it. (#23)
 - OKX: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#23)
 - OKX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. (#23)
 - OKX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#23)
 - OKX: trigger orders and entries with a take profit or a stop loss go over REST, because OKX does not document them for the WebSocket. `cancel_all_orders` goes over REST too. (#129)
+- OKX: an order that closes a position in a perpetual leaves at once when the order connection is open and the position is in the margin mode of the next orders, which is cross unless `set_margin_mode` changed it. In every other case the positions are read over REST first. With isolated positions, call `set_margin_mode` at the start. (#134)
+- Phemex: a take profit and a stop loss travel with the entry on perpetuals. Before, they were sent after it, and a refused one was only written to the log. On spot an entry with one of them is refused. (#41)
+- Phemex: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any other word opened a short. (#41)
+- Phemex: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#41)
+- Phemex: open orders, the order history, the fills and `cancel_all_orders` need a symbol, because Phemex lists them by symbol. (#41)
 ### Removed
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-gate`: `GateTraderLegacy`, `RestService`, `UserDataService`, `WsTradingService` and the config, helper and model modules. Use `GateTrader` and `MarketStreamService`.
+- `tradersdk-hyperliquid`: `HyperliquidTraderLegacy`, `RestService`, `UserDataService` and the config, helper and model modules. Use `HyperliquidTrader` and `MarketStreamService`.
 - `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
+- `tradersdk-mexc`: `MexcTraderLegacy`, `RestService`, `UserDataService` and the config, helper and model modules. Use `MexcTrader` and `MarketStreamService`.
 - `tradersdk-okx`: the client and model modules. Use `OkxTrader` and `MarketStreamService`.
+- `tradersdk-phemex`: the `models` module. Use `PhemexTrader` and `MarketStreamService`.
 ### Fixed
 - A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
 - `LocalBook` takes the updates of an exchange that names the update before each one and leaves holes between the numbers, as Bitget does. Before, it refused all of them, and the book stayed as it was in its first snapshot. (#123)
@@ -68,6 +91,14 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Gate: symbols with other quotes than USDT are read correctly. (#27)
 - Gate: a missing price is an error. Before, it was zero, and an entry was sized with it. (#27)
 - Gate: the key and the signature of an order no longer go to the debug log. (#28)
+- Hyperliquid: orders, cancellations and leverage. Hyperliquid refused all of them, because they were signed in a wrong way. (#44)
+- Hyperliquid: a spot order goes to the spot market. Before, it was sent to a perpetual. (#44)
+- Hyperliquid: a cancellation and a leverage change that were refused are errors. Before, they were reported as done. (#44)
+- Hyperliquid: prices have at most five significant figures and sizes the decimals of the coin, as Hyperliquid asks. (#44)
+- Hyperliquid: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#44)
+- Hyperliquid: the balance of an account with one collateral for spot and perpetuals is read from the right place, and the free balance is the one Hyperliquid names. (#45)
+- Hyperliquid: the ticker has the best bid and ask and the volume in coins. A missing price is an error. Before, it was zero. (#45)
+- Hyperliquid: errors are errors. Before, a failed request was read as a zero balance or as no position. (#46)
 - KuCoin: a futures size in coins is converted to contracts. Before, 1000 DOGE was sent as 1000 contracts, which is 100,000 DOGE. (#32)
 - KuCoin: `testnet: true` no longer sends orders to the real market. KuCoin has no test environment, so every call is refused. (#32)
 - KuCoin: `set_leverage` sets the leverage. Before, it changed the risk limit. (#32)
@@ -75,6 +106,13 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - KuCoin: Bitcoin futures are found as `XBTUSDTM`, and coins that end with M, such as ATOM, are read correctly. (#33)
 - KuCoin: a missing price is an error. Before, it was zero, and an entry was sized with it. (#33)
 - KuCoin: the futures ticker has the right time and the statistics of the day. (#33)
+- MEXC: orders on perpetuals. Before, MEXC refused them, because they were sent in a wrong format, and the codes for opening and closing were mixed up. (#35)
+- MEXC: a size in coins is converted to contracts. (#35)
+- MEXC: a cancellation that MEXC refused is an error. Before, it was reported as done. (#35)
+- MEXC: an order that MEXC accepted is no longer reported as an error. (#35)
+- MEXC: requests are signed as MEXC asks, and prices and sizes keep the precision of the market. (#36)
+- MEXC: `close_position` closes every position of the market, each in its own margin mode. (#36)
+- MEXC: trades, books and account events come from the streams MEXC runs now. The old ones are switched off. (#37)
 - OKX: a size in coins is converted to contracts. Before, 5000 DOGE was sent as 5000 contracts, which is 5,000,000 DOGE. (#23)
 - OKX: a spot market buy names the unit of its size. Before, a size in coins was read as an amount of USDT. (#23)
 - OKX: closing one side of a hedged account closes it. Before, it opened a position on the other side, and an account with one position per market could not trade at all. (#23)
@@ -86,6 +124,18 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - OKX: errors are errors. Before, they were read as a zero balance, a zero price or an empty book. (#24)
 - OKX: the volume, the open interest and the order book of a perpetual are in coins, the next funding time is the nearest one, and the balance has every coin with its total and free amount. (#24)
 - OKX: the sign-in message with the key and the passphrase no longer goes to the debug log. (#25)
+- Phemex: cancellations, the order status, the leverage, the balance of perpetuals and closing a position. Phemex refused all of them, because they were signed in a wrong way. (#41)
+- Phemex: orders on perpetuals in USDT name the side of the position. Phemex refuses them without it. (#41)
+- Phemex: `close_position` closes every open side by its exact size, and a failed request is no longer read as "no position". (#41)
+- Phemex: spot orders for coins such as SHIB and PEPE have the right size. Before, the size was up to a million times too large. (#41)
+- Phemex: the status of an order is read on every market, and an unknown status is no longer read as a new order. (#41)
+- Phemex: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#41)
+- Phemex: the ticker, the order book and the funding rate of perpetuals. Before, every request for them failed. (#42)
+- Phemex: the spot order book has prices and sizes. Before, it had the integers Phemex sends. (#42)
+- Phemex: the balance has every coin, and the free balance of perpetuals is no longer zero. (#42)
+- Phemex: contracts in USDC, inverse contracts and contracts for 1000 coins are found by their symbols. (#42)
+- Phemex: order updates arrive on spot and on perpetuals in USDT, and the stream comes back by itself after a lost connection. Before, no update came. (#43)
+- Phemex: a request has a time limit, and a rate limit says how long to wait. (#43)
 
 ## [0.9.1] - 2026-12-24
 ### Fixed

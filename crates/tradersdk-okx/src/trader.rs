@@ -70,6 +70,9 @@ const SWAP: Capabilities = SPOT.with(&[
 ///   [`set_margin_mode`](Exchange::set_margin_mode) sends nothing: it is what
 ///   the next orders and leverage changes of this trader use, cross until then.
 ///   An order that reduces a position uses the margin mode of that position.
+///   While the order connection is open and that is also the mode of the next
+///   orders, the order leaves at once. Otherwise the positions are read first,
+///   so set the mode at the start if the positions are isolated.
 /// - [`set_position_mode`](Exchange::set_position_mode) changes the whole
 ///   account, not one instrument.
 /// - Orders with a trigger are algo orders with ids of their own, written as
@@ -205,10 +208,7 @@ impl OkxTrader {
         let chosen = self.margin_mode(native);
         let mode = if order.closes_position() {
             // The order has to name the margin mode of what it closes.
-            let side = order.position_side.unwrap_or(match order.side {
-                OrderSide::Buy => PositionSide::Short,
-                OrderSide::Sell => PositionSide::Long,
-            });
+            let side = closed_side(order);
             let scope = format!("instType=SWAP&instId={native}");
             let mut held = Vec::new();
             for row in self.position_rows(&scope).await? {
@@ -231,6 +231,27 @@ impl OkxTrader {
             chosen
         };
         Ok(mode_name(mode.unwrap_or(MarginMode::Cross)))
+    }
+
+    /// Close a position without reading the positions first. `None` when its
+    /// margin mode is not certain or the order connection is not open: nothing
+    /// was sent then.
+    async fn close_at_once(&self, order: &PreparedOrder) -> Option<ExchangeResult<Accepted>> {
+        if order.trigger_price.is_some() || !order.closes_position() {
+            return None;
+        }
+        let native = &order.instrument.native;
+        // The connection tells about a fill a moment late. A position that this
+        // trader has just opened is in the mode of its next orders, so any other
+        // mode may be that of a position closed since.
+        let mode = self.margin_mode(native).unwrap_or(MarginMode::Cross);
+        if self.api.held().mode(native, closed_side(order)) != Some(mode) {
+            return None;
+        }
+        let body = new_order(mode_name(mode), order);
+        self.api
+            .order_over_socket("order", &order.instrument, &body)
+            .await
     }
 
     async fn algo_row(&self, native: &str, id: &OrderId) -> ExchangeResult<AlgoRow> {
@@ -307,6 +328,14 @@ impl OkxTrader {
         }
         failed.map_or(Ok(()), Err)
     }
+}
+
+/// The side of the position that a closing order closes.
+fn closed_side(order: &PreparedOrder) -> PositionSide {
+    order.position_side.unwrap_or(match order.side {
+        OrderSide::Buy => PositionSide::Short,
+        OrderSide::Sell => PositionSide::Long,
+    })
 }
 
 fn mode_name(mode: MarginMode) -> &'static str {
@@ -755,11 +784,16 @@ impl Exchange for OkxTrader {
 
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         refuse(order)?;
-        let body = new_order(self.trade_mode(order).await?, order);
         let algo = order.trigger_price.is_some();
-        let accepted: Accepted = match algo {
-            true => self.api.post("/api/v5/trade/order-algo", &body).await?,
-            false => self.api.order("order", &order.instrument, &body).await?,
+        let accepted = match self.close_at_once(order).await {
+            Some(answer) => answer?,
+            None => {
+                let body = new_order(self.trade_mode(order).await?, order);
+                match algo {
+                    true => self.api.post("/api/v5/trade/order-algo", &body).await?,
+                    false => self.api.order("order", &order.instrument, &body).await?,
+                }
+            }
         };
         let id = match algo {
             true => accepted.algo_id.map(|id| format!("{ALGO}{id}")),

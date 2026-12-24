@@ -1,35 +1,20 @@
-//! MEXC exchange adapter.
+//! MEXC adapter: spot, linear and inverse perpetuals.
 //!
-//! This module provides trading functionality for the MEXC exchange.
+//! [`MexcTrader`] implements [`tradersdk_core::exchange::Exchange`].
+//! [`MarketStreamService`] streams public trades and order books.
 //!
-//! # Architecture
-//!
-//! The MEXC adapter uses a service-based architecture:
-//! - `trader.rs` - Main trader implementation using services (preferred)
-//! - `client.rs` - Legacy implementation (kept for reference)
-//! - `services/` - Dedicated services for REST and WebSocket operations
-//!
-//! # API Structure
-//! MEXC has two different APIs with different authentication methods:
-//! - Spot API v3: HMAC-SHA256 signature in URL, X-MEXC-APIKEY header
-//! - Futures API v1: ApiKey, Request-Time, and Signature headers
-//!
-//! # Symbol Formats
-//! - Spot: BTCUSDT
-//! - Futures: BTC_USDT
+//! MEXC takes no orders over WebSocket, on spot or on futures, so orders go
+//! over HTTP and their statuses come from the private stream. It has no test
+//! environment either.
 
-mod client;
-pub mod config;
-pub mod helpers;
-pub mod models;
-pub mod services;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
+mod proto;
 mod trader;
+mod wire;
 
-// Export the service-based trader as the main MexcTrader
+pub use market_stream::MarketStreamService;
 pub use trader::MexcTrader;
-
-// Also export legacy client if needed for backward compatibility
-pub use client::MexcTrader as MexcTraderLegacy;
-
-pub use models::*;
-pub use services::{MarketStreamService, RestService, UserDataService};

@@ -1,25 +1,15 @@
-//! Hyperliquid configuration constants.
+//! Addresses of Hyperliquid.
 
-// === REST API URLs ===
-pub const MAINNET_URL: &str = "https://api.hyperliquid.xyz";
-pub const TESTNET_URL: &str = "https://api.hyperliquid-testnet.xyz";
+/// Name of the exchange in errors and events.
+pub(crate) const NAME: &str = "hyperliquid";
 
-// === WebSocket URLs ===
-pub const MAINNET_WS_URL: &str = "wss://api.hyperliquid.xyz/ws";
-pub const TESTNET_WS_URL: &str = "wss://api.hyperliquid-testnet.xyz/ws";
+pub(crate) const HTTP: &str = "https://api.hyperliquid.xyz";
+pub(crate) const HTTP_TEST: &str = "https://api.hyperliquid-testnet.xyz";
 
-// === Reconnection settings ===
-pub const INITIAL_RECONNECT_DELAY_SECS: u64 = 1;
-pub const MAX_RECONNECT_DELAY_SECS: u64 = 30;
+/// One address serves public data, account events and orders.
+pub(crate) const WS: &str = "wss://api.hyperliquid.xyz/ws";
+pub(crate) const WS_TEST: &str = "wss://api.hyperliquid-testnet.xyz/ws";
 
-// === Exchange-specific constants ===
-/// Funding interval is 1 hour on Hyperliquid (in milliseconds)
-pub const FUNDING_INTERVAL_MS: i64 = 3600 * 1000;
-
-// === API Endpoints ===
-pub mod endpoints {
-    /// Info endpoint (market data, account info)
-    pub const INFO: &str = "/info";
-    /// Exchange endpoint (trading operations)
-    pub const EXCHANGE: &str = "/exchange";
-}
+/// Text that keeps a connection open: the server drops one it hears nothing
+/// from for 60 seconds.
+pub(crate) const PING: &str = r#"{"method":"ping"}"#;
