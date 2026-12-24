@@ -3,11 +3,15 @@
 mod common;
 
 use common::{done, mount, ok, order, refused_row, signature, ORDER};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
+use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
+use tradersdk_core::Credentials;
 use tradersdk_okx::OkxTrader;
-use tradersdk_testkit::{check, credentials, EditSubject, Request, Subject, WireAmount, WireOrder};
+use tradersdk_testkit::{
+    check, credentials, EditSubject, Heard, Request, SocketSubject, Subject, WireAmount, WireOrder,
+};
 
 const CREATE: (&str, &str) = ("POST", ORDER);
 const CANCEL: (&str, &str) = ("POST", "/api/v5/trade/cancel-order");
@@ -75,6 +79,125 @@ fn read_order(request: &Request) -> Result<WireOrder, String> {
     })
 }
 
+/// The number of BTC-USDT in the recorded instruments.
+const SPOT_CODE: u64 = 3;
+
+/// A message as the documentation of the private WebSocket reads it.
+fn read_message(message: &Value, credentials: &Credentials) -> Result<Heard, String> {
+    let (method, path, allowed): (_, _, &[&str]) = match message["op"].as_str() {
+        Some("login") => return read_sign_in(message, credentials),
+        Some("order") => (
+            "POST",
+            ORDER,
+            &[
+                "instIdCode",
+                "tdMode",
+                "clOrdId",
+                "side",
+                "posSide",
+                "ordType",
+                "sz",
+                "px",
+                "reduceOnly",
+                "tgtCcy",
+                "banAmend",
+            ],
+        ),
+        Some("amend-order") => (
+            "POST",
+            "/api/v5/trade/amend-order",
+            &["instIdCode", "ordId", "clOrdId", "newSz", "newPx"],
+        ),
+        Some("cancel-order") => (CANCEL.0, CANCEL.1, &["instIdCode", "ordId", "clOrdId"]),
+        other => return Err(format!("the operation is {other:?}")),
+    };
+    let id = message["id"].as_str().unwrap_or_default();
+    if !(1..=32).contains(&id.len()) || !id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Err(format!("the id is {id:?}"));
+    }
+    if message.as_object().is_none_or(|fields| fields.len() != 3) {
+        return Err("fields besides id, op and args".into());
+    }
+    let Some([order]) = message["args"].as_array().map(Vec::as_slice) else {
+        return Err("not one order".into());
+    };
+    let Some(fields) = order.as_object() else {
+        return Err("the order is not an object".into());
+    };
+    for (name, value) in fields {
+        if !allowed.contains(&name.as_str()) {
+            return Err(format!("unknown field {name}"));
+        }
+        let typed = match name.as_str() {
+            "instIdCode" => value.is_u64(),
+            "reduceOnly" | "banAmend" => value.is_boolean(),
+            _ => value.is_string(),
+        };
+        if !typed {
+            return Err(format!("{name} has the wrong type"));
+        }
+    }
+    // The numbers of the recorded instruments.
+    let symbol = match order["instIdCode"].as_u64() {
+        Some(10459) => "BTC-USDT-SWAP",
+        Some(SPOT_CODE) => "BTC-USDT",
+        other => return Err(format!("the instrument is {other:?}")),
+    };
+    let mut order = order.clone();
+    order["instId"] = json!(symbol);
+    Ok(Heard::Order(Request::from_socket(method, path, &order)))
+}
+
+fn read_sign_in(message: &Value, credentials: &Credentials) -> Result<Heard, String> {
+    let Some([login]) = message["args"].as_array().map(Vec::as_slice) else {
+        return Err("not one account".into());
+    };
+    let time = login["timestamp"].as_str().ok_or("no time")?;
+    let seconds: i64 = time.parse().map_err(|_| "the time is not a number")?;
+    if (timestamp_ms() / 1_000 - seconds).abs() > 30 {
+        return Err("the sign-in has expired".into());
+    }
+    let key = credentials.api_key.expose();
+    let passphrase = credentials
+        .passphrase
+        .as_ref()
+        .map(|secret| secret.expose());
+    let text = format!("{time}GET/users/self/verify");
+    if login["apiKey"] != key
+        || login["passphrase"].as_str() != passphrase
+        || login["sign"] != hmac_sign_base64(credentials.api_secret.expose(), &text)
+    {
+        return Err("the signature does not match".into());
+    }
+    Ok(Heard::SignIn {
+        accepted: json!({"event": "login", "code": "0", "msg": "", "connId": "a4d3ae55"}),
+        refused: json!({
+            "event": "error", "code": "60005",
+            "msg": format!("Invalid apiKey {key}"), "connId": "a4d3ae55",
+        }),
+    })
+}
+
+/// The answer of the HTTP API as a message.
+fn answer(asked: &Value, body: &Value) -> Value {
+    json!({
+        "id": asked["id"], "op": asked["op"], "data": body["data"],
+        "code": body["code"], "msg": body["msg"],
+        "inTime": "1695190491421339", "outTime": "1695190491423240",
+    })
+}
+
+const SOCKET: SocketSubject = SocketSubject {
+    greeting: None,
+    read: read_message,
+    answer: |asked, _, body| vec![answer(asked, body)],
+    rate_limited: |asked| {
+        let body = json!({"code": "60014", "msg": "Requests too frequent", "data": []});
+        vec![answer(asked, &body)]
+    },
+    edits: true,
+};
+
 fn swap() -> Subject {
     Subject {
         market: MarketType::Swap,
@@ -111,7 +234,7 @@ fn swap() -> Subject {
         },
         statuses: STATUSES,
         signature,
-        socket: None,
+        socket: Some(SOCKET),
     }
 }
 
