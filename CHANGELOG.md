@@ -3,7 +3,7 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, weex 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, weex 0.2.0, warming 0.3.0.
 ### Added
 - Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
@@ -41,6 +41,9 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - MEXC: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#87)
 - `create_exchange("okx", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. The account stream has no trigger orders. Not run on a real account yet: #130. (#23, #24, #25)
 - OKX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#84)
+- `create_exchange("ourbit", ..)`: spot pairs, perpetuals in USDT and USDC, and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, funding, open interest, leverage, position mode and an account stream with orders and fills. Orders go over REST, because Ourbit takes none over a WebSocket. On spot Ourbit takes orders over the API for a few pairs only. Not run on a real account yet: #177. (#71, #72, #73)
+- Ourbit: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book. (#73)
+- `tradersdk-trading`: symbol names of spot pairs and of inverse perpetuals of Ourbit. (#71)
 - `create_exchange("phemex", ..)`: spot pairs, perpetuals in USDT and USDC, and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, funding, open interest, leverage, margin mode, position mode and an account stream with orders and fills. Orders go over REST, because Phemex takes none over a WebSocket. Sizes of inverse perpetuals are in the quote currency. Not run on a real account yet: #150. (#41, #42, #43)
 - Phemex: `MarketStreamService` is a `MarketDataStream` with live trades and order books. Books of spot pairs and of inverse perpetuals have 30 levels at most. A book out of order gives a `Gap` and then a new book. (#89)
 - `create_exchange("weex", ..)`: spot pairs and perpetuals in USDT, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders on perpetuals, order edits on spot, funding, open interest, leverage, margin mode and an account stream with orders and fills. Orders go over REST, because WEEX takes none over a WebSocket. Not run on a real account yet: #176. (#68, #69, #70)
@@ -113,6 +116,10 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - OKX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#23)
 - OKX: trigger orders and entries with a take profit or a stop loss go over REST, because OKX does not document them for the WebSocket. `cancel_all_orders` goes over REST too. (#129)
 - OKX: an order that closes a position in a perpetual leaves at once when the order connection is open and the position is in the margin mode of the next orders, which is cross unless `set_margin_mode` changed it. In every other case the positions are read over REST first. With isolated positions, call `set_margin_mode` at the start. (#134)
+- Ourbit: `testnet: true` is refused, because Ourbit has no test network. (#71)
+- Ourbit: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. On spot an entry with one of them is refused. (#71)
+- Ourbit: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any word but `long` sold. (#71)
+- Ourbit: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#71)
 - Phemex: a take profit and a stop loss travel with the entry on perpetuals. Before, they were sent after it, and a refused one was only written to the log. On spot an entry with one of them is refused. (#41)
 - Phemex: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any other word opened a short. (#41)
 - Phemex: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#41)
@@ -131,6 +138,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
 - `tradersdk-mexc`: `MexcTraderLegacy`, `RestService`, `UserDataService` and the config, helper and model modules. Use `MexcTrader` and `MarketStreamService`.
 - `tradersdk-okx`: the client and model modules. Use `OkxTrader` and `MarketStreamService`.
+- `tradersdk-ourbit`: `RestService` and the config, helper and model modules. Use `OurbitTrader` and `MarketStreamService`.
 - `tradersdk-phemex`: the `models` module. Use `PhemexTrader` and `MarketStreamService`.
 ### Fixed
 - A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
@@ -258,6 +266,15 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - OKX: errors are errors. Before, they were read as a zero balance, a zero price or an empty book. (#24)
 - OKX: the volume, the open interest and the order book of a perpetual are in coins, the next funding time is the nearest one, and the balance has every coin with its total and free amount. (#24)
 - OKX: the sign-in message with the key and the passphrase no longer goes to the debug log. (#25)
+- Ourbit works again. Before, every call failed, because the adapter asked a host that does not exist. (#73)
+- Ourbit: the size of an order on perpetuals is sent in contracts. Before, it was sent in coins, so the order had a wrong size. (#71)
+- Ourbit: a sent order has its id, and its real side, type, status and filled size. Before, an accepted order looked like an error. (#71, #72)
+- Ourbit: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#71)
+- Ourbit: a refused cancellation is an error. Before, it was reported as done. (#71)
+- Ourbit: `close_position` closes every open side by its exact size. Before, it read positions that were closed already, and closed one side only. (#71)
+- Ourbit: the price, the ticker, the order book and the balance are read. Before, they failed or were empty. (#72)
+- Ourbit: contracts that settle in USD are found by their symbols. (#72)
+- Ourbit: refusals and rate limits are typed, requests have a time limit, and the log no longer has the key. (#73)
 - Phemex: cancellations, the order status, the leverage, the balance of perpetuals and closing a position. Phemex refused all of them, because they were signed in a wrong way. (#41)
 - Phemex: orders on perpetuals in USDT name the side of the position. Phemex refuses them without it. (#41)
 - Phemex: `close_position` closes every open side by its exact size, and a failed request is no longer read as "no position". (#41)
