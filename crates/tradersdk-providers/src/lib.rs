@@ -124,15 +124,10 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Binance, BingX, Bitfinex,
-/// Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin, LBank, MEXC,
-/// OKX, Ourbit, Phemex and WEEX have moved.
-///
 /// # Errors
 ///
-/// [`ErrorKind::Unsupported`] for an unknown name, for an adapter that has only
-/// the old interface so far (use [`create_trader`]), and for a test account where
-/// the exchange has no test environment.
+/// [`ErrorKind::Unsupported`] for an unknown name, for an exchange whose feature
+/// is off, and for a test account where the exchange has no test environment.
 pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>> {
     let name = name.to_lowercase();
     match name.as_str() {
@@ -186,12 +181,11 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "ourbit")]
         "ourbit" => Ok(Arc::new(ourbit::OurbitTrader::with_config(config)?)),
 
+        #[cfg(feature = "xt")]
+        "xt" => Ok(Arc::new(xt::XtTrader::with_config(config)?)),
+
         name => {
-            let market = config.market_type;
-            let message = match supported_exchanges().contains(&name) {
-                true => format!("{name} {market} has only the old interface, see create_trader"),
-                false => format!("no exchange with the name {name:?}"),
-            };
+            let message = format!("no exchange with the name {name:?}, or its feature is off");
             Err(ExchangeError::unsupported("tradersdk", message))
         }
     }
@@ -461,25 +455,12 @@ mod tests {
         }
     }
 
-    /// The adapters with only the old interface. One that moves leaves this
-    /// list, and the test below then asks for its line in `create_exchange`.
-    const NOT_MOVED: [&str; 1] = ["xt"];
-
     #[test]
     fn exchanges_are_created_by_name() {
         let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
         for name in supported_exchanges() {
-            match create(name) {
-                Ok(exchange) => {
-                    assert_eq!(exchange.name(), name);
-                    assert!(!NOT_MOVED.contains(&name), "{name} has moved");
-                }
-                Err(error) => {
-                    assert_eq!(error.kind(), ErrorKind::Unsupported);
-                    assert!(error.message().contains("create_trader"), "{error}");
-                    assert!(NOT_MOVED.contains(&name), "{name} is not created");
-                }
-            }
+            let exchange = create(name).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(exchange.name(), name);
         }
         #[cfg(feature = "bybit")]
         assert!(create("Bybit").is_ok());

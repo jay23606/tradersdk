@@ -3,7 +3,7 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, weex 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, weex 0.2.0, xt 0.2.0, warming 0.3.0.
 ### Added
 - Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
@@ -48,6 +48,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - Phemex: `MarketStreamService` is a `MarketDataStream` with live trades and order books. Books of spot pairs and of inverse perpetuals have 30 levels at most. A book out of order gives a `Gap` and then a new book. (#89)
 - `create_exchange("weex", ..)`: spot pairs and perpetuals in USDT, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders on perpetuals, order edits on spot, funding, open interest, leverage, margin mode and an account stream with orders and fills. Orders go over REST, because WEEX takes none over a WebSocket. Not run on a real account yet: #176. (#68, #69, #70)
 - WEEX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book. (#70)
+- `create_exchange("xt", ..)`: spot pairs and perpetuals in USDT, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, funding, open interest, leverage, margin mode and an account stream with orders and fills. Orders go over REST, because XT takes none over a WebSocket. Not run on a real account yet: #181. (#65, #66, #67)
+- XT: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book. (#67)
 ### Changed
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
 - `ExitTrigger::trigger_by` and `OrderRequest::trigger_by` are an `Option`. `None`, the default, takes the price the exchange watches first: the last price, on Hyperliquid the mark price. A price you name and the exchange does not have is still refused. In code that sets the field, write `Some(TriggerBy::Mark)`. (#148)
@@ -129,6 +131,11 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - WEEX: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. On spot an entry with one of them is refused. (#68)
 - WEEX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any word but `long` sold. (#68)
 - WEEX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#68)
+- XT: `testnet: true` is refused, because XT has no test network. Before, it meant the real market. (#67)
+- XT: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. On spot an entry with one of them is refused. (#65)
+- XT: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any word but `long` sold. (#65)
+- XT: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#65)
+- XT: a spot market buy goes out with an amount of quote money, as XT asks. (#65)
 ### Removed
 - BitMart: the exchange stopped trading on 2026-08-26 and its REST hosts no longer exist. The `tradersdk-bitmart` crate, the `bitmart` feature, the factory entry, `Exchange::Bitmart` and the ticker spec are gone. (#180)
 - `tradersdk-bingx`: `RestService`, `UserDataService` and the helper and model modules. Use `BingxTrader` and `MarketStreamService`.
@@ -141,6 +148,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - `tradersdk-okx`: the client and model modules. Use `OkxTrader` and `MarketStreamService`.
 - `tradersdk-ourbit`: `RestService` and the config, helper and model modules. Use `OurbitTrader` and `MarketStreamService`.
 - `tradersdk-phemex`: the `models` module. Use `PhemexTrader` and `MarketStreamService`.
+- `tradersdk-xt`: the `models` module. Use `XtTrader` and `MarketStreamService`.
 ### Fixed
 - A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
 - `LocalBook` takes the updates of an exchange that names the update before each one and leaves holes between the numbers, as Bitget does. Before, it refused all of them, and the book stayed as it was in its first snapshot. (#123)
@@ -295,6 +303,15 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - WEEX: symbols with other quotes than USDT are read correctly. (#69)
 - WEEX: order updates arrive, and the stream comes back by itself after a lost connection. A request has a time limit. (#70)
 - WEEX: the log no longer has the key, the passphrase and the signature of the sign-in. (#70)
+- XT: order sizes on perpetuals are sent in contracts. Before, they were sent in coins. (#65)
+- XT: an accepted order on perpetuals is a success and has its id. Before, it looked refused. (#65)
+- XT: an order that may only reduce a position names that position. Before, a sell meant to shrink a long opened a short. (#65)
+- XT: `close_position` closes the long and the short, and a failed read of the positions is an error. Before, it said there was no position. (#65)
+- XT: every status of an order is read, and the filled size of a market buy is in coins. (#65)
+- XT: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#65)
+- XT: prices, tickers, funding rates and balances are read. Before, most of these calls failed or gave zero. Volumes and book sizes on perpetuals are in coins, and the total and the free amount of a balance are no longer swapped. (#66)
+- XT: symbols of perpetuals such as `BTC/USDT:USDT` and coins whose name ends in `btc` are read correctly. (#66)
+- XT: order updates arrive, and the streams come back by themselves after a lost connection. Requests have a time limit, and refusals and rate limits are typed. (#67)
 
 ## [0.9.1] - 2026-12-24
 ### Fixed
