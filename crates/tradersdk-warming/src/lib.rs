@@ -1,36 +1,38 @@
 //! # tradersdk-warming
 //!
-//! Connection warming system for cryptocurrency exchange APIs.
+//! Keeps the connections of exchange adapters open, so that an order does not
+//! wait for a TCP and TLS handshake.
 //!
-//! This crate provides:
-//! - **Server time warming**: Query exchange server time endpoints to keep connections warm
-//!   and measure latency.
-//! - **Circuit breaker**: Automatic protection against cascading failures when an exchange
-//!   endpoint becomes unresponsive.
-//! - **Account detection**: Identify unique exchange accounts from bot configurations,
-//!   grouping bots that share the same API credentials.
+//! - [`Warmer`] asks each exchange for its time through the adapter itself. The
+//!   request goes over the connections the adapter sends orders with, so they
+//!   stay open. It also measures latency.
+//! - A circuit breaker leaves an exchange alone for a while after several
+//!   failures in a row.
+//! - [`AccountDetector`] finds bots that share one exchange account.
 //!
-//! ## Quick Start
+//! ```no_run
+//! use std::{sync::Arc, time::Duration};
+//! use tradersdk_bybit::BybitTrader;
+//! use tradersdk_core::exchange::{Exchange, ExchangeConfig, MarketType};
+//! use tradersdk_warming::{Warmer, KEEP_ALIVE};
 //!
-//! ```rust,no_run
-//! use tradersdk_warming::warmer::ServerTimeWarmer;
+//! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+//! let config = ExchangeConfig::new(MarketType::Swap);
+//! let bybit: Arc<dyn Exchange> = Arc::new(BybitTrader::with_config(config)?);
 //!
-//! #[tokio::main]
-//! async fn main() {
-//!     let mut warmer = ServerTimeWarmer::new(5000);
-//!     let response = warmer.warm_exchange("bybit").await;
-//!     println!("Bybit server time: {:?}", response);
-//! }
+//! let warmer = Warmer::new(Duration::from_secs(5)).exchange("bybit", bybit.clone());
+//! // Until this value is dropped, orders sent with `bybit` find an open connection.
+//! let _warm = warmer.keep_alive(KEEP_ALIVE);
+//! # Ok(())
+//! # }
 //! ```
 
 pub mod account_detector;
-pub mod endpoints;
+mod breaker;
 pub mod types;
 pub mod warmer;
 
-// Re-export main types for convenience.
 pub use account_detector::{AccountDetector, BotAccountInfo};
-pub use types::{
-    AccountStats, ConnectionMetrics, HealthSummary, ServerTimeResponse, UniqueAccount,
-};
-pub use warmer::{CircuitBreakerConfig, ServerTimeWarmer};
+pub use breaker::CircuitBreakerConfig;
+pub use types::{AccountStats, ConnectionMetrics, HealthSummary, Ping, UniqueAccount};
+pub use warmer::{KeepAlive, Warmer, KEEP_ALIVE};

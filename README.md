@@ -154,13 +154,13 @@ or pick individual crates to keep your build lean.
 | `tradersdk-providers` | Exchange registry and the factories `create_exchange` and `create_trader` |
 | `tradersdk-<exchange>` | One crate per exchange adapter (19 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
-| `tradersdk-proxy` | Proxy rotation with cooldown, request scheduling |
+| `tradersdk-proxy` | Proxy rotation with cooldown, requests on a schedule |
 | `tradersdk-storage` | In-memory cache with TTL, file persistence, a record of trades with PnL |
 | `tradersdk-price-cache` | USD prices from CoinGecko in a file; a price past its age is not returned |
 | `tradersdk-leverage-cache` | The highest leverage of each pair, read from a file and reloaded when it changes |
 | `tradersdk-monitoring` | Detects markets added to or removed from an exchange |
 | `tradersdk-notifications` | Telegram and webhook alerts |
-| `tradersdk-warming` | Connection pre-warming for latency-sensitive entries |
+| `tradersdk-warming` | Keeps the connections of adapters open, so an order does not wait for a new one; latency and a circuit breaker for each exchange |
 | `tradersdk-signal` | Signal deduplication: a repeated or outdated message is not new, also after a restart |
 | `tradersdk-api` | HTTP API for exercising adapters |
 | `tradersdk-python` | Python bindings via PyO3 |
@@ -253,6 +253,22 @@ for change in detector.detect_changes(fetch_markets().await?) {
     println!("{} {}", change.change_type, change.market);
 }
 ```
+
+An empty list of markets is a failed answer, not a delisting of everything: the detector ignores it.
+
+Open connections for orders:
+
+```rust
+use std::time::Duration;
+use tradersdk::warming::{Warmer, KEEP_ALIVE};
+
+// `bybit` is the Arc<dyn Exchange> that places the orders.
+let warmer = Warmer::new(Duration::from_secs(5)).exchange("bybit", bybit.clone());
+// Pings through the adapter every 25 seconds, until `warm` is dropped.
+let warm = warmer.keep_alive(KEEP_ALIVE);
+```
+
+A ping reads the time of the exchange and counts against its rate limit. An adapter that has only the old trait is added with `Warmer::target` and its own request.
 
 ## Tests of an adapter
 

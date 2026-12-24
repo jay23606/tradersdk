@@ -7,9 +7,6 @@
 //! - [`RequestScheduler`](scheduler::RequestScheduler) -- an async scheduler
 //!   that fires requests at regular intervals (with jitter), each through a
 //!   proxy acquired from a `ProxyManager`.
-//!
-//! Proxy rotation and request scheduling utilities.
-//!
 
 pub mod proxy_manager;
 pub mod scheduler;

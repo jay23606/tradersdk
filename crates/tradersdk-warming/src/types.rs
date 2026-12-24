@@ -1,42 +1,45 @@
 use serde::Serialize;
 
-/// Response from a server time query to an exchange.
+/// What one request of a warmer found.
 #[derive(Debug, Clone, Serialize)]
-pub struct ServerTimeResponse {
-    /// Whether the query succeeded.
-    pub success: bool,
-    /// Server timestamp in milliseconds (if successful).
-    pub server_time: Option<i64>,
-    /// Round-trip latency in milliseconds.
-    pub latency_ms: f64,
-    /// Error message (if failed).
-    pub error_message: Option<String>,
-    /// Exchange name.
+pub struct Ping {
+    /// Name of the connection, as given to the warmer.
     pub exchange: String,
+    /// Whether the exchange answered.
+    pub success: bool,
+    /// Time of the exchange in epoch microseconds, if the answer had one.
+    pub server_time_us: Option<i64>,
+    /// Time from the request to the answer in microseconds. Zero when the
+    /// circuit breaker blocked the request.
+    pub latency_us: u64,
+    /// Why there is no answer.
+    pub error_message: Option<String>,
 }
 
-/// Aggregated connection metrics for a single exchange.
+/// Metrics of one connection.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConnectionMetrics {
-    /// Exchange name.
+    /// Name of the connection, as given to the warmer.
     pub exchange: String,
-    /// Total number of queries made.
+    /// Requests sent. Requests blocked by the circuit breaker are not counted.
     pub total_queries: u64,
-    /// Number of successful queries.
+    /// Requests with an answer.
     pub successful_queries: u64,
-    /// Number of failed queries.
+    /// Requests without an answer.
     pub failed_queries: u64,
-    /// Average latency in milliseconds across all successful queries.
-    pub average_latency_ms: f64,
-    /// Timestamp of last successful query (epoch ms).
-    pub last_success_time: Option<i64>,
-    /// Last error message encountered.
+    /// Average latency of the successful requests in microseconds.
+    pub average_latency_us: u64,
+    /// Time of the last success in epoch microseconds.
+    pub last_success_us: Option<i64>,
+    /// The last error, cleared by a success.
     pub last_error: Option<String>,
-    /// Health score from 0.0 to 100.0.
+    /// Health score from 0.0 to 100.0: up to 70 for the share of successes, up
+    /// to 20 for latency, 10 for a success in the last 30 seconds. Halved while
+    /// the circuit breaker is open.
     pub health_score: f64,
-    /// Number of consecutive failures.
+    /// Failures in a row.
     pub consecutive_failures: u32,
-    /// Whether the circuit breaker is currently open.
+    /// Whether the circuit breaker is open.
     pub circuit_breaker_open: bool,
 }
 

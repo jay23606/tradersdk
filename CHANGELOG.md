@@ -9,7 +9,13 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `tradersdk-signal`: `SignalProcessor::open` keeps the processed messages in a file, so a signal that comes again after a restart is a duplicate. `SignalConfig::max_age` refuses signals published too long ago, and `DedupKey` says whether messages are compared by text, by source and text, or by message id. (#11)
 - `tradersdk-price-cache`: `get_price_within`, `is_stale` and `refresh_prices`. (#10)
 - `timestamp_us`, `file::write_atomic` and `file::write_atomic_sync` in the core.
+- `tradersdk-warming`: `Warmer::keep_alive` pings exchanges on a schedule, and `warm_all` pings all of them at the same time. `warm_all_concurrent`, which the documentation named, never existed. (#16)
+### Security
+- `tradersdk-proxy`: the login and the password of a proxy written as a URL no longer get into the log. (#16)
 ### Changed
+- `tradersdk-warming`: `Warmer` replaces `ServerTimeWarmer` and takes the adapters themselves. `Ping` replaces `ServerTimeResponse`, times are in microseconds, and the list of server time addresses is gone. (#16)
+- `tradersdk-proxy`: intervals and cooldowns are `Duration` values, and times in statistics are in microseconds. `RequestScheduler::start` returns `None` when it is running already; before, it returned a receiver that never had a result. `queue_size`, which was always zero, is gone. (#16)
+- `tradersdk-monitoring`: `MarketChange::timestamp_us` replaces the time in milliseconds. (#16)
 - `tradersdk-signal`: `SignalResponse` has an `outcome` (`New`, `Duplicate` or `TooOld`) instead of `success`, `message` and `deduplicated`. Times are in microseconds: `published_at_us`, `detected_at_us`, `server_time_us`, `uptime_us`. `SignalProcessor::new` takes a `SignalConfig`. (#11)
 - `tradersdk-price-cache`: `get_price` and `get_all_prices` leave out prices older than the maximum age, which `PriceCache::new` takes as a `Duration`. `get_price_data` still returns any price. Times are in microseconds, and a cache file of an older version is not read: the prices are fetched again. (#10)
 - `tradersdk-storage`: `PriceCache` takes the time of a price in microseconds and refuses a price older than the stored one. `TradeRecord` has a `PositionSide` and times in microseconds; `realized_pnl` is before fees and `net_pnl()` after them; `profit_factor` is `None` without losses. (#9, #10)
@@ -19,6 +25,10 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `tradersdk-history`: a read that the request cap ended before the wanted moments has the status `truncated` and is not a final miss. Before, it was `empty` or `not_near`, and callers never asked again for trades that exist. (#15)
 - `tradersdk-history`: OKX and Bitget take fewer requests. Chunks follow the number of trades, and no page is read twice. A day of a quiet OKX market that did not fit in 120 requests now takes 70. (#15)
 ### Fixed
+- `tradersdk-warming`: pings go over the connections that orders use. They kept a separate connection open, so an order gained nothing. (#16)
+- `tradersdk-warming`: the circuit breaker blocks requests for its whole open time and again after a failed probe. It let one through after 5 seconds of 30, and all of them after a failed probe. (#16)
+- `tradersdk-monitoring`: an empty snapshot no longer reports that every market was removed. (#16)
+- `tradersdk-proxy`: a stop and a start at once no longer double the number of requests. Requests end when the receiver is dropped, and a request that panics no longer takes its worker away for good. (#16)
 - `tradersdk-history`: Bitget windows longer than 7 days are read in parts. They were refused. (#15)
 - `tradersdk-history`: a retry waits at least as long as `Retry-After` says, and so do later calls to the same server. A wait over 2 minutes is an error at once. (#15)
 - `tradersdk-history`: a trade that cannot be read is an error. It was left out of the tape without a word. (#15)

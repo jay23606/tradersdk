@@ -1,17 +1,23 @@
 [package]
 name = "tradersdk-warming"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Connection warming: server time queries with circuit breaker, account detection"
+description = "Keeps the connections of exchange adapters open, with a circuit breaker; account detection"
+license = "MIT"
+repository = "https://github.com/suenot/tradersdk"
+homepage = "https://tradersdk.com"
 
 [dependencies]
+tradersdk-core = { path = "../tradersdk-core" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-reqwest = { version = "0.11", features = ["json", "rustls-tls"] }
-tokio = { version = "1.35", features = ["time", "sync"] }
+tokio = { version = "1.35", features = ["rt", "time"] }
 tracing = "0.1"
 sha2 = "0.10"
 hex = "0.4"
 
 [dev-dependencies]
-tokio = { version = "1.35", features = ["full", "test-util"] }
+tradersdk-bybit = { path = "../tradersdk-bybit" }
+tradersdk-testkit = { path = "../tradersdk-testkit" }
+serde_json = "1.0"
+tokio = { version = "1.35", features = ["macros", "rt-multi-thread", "test-util"] }
