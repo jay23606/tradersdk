@@ -167,6 +167,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
 
+        #[cfg(feature = "bitfinex")]
+        "bitfinex" => Ok(Arc::new(bitfinex::BitfinexTrader::with_config(config)?)),
+
         name => {
             let market = config.market_type;
             let message = match supported_exchanges().contains(&name) {
@@ -181,9 +184,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 /// Whether the adapter sends its requests to a test environment when asked to.
 fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
     match exchange {
-        "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex" => {
-            true
-        }
+        // Bitfinex has its test pairs on the same hosts, only those are listed then.
+        "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex"
+        | "bitfinex" => true,
         "bingx" | "kraken" => market_type == MarketType::Swap,
         _ => false,
     }
