@@ -5,7 +5,9 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
-use tradersdk_core::exchange::{ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult};
+use tradersdk_core::exchange::{
+    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, OrderSocket,
+};
 use tradersdk_core::http::{
     percent_encode, ApiRequest, HttpClient, Method, Mode, RateLimit, Reply,
 };
@@ -13,6 +15,7 @@ use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 use tradersdk_core::ws::{Frame, Ping, WsConfig, WsConnection};
 
 use crate::config::{FUTURES_HTTP, KEY_VERSION, NAME, REQUESTS_PER_SECOND, SPOT_HTTP};
+use crate::orders;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Host {
@@ -39,6 +42,7 @@ struct Envelope {
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
+    orders: OrderSocket,
     pub(crate) key_version: &'static str,
 }
 
@@ -49,15 +53,32 @@ impl Api {
             config.credentials.clone(),
             Some(RateLimit::per_second(REQUESTS_PER_SECOND)),
         )?;
+        let orders = OrderSocket::new(&http, orders::Protocol::new(config.clone()));
         Ok(Self {
             config,
             http,
+            orders,
             key_version: KEY_VERSION,
         })
     }
 
     pub(crate) fn config(&self) -> &ExchangeConfig {
         &self.config
+    }
+
+    pub(crate) fn orders(&self) -> &OrderSocket {
+        &self.orders
+    }
+
+    /// Send an order request over the WebSocket. `None` means that the exchange
+    /// has not got it: send it over HTTP then.
+    pub(crate) async fn over_socket<T: DeserializeOwned>(
+        &self,
+        op: &str,
+        args: &Value,
+    ) -> Option<ExchangeResult<T>> {
+        let request = |id: &str| Ok(orders::request(id, op, args));
+        self.orders.call(request, orders::decode::<T>).await
     }
 
     // A test config fails here, so no request can reach the real market with it.
@@ -321,15 +342,14 @@ fn http_failure(reply: &Reply) -> ExchangeError {
     error
 }
 
-fn kind_of(code: &str, message: &str, status: u16) -> ErrorKind {
+pub(crate) fn kind_of(code: &str, message: &str, status: u16) -> ErrorKind {
     let message = message.to_ascii_lowercase();
     match code {
-        "400001" | "400002" | "400003" | "400004" | "400005" | "400008" | "400009" => {
+        "400001" | "400002" | "400003" | "400004" | "400005" | "400008" | "400009" | "400011" => {
             ErrorKind::Authentication
         }
-        "400006" | "400007" | "400302" | "400303" | "400500" | "400600" | "400700" | "411100" => {
-            ErrorKind::PermissionDenied
-        }
+        "400006" | "400007" | "400010" | "400302" | "400303" | "400500" | "400600" | "400700"
+        | "411100" => ErrorKind::PermissionDenied,
         "200004" | "102421" | "300003" | "200005" | "230003" | "210021" | "330008" => {
             ErrorKind::InsufficientFunds
         }
@@ -344,7 +364,7 @@ fn kind_of(code: &str, message: &str, status: u16) -> ErrorKind {
         }
         "400100" | "300000" | "300004" | "300005" | "300006" | "300007" | "300008" | "300009"
         | "300010" | "300011" | "300012" | "300016" | "300018" | "330005" | "330011" | "330012"
-        | "100001" => ErrorKind::InvalidOrder,
+        | "100001" | "4001002" => ErrorKind::InvalidOrder,
         _ if status == 429 => ErrorKind::RateLimited,
         _ if status >= 500 => ErrorKind::Unavailable,
         _ => ErrorKind::Exchange,

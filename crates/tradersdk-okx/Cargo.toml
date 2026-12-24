@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-okx"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "OKX exchange adapter for tradersdk"
 license = "MIT"
