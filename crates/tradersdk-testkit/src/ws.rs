@@ -106,6 +106,12 @@ impl MockWs {
         self.send(path, &Message::text(as_text(&frame)));
     }
 
+    /// Send bytes to the clients whose path begins with `path`, for an exchange
+    /// that packs its messages or does not write them as text.
+    pub fn push_bytes(&self, path: &str, bytes: impl Into<Vec<u8>>) {
+        self.send(path, &Message::binary(bytes.into()));
+    }
+
     /// Close all connections. Clients may connect again.
     pub fn disconnect(&self) {
         self.send("", &Message::Close(None));
@@ -249,6 +255,8 @@ mod tests {
         assert_eq!(text(&mut connection).await, "pong");
         server.push_to("/v1", json!("for this address"));
         assert_eq!(text(&mut connection).await, "for this address");
+        server.push_bytes("/v1", [8, 1]);
+        assert_eq!(connection.next().await.unwrap(), Frame::Binary(vec![8, 1]));
         server.disconnect();
         assert!(connection.next().await.is_err());
     }

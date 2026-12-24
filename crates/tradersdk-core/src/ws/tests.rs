@@ -4,6 +4,9 @@ use super::*;
 use crate::exchange::{run_account_feed, AccountEvent, AccountFeed, FeedOutput, Order};
 use crate::models::{OrderSide, OrderStatus};
 use async_trait::async_trait;
+use flate2::write::{DeflateEncoder, GzEncoder};
+use flate2::Compression;
+use std::io::Write;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
@@ -45,6 +48,51 @@ async fn frames_come_and_the_end_is_an_error() {
     let error = connection.next().await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::WebSocket);
     server.await.unwrap();
+}
+
+fn gzip(text: &[u8]) -> Vec<u8> {
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(text).unwrap();
+    packed.finish().unwrap()
+}
+
+fn deflate(text: &[u8]) -> Vec<u8> {
+    let mut packed = DeflateEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(text).unwrap();
+    packed.finish().unwrap()
+}
+
+#[tokio::test]
+async fn packed_text_arrives_as_text() {
+    for (packing, packed) in [
+        (Packing::Gzip, gzip(b"{\"ping\":1}")),
+        (Packing::Deflate, deflate(b"{\"ping\":1}")),
+    ] {
+        let (listener, url) = listen().await;
+        tokio::spawn(async move {
+            let mut socket = accept(&listener).await;
+            socket.send(Message::binary(packed)).await.unwrap();
+            socket.send(Message::text("plain")).await.unwrap();
+            socket.send(Message::binary(vec![1, 2])).await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        let config = WsConfig::new("test", url).packed(packing);
+        let mut connection = WsConnection::connect(config).await.unwrap();
+        for text in ["{\"ping\":1}", "plain"] {
+            assert_eq!(connection.next().await.unwrap(), Frame::Text(text.into()));
+        }
+        let error = connection.next().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::WebSocket);
+        assert!(error.message().contains("cannot unpack"), "{error}");
+    }
+}
+
+#[test]
+fn a_message_that_unpacks_to_too_much_is_refused() {
+    let zeros = vec![b'0'; MAX_UNPACKED as usize];
+    assert!(Packing::Gzip.unpack(&gzip(&zeros)).is_ok());
+    let more = [zeros, vec![b'0']].concat();
+    assert!(Packing::Gzip.unpack(&gzip(&more)).is_err());
 }
 
 #[tokio::test]
