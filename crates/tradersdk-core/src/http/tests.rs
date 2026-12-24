@@ -1,6 +1,8 @@
 //! The client against a local server that answers from a list.
 
 use super::*;
+use flate2::{write::GzEncoder, Compression};
+use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -9,6 +11,8 @@ use tokio::net::{TcpListener, TcpStream};
 #[derive(Clone, Copy)]
 enum Answer {
     Reply(u16, &'static str, &'static str),
+    /// Send the body packed, when the client takes gzip.
+    Packed(&'static str),
     /// Read the request and close the connection.
     Drop,
     /// Read the request and say nothing.
@@ -38,6 +42,7 @@ impl Server {
                 if request.starts_with("OPTIONS") {
                     continue;
                 }
+                let gzip = request.contains("accept-encoding: gzip");
                 let number = {
                     let mut seen = lock(&seen);
                     seen.push(request);
@@ -52,6 +57,18 @@ impl Server {
                             "HTTP/1.1 {status} X\r\nconnection: close\r\ncontent-length: {length}\r\n{headers}\r\n{body}"
                         );
                         let _ = stream.write_all(reply.as_bytes()).await;
+                    }
+                    Answer::Packed(body) => {
+                        assert!(gzip, "the client takes no gzip");
+                        let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+                        packed.write_all(body.as_bytes()).unwrap();
+                        let packed = packed.finish().unwrap();
+                        let length = packed.len();
+                        let head = format!(
+                            "HTTP/1.1 200 X\r\nconnection: close\r\ncontent-encoding: gzip\r\ncontent-length: {length}\r\n\r\n"
+                        );
+                        let _ = stream.write_all(head.as_bytes()).await;
+                        let _ = stream.write_all(&packed).await;
                     }
                 }
             }
@@ -145,6 +162,13 @@ async fn a_read_is_repeated_and_signed_again() {
             "GET /t?ts=2 HTTP/1.1"
         ]
     );
+}
+
+#[tokio::test]
+async fn a_packed_answer_is_unpacked() {
+    let server = Server::start(&[Answer::Packed("\"done\"")]).await;
+    let answer = call(&client(), Mode::Read, &server).await.unwrap();
+    assert_eq!(answer, "done");
 }
 
 #[tokio::test]
