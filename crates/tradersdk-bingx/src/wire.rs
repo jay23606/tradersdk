@@ -238,7 +238,12 @@ impl TickerRow {
                 true => sizes(instrument, volume),
                 false => volume,
             }),
-            turnover_24h: self.quote_volume,
+            // A coin contract states its value in coins. Its size is already
+            // dollars, which is the quote currency.
+            turnover_24h: match inverse {
+                true => self.volume.map(|volume| sizes(instrument, volume)),
+                false => self.quote_volume,
+            },
             ts_us: self.close_time.or(ts_us),
         }
     }

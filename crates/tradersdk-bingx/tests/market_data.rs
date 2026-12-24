@@ -64,6 +64,18 @@ async fn a_spot_ticker_is_read() {
     assert_eq!(ticker.open_24h, Some(d("46988.28")));
 }
 
+/// A coin contract's day value comes in coins, not in the quote currency.
+#[tokio::test]
+async fn a_coin_ticker_states_its_value_in_dollars() {
+    let (server, bingx) = bingx(MarketType::Swap).await;
+    let path = "/openApi/cswap/v1/market/ticker";
+    server.on("GET", path, Answer::json(recorded("ticker_coin")));
+    let ticker = bingx.ticker(COIN).await.unwrap();
+    // 174298 contracts of 100 dollars.
+    assert_eq!(ticker.volume_24h, Some(d("17429800")));
+    assert_eq!(ticker.turnover_24h, ticker.volume_24h);
+}
+
 /// Issue 57: the spot book gives the asks highest first.
 #[tokio::test]
 async fn a_book_is_sorted_and_cut_to_the_depth() {
