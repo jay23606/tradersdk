@@ -87,7 +87,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss.
 - `MockWs::push` sends to every connection. When the exchange splits its streams between addresses, use `push_to`.
 - After an answer that a limit was reached the client holds the next requests. Test what a refusal does with another code.
-- Follow live order books, one busy and one of a small coin, for ten minutes, and compare them with requests. A book has to be equal to the answer with the same number. An answer between two updates proves nothing: a level can change twice in between.
+- Follow live order books, one busy and one of a small coin, for ten minutes. Feed them to a `LocalBook`, as a reader does: it has to take every update. Compare them with requests. A book has to be equal to the answer with the same number. An answer between two updates proves nothing: a level can change twice in between.
 - Test every point of the issues that the change closes.
 - Run the live test before you open the pull request: `cargo test -p tradersdk-<exchange> --test live -- --ignored --nocapture`. Compare tick, step, contract size and volume with the site of the exchange.
 - Never place an order on a real exchange from a test. No test needs a key.
