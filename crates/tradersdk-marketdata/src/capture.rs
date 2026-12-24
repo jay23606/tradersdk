@@ -15,10 +15,11 @@
 
 use crate::{
     as_f64, as_symbol, now_us, snippet, text_matches, Error, MarketKind, MarketSpec, Result,
+    RowMatch,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -227,10 +228,14 @@ pub struct TradesSpec {
     /// The side is the sign of the size (positive buy, negative sell); the size is stored as absolute value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub side_from_size_sign: bool,
-    /// The answer lists every trade once per side, both rows with the same id. One row is kept and its side is
-    /// unknown: the rows do not tell who the taker was.
+    /// The answer lists every trade once per side. One row is kept and its side is unknown: the rows do not tell
+    /// who the taker was. The two rows are found by `id`, or without an id by the same time, price and size on
+    /// opposite sides.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub both_sides: bool,
+    /// The rows to read when the answer also holds others, for example a maker row next to each taker row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<RowMatch>,
     /// Most trades the endpoint returns per call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
@@ -324,7 +329,7 @@ pub struct CaptureMarket {
     #[serde(default, rename = "match", skip_serializing_if = "Option::is_none")]
     pub r#match: Option<CaptureMatch>,
     /// Comma separated steps applied to the ticker symbol before it is put into "{symbol}":
-    /// lower, upper, strip_separators (removes / - _ :), dash_to_underscore, underscore_to_dash, slash_to_underscore,
+    /// lower, upper, strip_separators (removes / - _ :), strip_slash, dash_to_underscore, underscore_to_dash, slash_to_underscore,
     /// reverse_pair (THB_USDT becomes USDT_THB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol_transform: Option<String>,
@@ -373,6 +378,7 @@ const TRANSFORMS: &[&str] = &[
     "lower",
     "upper",
     "strip_separators",
+    "strip_slash",
     "dash_to_underscore",
     "underscore_to_dash",
     "slash_to_underscore",
@@ -384,6 +390,7 @@ fn apply_transform(step: &str, s: &str) -> Option<String> {
         "lower" => s.to_lowercase(),
         "upper" => s.to_uppercase(),
         "strip_separators" => s.replace(['/', '-', '_', ':'], ""),
+        "strip_slash" => s.replace('/', ""),
         "dash_to_underscore" => s.replace('-', "_"),
         "underscore_to_dash" => s.replace('_', "-"),
         "slash_to_underscore" => s.replace('/', "_"),
@@ -585,10 +592,18 @@ pub fn parse_capture_text(text: &str) -> Result<CaptureSpec> {
                 return Err(Error::Spec(format!("{who}: trades has no {{symbol}}")));
             }
             check_sizes(&who, t.size_unit, t.contract_size, &t.size_rules)?;
-            if t.both_sides && (t.id.is_none() || t.side.is_some() || t.side_from_size_sign) {
+            let has_side = t.side.is_some() || t.side_from_size_sign;
+            if t.both_sides && t.id.is_some() == has_side {
                 return Err(Error::Spec(format!(
-                    "{who}: both_sides needs an id and no side"
+                    "{who}: both_sides needs either an id or a side"
                 )));
+            }
+            if let Some(only) = &t.only {
+                if only.path.is_none() || only.is_empty() {
+                    return Err(Error::Spec(format!(
+                        "{who}: only needs a path and equals, prefix, suffix or contains"
+                    )));
+                }
             }
             if t.buyer_maker_bool && t.side.is_none() {
                 return Err(Error::Spec(format!(
@@ -844,6 +859,9 @@ pub fn parse_trades(spec: &TradesSpec, symbol: &str, body: &[u8]) -> Result<(Vec
             })
             .collect::<Vec<_>>();
     }
+    if let Some(only) = &spec.only {
+        rows.retain(|(_, row)| only.matches(symbol, row));
+    }
     let want_object = spec.shape != RowShape::Arrays;
     let mut out = Vec::with_capacity(rows.len());
     let mut skipped = 0usize;
@@ -865,8 +883,7 @@ pub fn parse_trades(spec: &TradesSpec, symbol: &str, body: &[u8]) -> Result<(Vec
         )));
     }
     if spec.both_sides {
-        let mut seen = HashSet::new();
-        out.retain(|t| t.id.is_empty() || seen.insert(t.id.clone()));
+        merge_sides(&mut out, spec.id.is_some());
     }
     // Sources differ in order: put them oldest first, keeping the source order inside one timestamp.
     if out.len() > 1 && out[0].ts_us > out[out.len() - 1].ts_us {
@@ -874,6 +891,30 @@ pub fn parse_trades(spec: &TradesSpec, symbol: &str, body: &[u8]) -> Result<(Vec
     }
     out.sort_by_key(|t| t.ts_us);
     Ok((out, skipped))
+}
+
+/// Keeps one row of every trade that is listed as a buy and as a sell.
+fn merge_sides(trades: &mut Vec<Trade>, by_id: bool) {
+    if by_id {
+        let mut seen = HashSet::new();
+        trades.retain(|t| t.id.is_empty() || seen.insert(t.id.clone()));
+    } else {
+        // buys, sells and kept rows of one time, price and size; a row is new when its side is ahead of the kept ones
+        let mut seen: HashMap<(i64, u64, u64), [usize; 3]> = HashMap::new();
+        trades.retain(|t| {
+            let n = seen
+                .entry((t.ts_us, t.price.to_bits(), t.size.to_bits()))
+                .or_default();
+            let side = usize::from(t.side == Side::Sell);
+            n[side] += 1;
+            let new = n[side] > n[2];
+            n[2] += usize::from(new);
+            new
+        });
+    }
+    for t in trades {
+        t.side = Side::Unknown;
+    }
 }
 
 fn level_of(level: &Value, shape: LevelShape, pk: &str, sk: &str) -> Option<(f64, f64)> {
@@ -1282,6 +1323,40 @@ mod tests {
     }
 
     #[test]
+    fn trades_without_an_id_are_matched_by_time_price_and_size() {
+        let s = tspec(
+            r#"{"url":"u/{symbol}","ts":"t","price":"p","size":"q","side":"s","side_map":{"BUY":"buy","SELL":"sell"},"both_sides":true}"#,
+        );
+        // two equal trades (four rows), one trade of another size, one row without its other side
+        let body = br#"[{"t":1700000000300,"p":"10","q":"3","s":"SELL"},
+            {"t":1700000000300,"p":"10","q":"3","s":"BUY"},
+            {"t":1700000000300,"p":"10","q":"3","s":"BUY"},
+            {"t":1700000000300,"p":"10","q":"3","s":"SELL"},
+            {"t":1700000000300,"p":"10","q":"1","s":"BUY"},
+            {"t":1700000000300,"p":"10","q":"1","s":"SELL"},
+            {"t":1700000000100,"p":"11","q":"7","s":"BUY"}]"#;
+        let (t, skipped) = parse_trades(&s, SYM, body).unwrap();
+        assert_eq!(skipped, 0);
+        let sizes: Vec<_> = t.iter().map(|x| x.size).collect();
+        assert_eq!(sizes, [7.0, 1.0, 3.0, 3.0]);
+        assert!(t.iter().all(|x| x.side == Side::Unknown));
+    }
+
+    #[test]
+    fn only_the_wanted_trade_rows_are_read() {
+        let s = tspec(
+            r#"{"url":"u/{symbol}","ts":"t","price":"p","size":"q","side":"s","side_map":{"open_long":"buy","open_short":"sell"},
+            "only":{"path":"e","equals":["taker"]}}"#,
+        );
+        let body = br#"[{"e":"taker","t":1700000000300,"p":"10","q":"3","s":"open_long"},
+            {"e":"maker","t":1700000000300,"p":"10","q":"2","s":"open_short"},
+            {"e":"maker","t":1700000000300,"p":"10","q":"1","s":"open_short"}]"#;
+        let (t, skipped) = parse_trades(&s, SYM, body).unwrap();
+        assert_eq!((t.len(), skipped), (1, 0));
+        assert_eq!((t[0].size, t[0].side), (3.0, Side::Buy));
+    }
+
+    #[test]
     fn book_sizes_are_converted_level_by_level() {
         let s = bspec(
             r#"{"url":"u/{symbol}","bids":"b","asks":"a","size_unit":"contracts","size_rules":[
@@ -1638,6 +1713,10 @@ mod tests {
             r#"{"market":"spot","symbol_transform":"slash_to_underscore,upper","book":{"url":"u/{symbol}","bids":"b","asks":"a"}}"#,
         );
         assert_eq!(m.transform_symbol("btc/usdt"), "BTC_USDT");
+        let m = market(
+            r#"{"market":"swap","symbol_transform":"lower,strip_slash","book":{"url":"u/{symbol}","bids":"b","asks":"a"}}"#,
+        );
+        assert_eq!(m.transform_symbol("BTC/USD-PERP"), "btcusd-perp");
         let m = market(r#"{"market":"spot","book":{"url":"u/{symbol}","bids":"b","asks":"a"}}"#);
         assert_eq!(m.transform_symbol("Keep/This"), "Keep/This");
     }
@@ -1705,11 +1784,15 @@ mod tests {
             assert!(bad(&wrap(zero_in_rule)));
         }
         assert!(!bad(&trades(r#""id":"i","both_sides":true"#)));
+        assert!(!bad(&trades(r#""side":"s","both_sides":true"#)));
         assert!(
             bad(&trades(r#""both_sides":true"#)),
-            "no id to match the rows"
+            "nothing to match the rows by"
         );
         assert!(bad(&trades(r#""id":"i","side":"s","both_sides":true"#)));
+        assert!(!bad(&trades(r#""only":{"path":"e","equals":["x"]}"#)));
+        assert!(bad(&trades(r#""only":{"equals":["x"]}"#)), "no path");
+        assert!(bad(&trades(r#""only":{"path":"e"}"#)), "no texts");
         // book: asks needed unless split_by; both together is wrong; a field split needs both tags
         assert!(bad(
             r#"{"exchange":"x","markets":[{"market":"spot","book":{"url":"u/{symbol}","bids":"b"}}]}"#

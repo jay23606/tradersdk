@@ -8,7 +8,36 @@
       "shape": "arrays",
       "symbol": "0",
       "last": "7",
-      "base_vol": "8"
+      "base_vol": "8",
+      "except": {
+        "prefix": [
+          "f",
+          "tTEST"
+        ],
+        "suffix": [
+          "F0"
+        ]
+      },
+      "note": "one list for spot (tBTCUSD), perpetuals (tBTCF0:USTF0), funding (fUSD) and paper trading (tTESTBTC:TESTUSD)"
+    },
+    {
+      "market": "swap",
+      "url": "https://api-pub.bitfinex.com/v2/tickers?symbols=ALL",
+      "shape": "arrays",
+      "symbol": "0",
+      "last": "7",
+      "base_vol": "8",
+      "only": {
+        "suffix": [
+          "F0"
+        ]
+      },
+      "except": {
+        "prefix": [
+          "tTEST"
+        ]
+      },
+      "note": "the same list as spot; amounts are in base units"
     }
   ]
 }

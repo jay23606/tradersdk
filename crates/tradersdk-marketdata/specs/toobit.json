@@ -9,7 +9,17 @@
       "symbol": "s",
       "last": "c",
       "base_vol": "v",
-      "quote_vol": "qv"
+      "quote_vol": "qv",
+      "except": {
+        "prefix": [
+          "TEST10086",
+          "TESTA1S"
+        ],
+        "suffix": [
+          "TESTX8Z9"
+        ]
+      },
+      "note": "test pairs are left out"
     },
     {
       "market": "swap",
@@ -18,7 +28,13 @@
       "symbol": "s",
       "last": "c",
       "quote_vol": "qv",
-      "note": "v is contracts (size differs per symbol); qv is quote; base derived"
+      "only": {
+        "suffix": [
+          "-SWAP-USDT",
+          "-SWAP-USDC"
+        ]
+      },
+      "note": "v is contracts (size differs per symbol); qv is quote; base derived; demo (TBV_BTC-SWAP-TBV_USDT), test and old dated contracts are left out"
     }
   ]
 }

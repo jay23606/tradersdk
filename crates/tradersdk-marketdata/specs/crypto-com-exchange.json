@@ -10,7 +10,27 @@
       "symbol": "i",
       "last": "a",
       "base_vol": "v",
-      "note": "also lists PERP and dated futures instruments; vv is USD for every pair (also ETH_BTC, BTC_EUR), so the quote volume is derived"
+      "only": {
+        "contains": [
+          "_"
+        ]
+      },
+      "note": "one list for spot (ETH_BTC), perpetuals (BTCUSD-PERP) and dated futures (BTCUSD-270326); vv is USD for every pair (also ETH_BTC, BTC_EUR), so the quote volume is derived"
+    },
+    {
+      "market": "swap",
+      "url": "https://api.crypto.com/exchange/v1/public/get-tickers",
+      "root": "result.data",
+      "shape": "objects",
+      "symbol": "i",
+      "last": "a",
+      "base_vol": "v",
+      "only": {
+        "suffix": [
+          "-PERP"
+        ]
+      },
+      "note": "the same list as spot; dated futures are left out"
     }
   ]
 }

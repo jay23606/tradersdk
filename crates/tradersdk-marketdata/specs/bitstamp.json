@@ -8,7 +8,29 @@
       "shape": "objects",
       "symbol": "pair",
       "last": "last",
-      "base_vol": "volume"
+      "base_vol": "volume",
+      "only": {
+        "path": "market_type",
+        "equals": [
+          "SPOT"
+        ]
+      },
+      "note": "one list for spot and perpetuals"
+    },
+    {
+      "market": "swap",
+      "url": "https://www.bitstamp.net/api/v2/ticker/",
+      "shape": "objects",
+      "symbol": "pair",
+      "last": "last",
+      "base_vol": "volume",
+      "only": {
+        "path": "market_type",
+        "equals": [
+          "PERPETUAL"
+        ]
+      },
+      "note": "the same list as spot"
     }
   ]
 }

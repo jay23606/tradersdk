@@ -8,7 +8,26 @@
       "symbol": "symbol",
       "last": "last",
       "base_vol": "volume",
-      "note": "Turkish exchange, one list for spot and perps (symbols ending /P are perps); volume is base units over 24 h; USDT/TRY/BTC quotes"
+      "except": {
+        "suffix": [
+          "/P"
+        ]
+      },
+      "note": "Turkish exchange, one list for spot and perpetuals (ADAUSDT/P); volume is base units over 24 h; USDT/TRY/BTC quotes"
+    },
+    {
+      "market": "swap",
+      "url": "https://api.icrypex.com/v1/tickers",
+      "shape": "objects",
+      "symbol": "symbol",
+      "last": "last",
+      "base_vol": "volume",
+      "only": {
+        "suffix": [
+          "/P"
+        ]
+      },
+      "note": "the same list as spot"
     }
   ]
 }

@@ -6,19 +6,20 @@
 //! --symbol replaces the top-volume symbol for that exchange (and market), for a dead or illiquid top; the
 //! symbol must be in the ticker list (it supplies the last price used for the sanity checks).
 //!
-//! Line: exchange market symbol trades=N newest_age_s=.. price_vs_last_bps=.. unit=.. med_notional=.. book bids=N asks=N spread_bps=.. book_unit=.. top_notional=.. latency_ms=T/B OK
+//! Line: exchange market symbol trades=N newest_age_s=.. price_vs_last_bps=.. unit=.. med_notional=.. twins=N% book bids=N asks=N spread_bps=.. book_unit=.. top_notional=.. latency_ms=T/B OK
 //!
 //! OK means: trades non-empty AND the newest trade price within 5% of the ticker last price, AND the book is
 //! not empty and not crossed. A market with only one of the two specs ends in OK_TRADES_ONLY or OK_BOOK_ONLY.
 //! Otherwise the line ends in FAIL(reasons). med_notional is the median price*size of the returned trades
 //! and top_notional price*size of the best bid (a size sanity check: a value near 1 or 1e9 for a liquid pair
-//! hints at a wrong size field or unit).
+//! hints at a wrong size field or unit). twins is the share of trades with an equal time, price and size on the other
+//! side: near 100% means that the exchange lists every trade twice and the spec needs both_sides or only.
 
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tradersdk_marketdata::{
     builtin_captures, builtin_specs, default_client, fetch_book, fetch_market, fetch_trades,
-    load_captures_dir, load_specs_dir, CaptureMarket, Error, ExchangeSpec, Ticker,
+    load_captures_dir, load_specs_dir, CaptureMarket, Error, ExchangeSpec, Side, Ticker, Trade,
 };
 
 const MAX_PRICE_DEV_BPS: f64 = 500.0;
@@ -37,6 +38,23 @@ fn now_us() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_micros() as i64)
         .unwrap_or(0)
+}
+
+/// Percent of trades that have a trade of the same time, price and size on the other side.
+fn twins(trades: &[Trade]) -> f64 {
+    let mut groups: HashMap<(i64, u64, u64), [usize; 2]> = HashMap::new();
+    for t in trades {
+        let g = groups
+            .entry((t.ts_us, t.price.to_bits(), t.size.to_bits()))
+            .or_default();
+        match t.side {
+            Side::Buy => g[0] += 1,
+            Side::Sell => g[1] += 1,
+            Side::Unknown => {}
+        }
+    }
+    let pairs: usize = groups.values().map(|g| g[0].min(g[1])).sum();
+    200.0 * pairs as f64 / trades.len().max(1) as f64
 }
 
 struct Job {
@@ -189,9 +207,10 @@ async fn main() {
                                     f.trades.iter().map(|x| x.price * x.size).collect();
                                 notional.sort_by(|a, b| a.total_cmp(b));
                                 line.push_str(&format!(
-                                    " newest_age_s={age:.1} price_vs_last_bps={dev:.1} unit={} med_notional={:.2}",
+                                    " newest_age_s={age:.1} price_vs_last_bps={dev:.1} unit={} med_notional={:.2} twins={:.0}%",
                                     f.size_unit.as_str(),
-                                    notional[notional.len() / 2]
+                                    notional[notional.len() / 2],
+                                    twins(&f.trades)
                                 ));
                                 let ok = dev <= MAX_PRICE_DEV_BPS;
                                 if !ok {

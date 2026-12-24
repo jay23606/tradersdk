@@ -26,8 +26,34 @@
         "ts": "timestamp",
         "ts_unit": "us",
         "note": "full book, no depth parameter"
+      }
+    },
+    {
+      "market": "swap",
+      "trades": {
+        "url": "https://api.backpack.exchange/api/v1/trades?symbol={symbol}&limit=1000",
+        "shape": "objects",
+        "id": "id",
+        "ts": "timestamp",
+        "ts_unit": "ms",
+        "price": "price",
+        "size": "quantity",
+        "size_unit": "base",
+        "side": "isBuyerMaker",
+        "buyer_maker_bool": true,
+        "limit": 1000
       },
-      "note": "the ticker list mixes spot symbols and _PERP symbols; the same endpoints serve both"
+      "book": {
+        "url": "https://api.backpack.exchange/api/v1/depth?symbol={symbol}",
+        "bids": "bids",
+        "asks": "asks",
+        "level_shape": "arrays",
+        "price": "0",
+        "size": "1",
+        "ts": "timestamp",
+        "ts_unit": "us",
+        "note": "full book, no depth parameter"
+      }
     }
   ]
 }

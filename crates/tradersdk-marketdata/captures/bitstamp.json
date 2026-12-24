@@ -31,6 +31,37 @@
         "ts_unit": "us",
         "note": "always the full book, about 170 KB for BTC/USD; no depth parameter"
       }
+    },
+    {
+      "market": "swap",
+      "symbol_transform": "lower,strip_slash",
+      "trades": {
+        "url": "https://www.bitstamp.net/api/v2/transactions/{symbol}/?time=minute",
+        "shape": "objects",
+        "id": "tid",
+        "ts": "date",
+        "ts_unit": "s",
+        "price": "price",
+        "size": "amount",
+        "size_unit": "base",
+        "side": "type",
+        "side_map": {
+          "0": "buy",
+          "1": "sell"
+        },
+        "note": "every trade of the last minute (no count parameter); time=hour or day for more"
+      },
+      "book": {
+        "url": "https://www.bitstamp.net/api/v2/order_book/{symbol}/",
+        "bids": "bids",
+        "asks": "asks",
+        "level_shape": "arrays",
+        "price": "0",
+        "size": "1",
+        "ts": "microtimestamp",
+        "ts_unit": "us",
+        "note": "always the full book; no depth parameter"
+      }
     }
   ]
 }

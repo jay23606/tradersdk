@@ -32,6 +32,38 @@
         "limit": 50,
         "note": "limit 1 to 100; time in whole seconds"
       }
+    },
+    {
+      "market": "swap",
+      "trades": {
+        "url": "https://whitebit.com/api/v4/public/trades/{symbol}?limit=100",
+        "shape": "objects",
+        "id": "tradeID",
+        "ts": "trade_timestamp",
+        "ts_unit": "s",
+        "price": "price",
+        "size": "quote_volume",
+        "size_unit": "base",
+        "side": "type",
+        "side_map": {
+          "buy": "buy",
+          "sell": "sell"
+        },
+        "limit": 100,
+        "note": "whitebit names are swapped: quote_volume is the base size (price * quote_volume = base_volume); one-second time resolution"
+      },
+      "book": {
+        "url": "https://whitebit.com/api/v4/public/orderbook/{symbol}?limit=50",
+        "bids": "bids",
+        "asks": "asks",
+        "level_shape": "arrays",
+        "price": "0",
+        "size": "1",
+        "ts": "timestamp",
+        "ts_unit": "s",
+        "limit": 50,
+        "note": "limit 1 to 100; time in whole seconds"
+      }
     }
   ]
 }

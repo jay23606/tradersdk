@@ -10,7 +10,27 @@
       "symbol": "symbol",
       "last": "mid",
       "quote_vol": "volume_24h",
-      "note": "last is the mid price; volume_24h is USD"
+      "except": {
+        "suffix": [
+          "-USDC"
+        ]
+      },
+      "note": "last is the mid price; volume_24h is USD; the list also holds spot pairs (SOL-USDC)"
+    },
+    {
+      "market": "spot",
+      "url": "https://api.pacifica.fi/api/v1/info/prices",
+      "root": "data",
+      "shape": "objects",
+      "symbol": "symbol",
+      "last": "mid",
+      "quote_vol": "volume_24h",
+      "only": {
+        "suffix": [
+          "-USDC"
+        ]
+      },
+      "note": "the same list as swap"
     }
   ]
 }

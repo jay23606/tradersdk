@@ -142,6 +142,10 @@
           "$ref": "#/$defs/row_match",
           "description": "Rows to keep when the answer also holds other instruments (options, spot). The rest is left out and not counted as skipped."
         },
+        "except": {
+          "$ref": "#/$defs/row_match",
+          "description": "Rows to leave out, of those that 'only' keeps: test pairs, instruments of another market. Not counted as skipped."
+        },
         "poll_s": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -171,6 +175,11 @@
         {
           "required": [
             "suffix"
+          ]
+        },
+        {
+          "required": [
+            "contains"
           ]
         }
       ],
@@ -206,6 +215,15 @@
             "minLength": 1
           },
           "description": "The value ends with one of these."
+        },
+        "contains": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The value has one of these in it."
         }
       }
     }

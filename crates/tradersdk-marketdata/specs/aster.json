@@ -9,7 +9,14 @@
       "symbol": "symbol",
       "last": "lastPrice",
       "base_vol": "volume",
-      "quote_vol": "quoteVolume"
+      "quote_vol": "quoteVolume",
+      "except": {
+        "suffix": [
+          "_YUSDT",
+          "_NUSDT"
+        ]
+      },
+      "note": "the YES and NO sides of prediction markets (EVENT56_FRANCE_YUSDT) are left out"
     },
     {
       "market": "swap",

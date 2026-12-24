@@ -106,12 +106,17 @@ pub struct RowMatch {
     pub prefix: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suffix: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contains: Vec<String>,
 }
 
 impl RowMatch {
     /// A row without the value does not match.
     fn matches(&self, symbol: &str, row: &Value) -> bool {
-        let hit = |text: &str| text_matches(text, &self.equals, &self.prefix, &self.suffix);
+        let hit = |text: &str| {
+            text_matches(text, &self.equals, &self.prefix, &self.suffix)
+                || self.contains.iter().any(|x| text.contains(x.as_str()))
+        };
         match self.path.as_deref() {
             None => hit(symbol),
             Some(p) => match get_path(row, p) {
@@ -124,7 +129,10 @@ impl RowMatch {
     }
 
     fn is_empty(&self) -> bool {
-        self.equals.is_empty() && self.prefix.is_empty() && self.suffix.is_empty()
+        self.equals.is_empty()
+            && self.prefix.is_empty()
+            && self.suffix.is_empty()
+            && self.contains.is_empty()
     }
 }
 
@@ -172,6 +180,9 @@ pub struct MarketSpec {
     /// Rows to keep, when the answer also holds other instruments. The rest is left out and not counted as skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only: Option<RowMatch>,
+    /// Rows to leave out, of those that `only` keeps: test pairs, instruments of another market.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub except: Option<RowMatch>,
     /// Suggested polling period in seconds (default 30).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poll_s: Option<f64>,
@@ -221,7 +232,7 @@ pub struct Ticker {
 #[derive(Debug, Clone)]
 pub struct Fetched {
     pub tickers: Vec<Ticker>,
-    /// Rows dropped because symbol or last price could not be read. Rows that `only` leaves out are not counted.
+    /// Rows dropped because symbol or last price could not be read. Rows that `only` and `except` leave out are not counted.
     pub skipped_rows: usize,
     /// Request start to body fully read, microseconds.
     pub latency_us: u64,
@@ -279,12 +290,13 @@ pub fn parse_spec_text(text: &str) -> Result<ExchangeSpec> {
         }
         let rules = [
             ("only", m.only.as_ref()),
+            ("except", m.except.as_ref()),
             ("inverse.when", m.inverse.as_ref().map(|i| &i.when)),
         ];
         for (name, rule) in rules {
             if rule.is_some_and(RowMatch::is_empty) {
                 return Err(Error::Spec(format!(
-                    "{} {}: {name} needs equals, prefix or suffix",
+                    "{} {}: {name} needs equals, prefix, suffix or contains",
                     spec.exchange, m.market
                 )));
             }
@@ -371,6 +383,11 @@ impl Rows<'_> {
                 return;
             }
         }
+        if let Some(except) = &self.spec.except {
+            if except.matches(&symbol, row) {
+                return;
+            }
+        }
         match self.ticker(symbol, row) {
             Some(t) => self.tickers.push(t),
             None => self.skipped += 1,
@@ -419,7 +436,7 @@ fn symbol_of(spec: &MarketSpec, key: Option<&str>, row: &Value) -> Option<String
 /// Parses one answer body into tickers. Pure: no IO.
 ///
 /// Returns the tickers and the number of skipped rows (symbol or last price unreadable). Rows that
-/// `only` leaves out are in neither. An answer without a single readable row is an error: it means the spec does not match the API.
+/// `only` and `except` leave out are in neither. An answer without a single readable row is an error: it means the spec does not match the API.
 pub fn parse_tickers(
     spec: &MarketSpec,
     exchange: &str,
@@ -494,7 +511,7 @@ pub fn parse_tickers(
     } = rows;
     if tickers.is_empty() {
         return Err(Error::Shape(format!(
-            "0 rows parsed (skipped {skipped}); check root/symbol/last paths and 'only'; body: {}",
+            "0 rows parsed (skipped {skipped}); check root/symbol/last paths, 'only' and 'except'; body: {}",
             snippet(body)
         )));
     }
@@ -767,6 +784,142 @@ mod tests {
         );
         let none = parse_tickers(&s, "x", br#"[{"s":"BTC-100-C","p":"1"}]"#, TS);
         assert!(none.unwrap_err().to_string().contains("'only'"));
+    }
+
+    #[test]
+    fn except_leaves_rows_out_after_only() {
+        let s = spec(
+            r#"{"market":"swap","url":"u","shape":"objects","symbol":"s","last":"p","only":{"contains":["PERP"]},"except":{"prefix":["TEST"]}}"#,
+        );
+        let body = br#"[{"s":"BTC-PERP-USD","p":"2"},{"s":"TEST-PERP-USD"},{"s":"BTC","p":"2"}]"#;
+        let (t, skipped) = parse_tickers(&s, "x", body, TS).unwrap();
+        assert_eq!((t.len(), skipped), (1, 0));
+        assert_eq!(t[0].symbol, "BTC-PERP-USD");
+        for empty in [r#""only":{}"#, r#""except":{"path":"kind"}"#] {
+            let text = format!(
+                r#"{{"exchange":"x","markets":[{{"market":"swap","url":"u","shape":"objects","symbol":"s","last":"p",{empty}}}]}}"#
+            );
+            assert!(parse_spec_text(&text).is_err(), "{empty}");
+        }
+    }
+
+    /// The symbols that the embedded spec of an exchange reads from one answer, per market.
+    fn symbols_of(exchange: &str, market: MarketKind, body: &str) -> Vec<String> {
+        let specs = builtin_specs();
+        let spec = specs.iter().find(|s| s.exchange == exchange).unwrap();
+        let market = spec.markets.iter().find(|m| m.market == market).unwrap();
+        let (tickers, skipped) = parse_tickers(market, exchange, body.as_bytes(), TS).unwrap();
+        assert_eq!(skipped, 0, "{exchange}");
+        let mut symbols: Vec<_> = tickers.into_iter().map(|t| t.symbol).collect();
+        symbols.sort();
+        symbols
+    }
+
+    #[test]
+    fn a_mixed_list_gives_every_row_to_its_own_market() {
+        // exchange, answer, spot symbols, swap symbols; the other rows belong to neither
+        let cases: [(&str, &str, &[&str], &[&str]); 9] = [
+            (
+                "bitstamp",
+                r#"[{"pair":"BTC/USD","market_type":"SPOT","last":"47803","volume":"10"},
+                {"pair":"BTC/USD-PERP","market_type":"PERPETUAL","last":"47825","volume":"20"}]"#,
+                &["BTC/USD"],
+                &["BTC/USD-PERP"],
+            ),
+            (
+                "crypto-com-exchange",
+                r#"{"result":{"data":[{"i":"BTC_USD","a":"47803","v":"10"},{"i":"BTCUSD-PERP","a":"47813","v":"20"},
+                {"i":"BTCUSD-270326","a":"48500","v":"1"}]}}"#,
+                &["BTC_USD"],
+                &["BTCUSD-PERP"],
+            ),
+            (
+                "backpack",
+                r#"[{"symbol":"BTC_USDC","lastPrice":"47800","volume":"1","quoteVolume":"47800"},
+                {"symbol":"BTC_USDC_PERP","lastPrice":"47788","volume":"2","quoteVolume":"95576"}]"#,
+                &["BTC_USDC"],
+                &["BTC_USDC_PERP"],
+            ),
+            (
+                "whitebit",
+                r#"{"BTC_USDT":{"last_price":"47800","base_volume":"1","quote_volume":"47800"},
+                "BTC_PERP":{"last_price":"47758","base_volume":"2","quote_volume":"95516"}}"#,
+                &["BTC_USDT"],
+                &["BTC_PERP"],
+            ),
+            (
+                "icrypex",
+                r#"[{"symbol":"SOLUSDT","last":"59.8","volume":"10"},{"symbol":"SOLUSDT/P","last":"59.7","volume":"20"}]"#,
+                &["SOLUSDT"],
+                &["SOLUSDT/P"],
+            ),
+            (
+                "valr",
+                r#"[{"currencyPair":"BTCUSDT","lastTradedPrice":"47800","baseVolume":"1","quoteVolume":"47800"},
+                {"currencyPair":"BTCUSDTPERP","lastTradedPrice":"47863","baseVolume":"2","quoteVolume":"95726"}]"#,
+                &["BTCUSDT"],
+                &["BTCUSDTPERP"],
+            ),
+            (
+                "gmo-coin",
+                r#"{"data":[{"symbol":"BTC","last":"7742440","volume":"10"},{"symbol":"BTC_JPY","last":"7739609","volume":"20"}]}"#,
+                &["BTC"],
+                &["BTC_JPY"],
+            ),
+            (
+                "bitfinex",
+                r#"[["tBTCUST",1,1,1,1,1,1,47811,1635,1,1],["tBTCF0:USTF0",1,1,1,1,1,1,47862,509,1,1],
+                ["fUSD",0.0002,0.0002,30,1,0.0002,2,1,0.00001,0.05,0.0002,1,1,1,null,null,1],
+                ["tTESTBTC:TESTUSD",1,1,1,1,1,1,47800,3,1,1],["tTESTBTCF0:TESTUSDTF0",1,1,1,1,1,1,47800,3,1,1]]"#,
+                &["tBTCUST"],
+                &["tBTCF0:USTF0"],
+            ),
+            (
+                "pacifica",
+                r#"{"data":[{"symbol":"SOL","mid":"59.8","volume_24h":"100"},{"symbol":"SOL-USDC","mid":"59.8","volume_24h":"10"}]}"#,
+                &["SOL-USDC"],
+                &["SOL"],
+            ),
+        ];
+        for (exchange, body, spot, swap) in cases {
+            assert_eq!(
+                symbols_of(exchange, MarketKind::Spot, body),
+                spot,
+                "{exchange} spot"
+            );
+            assert_eq!(
+                symbols_of(exchange, MarketKind::Swap, body),
+                swap,
+                "{exchange} swap"
+            );
+        }
+    }
+
+    #[test]
+    fn test_and_demo_instruments_are_left_out() {
+        let row = |s: &str| format!(r#"{{"s":"{s}","c":"2","v":"5","qv":"10"}}"#);
+        let list = |symbols: &[&str]| {
+            let rows: Vec<_> = symbols.iter().map(|s| row(s)).collect();
+            format!("[{}]", rows.join(","))
+        };
+        let spot = list(&["BTCUSDT", "TEST10086USDT", "TESTA1S2USDT", "BTCTESTX8Z9"]);
+        assert_eq!(symbols_of("toobit", MarketKind::Spot, &spot), ["BTCUSDT"]);
+        let swap = list(&[
+            "BTC-SWAP-USDT",
+            "ETH-SWAP-USDC",
+            "TBV_BTC-SWAP-TBV_USDT",
+            "TESTA1S2-SWAP-TESTX8Z9",
+            "KITE2511030000",
+            "BCH-USDT-SWAPUSDT",
+        ]);
+        assert_eq!(
+            symbols_of("toobit", MarketKind::Swap, &swap),
+            ["BTC-SWAP-USDT", "ETH-SWAP-USDC"]
+        );
+        let aster = r#"[{"symbol":"BTCUSDT","lastPrice":"47800","volume":"1","quoteVolume":"47800"},
+            {"symbol":"EVENT56_FRANCE_YUSDT","lastPrice":"0.4","volume":"1","quoteVolume":"0.4"},
+            {"symbol":"EVENT56_FRANCE_NUSDT","lastPrice":"0.6","volume":"1","quoteVolume":"0.6"}]"#;
+        assert_eq!(symbols_of("aster", MarketKind::Spot, aster), ["BTCUSDT"]);
     }
 
     /// Reads an answer with the embedded spec of an exchange.
