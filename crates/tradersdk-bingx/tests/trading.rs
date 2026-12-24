@@ -75,7 +75,7 @@ async fn exits_go_with_the_order() {
         let exit: serde_json::Value = serde_json::from_str(&order.field(name).unwrap()).unwrap();
         assert_eq!(exit["type"], kind);
         assert_eq!(exit["stopPrice"].as_f64(), Some(price));
-        assert_eq!(exit["workingType"], "MARK_PRICE");
+        assert_eq!(exit["workingType"], "CONTRACT_PRICE");
     }
 }
 

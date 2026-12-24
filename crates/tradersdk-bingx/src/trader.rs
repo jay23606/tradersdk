@@ -84,7 +84,7 @@ const SPOT_RULES: OrderRules = OrderRules {
 };
 
 const SWAP_RULES: OrderRules = OrderRules {
-    trigger_by: &[TriggerBy::Mark, TriggerBy::Last, TriggerBy::Index],
+    trigger_by: &[TriggerBy::Last, TriggerBy::Mark, TriggerBy::Index],
     reduce_only: true,
     position_side: true,
     attached_exits: true,

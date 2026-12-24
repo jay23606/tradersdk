@@ -127,7 +127,7 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Binance, Bitget, Bybit,
+/// Adapters move to this interface one at a time. Binance, BingX, Bitget, Bybit,
 /// Deribit, Gate, HTX, Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
 ///
 /// # Errors
@@ -169,6 +169,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "bingx")]
         "bingx" => Ok(Arc::new(bingx::BingxTrader::with_config(config)?)),
+
+        #[cfg(feature = "deribit")]
+        "deribit" => Ok(Arc::new(deribit::DeribitTrader::with_config(config)?)),
 
         name => {
             let market = config.market_type;
@@ -457,26 +460,30 @@ mod tests {
         }
     }
 
+    /// The adapters with only the old interface. One that moves leaves this
+    /// list, and the test below then asks for its line in `create_exchange`.
+    const NOT_MOVED: [&str; 7] = [
+        "bitfinex", "bitmart", "kraken", "lbank", "ourbit", "weex", "xt",
+    ];
+
     #[test]
     fn exchanges_are_created_by_name() {
         let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
         for name in supported_exchanges() {
             match create(name) {
-                Ok(exchange) => assert_eq!(exchange.name(), name),
+                Ok(exchange) => {
+                    assert_eq!(exchange.name(), name);
+                    assert!(!NOT_MOVED.contains(&name), "{name} has moved");
+                }
                 Err(error) => {
                     assert_eq!(error.kind(), ErrorKind::Unsupported);
                     assert!(error.message().contains("create_trader"), "{error}");
+                    assert!(NOT_MOVED.contains(&name), "{name} is not created");
                 }
             }
         }
         #[cfg(feature = "bybit")]
         assert!(create("Bybit").is_ok());
-        #[cfg(feature = "binance")]
-        assert!(create("binance").is_ok());
-        #[cfg(feature = "bitget")]
-        assert!(create("bitget").is_ok());
-        #[cfg(feature = "phemex")]
-        assert!(create("phemex").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
