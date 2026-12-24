@@ -1,0 +1,11 @@
+{
+ "jsonrpc": "2.0",
+ "error": {
+  "code": 11060,
+  "message": "not_supported_for_coinbase_routed_spot"
+ },
+ "testnet": false,
+ "usIn": 1798139330763278,
+ "usOut": 1798139330763357,
+ "usDiff": 79
+}
