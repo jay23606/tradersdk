@@ -3,6 +3,10 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+
+## [0.9.1] - 2026-12-24
+### Fixed
+- `tradersdk::exchanges` has a module for every exchange whose feature is on. Before, it had `bybit` and `bingx` only, so the public streams of Binance and Gate needed a second dependency. (#111)
 ### Changed
 - The README says what has not run on a real account yet: orders and account events of Binance and Bybit. (#107, #109)
 

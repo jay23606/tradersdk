@@ -8,9 +8,60 @@ pub use tradersdk_providers::{
     create_exchange, create_trader, supported_exchanges, ExchangeCredentials,
 };
 
-// Feature-gated exchange modules
+// One module for each exchange, behind the feature of the same name.
 #[cfg(feature = "bybit")]
 pub use tradersdk_providers::bybit;
 
 #[cfg(feature = "bingx")]
 pub use tradersdk_providers::bingx;
+
+#[cfg(feature = "binance")]
+pub use tradersdk_providers::binance;
+
+#[cfg(feature = "gate")]
+pub use tradersdk_providers::gate;
+
+#[cfg(feature = "okx")]
+pub use tradersdk_providers::okx;
+
+#[cfg(feature = "bitget")]
+pub use tradersdk_providers::bitget;
+
+#[cfg(feature = "mexc")]
+pub use tradersdk_providers::mexc;
+
+#[cfg(feature = "hyperliquid")]
+pub use tradersdk_providers::hyperliquid;
+
+#[cfg(feature = "kraken")]
+pub use tradersdk_providers::kraken;
+
+#[cfg(feature = "kucoin")]
+pub use tradersdk_providers::kucoin;
+
+#[cfg(feature = "deribit")]
+pub use tradersdk_providers::deribit;
+
+#[cfg(feature = "phemex")]
+pub use tradersdk_providers::phemex;
+
+#[cfg(feature = "xt")]
+pub use tradersdk_providers::xt;
+
+#[cfg(feature = "htx")]
+pub use tradersdk_providers::htx;
+
+#[cfg(feature = "bitfinex")]
+pub use tradersdk_providers::bitfinex;
+
+#[cfg(feature = "bitmart")]
+pub use tradersdk_providers::bitmart;
+
+#[cfg(feature = "lbank")]
+pub use tradersdk_providers::lbank;
+
+#[cfg(feature = "weex")]
+pub use tradersdk_providers::weex;
+
+#[cfg(feature = "ourbit")]
+pub use tradersdk_providers::ourbit;
