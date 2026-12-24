@@ -459,7 +459,6 @@ impl Exchange for HyperliquidTrader {
             position_side: false,
             attached_exits: swap,
             client_id: ClientIdRule::new(ClientIdFormat::Hex128, 34),
-            ..OrderRules::BASIC
         }
     }
 

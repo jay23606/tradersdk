@@ -22,9 +22,12 @@ const SILENCE: Duration = Duration::from_secs(60);
 /// Requests whose answers are still looked for.
 const REMEMBERED: usize = 1024;
 
+/// The last number given out, and which request of the core each one stands for.
+type Numbered = (u64, VecDeque<(u64, String)>);
+
 /// A request is numbered on this exchange, the core names it by text.
 #[derive(Clone, Default)]
-pub(crate) struct Posts(Arc<Mutex<(u64, VecDeque<(u64, String)>)>>);
+pub(crate) struct Posts(Arc<Mutex<Numbered>>);
 
 impl Posts {
     /// The message that posts an action, numbered and remembered.
