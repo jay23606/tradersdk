@@ -3,9 +3,9 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, hyperliquid 0.2.0, kucoin 0.3.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kucoin 0.3.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
 ### Added
-- Binance, Bitget, Bybit, Gate, Hyperliquid, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#46, #113, #114, #119, #127, #129)
+- Binance, Bitget, Bybit, Gate, HTX, Hyperliquid, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `ExchangeError::is_no_credentials` tells a client without an API key from one whose key the exchange refuses. (#121)
@@ -16,6 +16,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
 - `create_exchange("gate", ..)`: spot pairs and perpetuals settled in USDT, BTC and USD1, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, leverage, margin mode, position mode and an account stream with orders and fills. Trigger orders are not offered: at Gate they carry no client order id, so one whose answer is lost could not be found again. Not run on a real account yet: #128. (#26, #27)
 - Gate: `testnet: true` sends every request to the test network. Before, `create_trader` refused it. (#28)
+- `create_exchange("htx", ..)`: spot pairs and perpetuals margined in USDT or in the coin, with candles, public trades, balances per coin, positions, fills, open orders, order history, funding, open interest, leverage, margin mode, position mode and an account stream with orders and fills. Trigger orders work on spot only, and orders cannot be changed. Sizes of coin-margined perpetuals are in the quote currency. Not run on a real account yet: #153. (#38, #39, #40)
+- HTX: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 150 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#88)
 - `create_exchange("hyperliquid", ..)`: spot pairs and perpetuals settled in USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, funding, open interest, leverage, margin mode and an account stream with orders and fills. Not run on a real account yet: #147. (#44, #45, #46)
 - Hyperliquid: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A book has 5 levels about twice a second. With a `book_depth` above 5 it has 20 levels, and Hyperliquid sends it only every 5 to 18 seconds. (#46)
 - `create_exchange("kucoin", ..)`: spot pairs and perpetual futures in USDT, USDC and coins, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits on spot, leverage, margin mode, position mode and an account stream with orders and fills. Not run on a real account yet: #118. (#32, #33)
@@ -38,6 +40,12 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Gate: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#26)
 - Gate: every settlement currency of the perpetuals has its own order connection. `connect_orders` opens the one for USDT. Those for BTC and USD1 open with the first order in such a contract, which itself goes over REST. `cancel_all_orders` goes over REST too. (#127)
 - Gate: `MarketStreamService` starts a book from the WebSocket and not from a REST request. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#28)
+- HTX: orders and account reads on USDT perpetuals use the V5 interface. HTX closed the older ones on September 19, 2026, so orders of tradersdk 0.9.1 and older no longer work there. (#38)
+- HTX: orders on USDT perpetuals use cross margin unless `set_margin_mode` changed it. Before, they used isolated margin, while the positions and the balance were read from the cross account. (#38)
+- HTX: a take profit and a stop loss travel with the entry on perpetuals and follow the last price. Before, both were ignored. On spot an entry with one of them is refused. (#38)
+- HTX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any other word opened a short, and every order asked for a leverage of 10. (#38)
+- HTX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#38)
+- HTX: the order history and the fills need a symbol, because HTX lists them by symbol. (#40)
 - Hyperliquid: the crate no longer depends on `ethers`, and signing is always built in. The `signing` feature is still there and does nothing. (#44)
 - Hyperliquid: `api_key` is the address of the account, and `api_secret` is the private key of the account or of an API wallet. (#44)
 - Hyperliquid: a trigger follows the mark price, and `TriggerBy::Mark` has to be named. An entry with a take profit or a stop loss in percent is refused until #148 is done. Before, both were ignored. (#44)
@@ -91,6 +99,19 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Gate: symbols with other quotes than USDT are read correctly. (#27)
 - Gate: a missing price is an error. Before, it was zero, and an entry was sized with it. (#27)
 - Gate: the key and the signature of an order no longer go to the debug log. (#28)
+- HTX: a size in coins is converted to contracts. Before, 1000 DOGE was sent as 1000 contracts, which is 100,000 DOGE. (#38)
+- HTX: a spot market buy is sent in the quote currency, as HTX reads it. (#38)
+- HTX: a market order on perpetuals fills at once, and what does not fill is cancelled. Before, it could stay in the book. (#38)
+- HTX: `place_limit_order` sends reduce-only. Before, it always opened a position. (#38)
+- HTX: `close_position` closes every open side of the market. (#38)
+- HTX: a cancellation that HTX refused is an error, and an order cancelled after a partial fill is no longer reported as filled. (#38)
+- HTX: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#38)
+- HTX: the price, the ticker and the order book. Before, every request for them failed. Sizes on perpetuals are in coins. (#39)
+- HTX: the free balance of perpetuals and the locked amounts on spot are no longer zero. (#39)
+- HTX: the histories of the funding rate and of the open interest are read. (#39)
+- HTX: order updates arrive on spot and on perpetuals, and the stream says when it had to connect again. Before, no update came. (#40)
+- HTX: the key and the signature no longer go to logs and error messages. (#40)
+- HTX: a request has a time limit, and a rate limit says how long to wait. (#40)
 - Hyperliquid: orders, cancellations and leverage. Hyperliquid refused all of them, because they were signed in a wrong way. (#44)
 - Hyperliquid: a spot order goes to the spot market. Before, it was sent to a perpetual. (#44)
 - Hyperliquid: a cancellation and a leverage change that were refused are errors. Before, they were reported as done. (#44)

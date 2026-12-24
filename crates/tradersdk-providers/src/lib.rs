@@ -128,7 +128,7 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
+/// HTX, Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
 ///
 /// # Errors
 ///

@@ -89,7 +89,8 @@ struct Settings {
 ///   margined contracts are isolated only.
 /// - Coin margined contracts are always hedged: name the side of the position.
 /// - Fills and the order history are listed for one symbol at a time.
-/// - Spot orders cannot carry a take profit or a stop loss.
+/// - Spot orders cannot carry a take profit or a stop loss. On contracts both
+///   are set off by the last price.
 #[derive(Clone)]
 pub struct HtxTrader {
     api: Api,
@@ -493,7 +494,10 @@ impl HtxTrader {
         let answer: ExchangeResult<Data<Value>> = match venue {
             Venue::Inverse => {
                 let leverage = self.inverse_leverage(&order.instrument).await?;
-                let body = inverse_order(order, plain(volume), leverage)?;
+                let volume = i64::try_from(volume).map_err(|_| {
+                    ExchangeError::invalid_order(NAME, "the order has too many contracts")
+                })?;
+                let body = inverse_order(order, volume, leverage)?;
                 let path = "/swap-api/v1/swap_order";
                 let answer = self.send(venue, "create_order", path, &body).await;
                 if answer.is_err() {
@@ -648,7 +652,7 @@ fn linear_order(order: &PreparedOrder, volume: String, mode: MarginMode) -> Valu
 }
 
 /// The body of a new order of a coin margined contract.
-fn inverse_order(order: &PreparedOrder, volume: String, leverage: i64) -> ExchangeResult<Value> {
+fn inverse_order(order: &PreparedOrder, volume: i64, leverage: i64) -> ExchangeResult<Value> {
     let kind = match (order.price, order.time_in_force) {
         // At the best 20 prices of the book, what does not fill is cancelled.
         (None, _) => "optimal_20_ioc",

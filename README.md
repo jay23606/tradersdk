@@ -107,7 +107,7 @@ pub trait ExchangeTrader: Send + Sync {
 }
 ```
 
-`execute_fast_entry` sets the leverage and opens a position by a market order. On Bybit, Bitget,
+`execute_fast_entry` sets the leverage and opens a position by a market order. On Bybit, Bitget, HTX,
 KuCoin, MEXC, OKX and Phemex the take profit and the stop loss are part of that order. On
 Binance they are two reduce-only orders right after it, and when one of them is refused,
 `error` of the result says why. On Gate and Hyperliquid an entry with one of them is refused, and
@@ -116,9 +116,9 @@ use the new trait below, which refuses what it cannot do.
 
 ## The new trait: `Exchange`
 
-`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance, Bitget, Bybit, Gate, Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved. For the others `create_exchange` returns `Unsupported`.
+`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance, Bitget, Bybit, Gate, HTX, Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved. For the others `create_exchange` returns `Unsupported`.
 
-Orders and account events of these adapters are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [Bitget](https://github.com/suenot/tradersdk/issues/115), [Bybit](https://github.com/suenot/tradersdk/issues/109), [Gate](https://github.com/suenot/tradersdk/issues/128), [Hyperliquid](https://github.com/suenot/tradersdk/issues/147), [KuCoin](https://github.com/suenot/tradersdk/issues/118), [MEXC](https://github.com/suenot/tradersdk/issues/144), [OKX](https://github.com/suenot/tradersdk/issues/130), [Phemex](https://github.com/suenot/tradersdk/issues/150)): start on the test network, then with small sizes. KuCoin and MEXC have no test network, so start there with the smallest size. Public data and live streams are checked on the real exchanges. The Bitget adapter needs a classic account, not a unified one.
+Orders and account events of these adapters are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [Bitget](https://github.com/suenot/tradersdk/issues/115), [Bybit](https://github.com/suenot/tradersdk/issues/109), [Gate](https://github.com/suenot/tradersdk/issues/128), [HTX](https://github.com/suenot/tradersdk/issues/153), [Hyperliquid](https://github.com/suenot/tradersdk/issues/147), [KuCoin](https://github.com/suenot/tradersdk/issues/118), [MEXC](https://github.com/suenot/tradersdk/issues/144), [OKX](https://github.com/suenot/tradersdk/issues/130), [Phemex](https://github.com/suenot/tradersdk/issues/150)): start on the test network, then with small sizes. HTX, KuCoin and MEXC have no test network, so start there with the smallest size. Public data and live streams are checked on the real exchanges. The Bitget adapter needs a classic account, not a unified one.
 
 ```rust
 use tradersdk::exchange::{Amount, Exchange, ExchangeConfig, ExitTrigger, OrderRequest};
@@ -145,7 +145,7 @@ async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
 
 - **Sizes and prices are decimals** in coins, rounded to the rules of the instrument. An order that breaks a rule is refused before it is sent. Contracts are converted by the adapter.
 - **Every order has a client id.** When the answer to an order is lost, the error is `OutcomeUnknown` and carries the id. The order is never sent twice.
-- **Orders go over a WebSocket on Binance, Bitget, Bybit, Gate, Hyperliquid, KuCoin and OKX.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST. MEXC and Phemex take no orders over a WebSocket. The other adapters send orders over REST so far; `Capability::ConnectOrders` says which is which.
+- **Orders go over a WebSocket on Binance, Bitget, Bybit, Gate, HTX, Hyperliquid, KuCoin and OKX.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST. MEXC and Phemex take no orders over a WebSocket. The other adapters send orders over REST so far; `Capability::ConnectOrders` says which is which.
 - **Errors are typed:** `InsufficientFunds`, `RateLimited` with the time to wait, `Authentication` and so on, with the code of the exchange.
 - **A call the exchange lacks is `Unsupported`,** and `capabilities()` says so in advance.
 - **Times are in microseconds.**

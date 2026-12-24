@@ -343,7 +343,7 @@ async fn a_coin_margined_order_is_sized_in_dollars() {
     let body = &sent(&server, INVERSE_CREATE)[0];
     assert_eq!(
         (&body["volume"], &body["direction"], &body["offset"]),
-        (&json!("5"), &json!("buy"), &json!("open"))
+        (&json!(5), &json!("buy"), &json!("open"))
     );
     assert_eq!(
         (&body["lever_rate"], &body["order_price_type"]),
