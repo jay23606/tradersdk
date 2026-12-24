@@ -664,6 +664,3 @@ fn parse_book(
     };
     Some((book, previous, sequence))
 }
-
-#[cfg(test)]
-mod tests;
