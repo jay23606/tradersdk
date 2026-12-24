@@ -127,7 +127,7 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Bybit has moved.
+/// Adapters move to this interface one at a time. Binance and Bybit have moved.
 ///
 /// # Errors
 ///
@@ -139,6 +139,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
     match name.as_str() {
         #[cfg(feature = "bybit")]
         "bybit" => Ok(Arc::new(bybit::BybitTrader::with_config(config)?)),
+
+        #[cfg(feature = "binance")]
+        "binance" => Ok(Arc::new(binance::BinanceTrader::with_config(config)?)),
 
         name => {
             let market = config.market_type;
@@ -439,6 +442,8 @@ mod tests {
         }
         #[cfg(feature = "bybit")]
         assert!(create("Bybit").is_ok());
+        #[cfg(feature = "binance")]
+        assert!(create("binance").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");

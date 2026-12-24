@@ -4,6 +4,33 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+Binance has the `Exchange` interface, as Bybit does. Its old adapter could not place an order: Binance refused every request. Code that uses Binance through `create_trader` keeps working, with the changes listed below.
+
+New crate versions: binance 0.2.0, providers 0.3.1, testkit 0.2.1.
+### Added
+- `create_exchange("binance", ..)`: spot pairs and USD-margined perpetuals in USDT and USDC. (#17, #18)
+- Binance: candles, public trades, balances per coin, positions, fills, open orders, order history, conditional orders, order edits on contracts, margin mode, position mode and an account stream with orders and fills. (#17, #18, #19)
+- Binance: `MarketStreamService` is a `MarketDataStream` with live trades and full order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#83)
+- [docs/ADAPTERS.md](docs/ADAPTERS.md): what an adapter does when the exchange gives a list for one symbol only, accepts a subscription to an unknown symbol or splits its streams between addresses.
+### Changed
+- Binance sends orders over REST, each with a client id. The WebSocket for orders is gone: Binance refused every request on it because of a dot in the request id. (#17)
+- Binance: `execute_fast_entry` places the take profit and the stop loss as reduce-only orders after the entry and reports it when one is refused. Before, both were ignored. (#17)
+- Binance: an entry is not sent when the leverage cannot be set. Before, the failure was reported as a success. (#17)
+- Binance: a take profit or stop loss on spot is refused before sending. (#17)
+- Binance: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#17)
+### Removed
+- `tradersdk-binance`: the client, service, model and helper modules. Use `BinanceTrader` and `MarketStreamService`.
+### Fixed
+- Binance: a lost answer to an order is `OutcomeUnknown` with the client order id, and a refused order carries the code and message of Binance. (#17)
+- Binance: closing works on a hedged account and closes each side that is open. (#17)
+- Binance: account updates arrive again. Spot used an address that Binance has removed, and contracts one that it has retired. A refused sign-in is an error at once. (#19)
+- Binance: trades of contracts and the spot test network arrive in the public stream. (#19)
+- Binance: a request that is refused is an error with the code of Binance. Before, it gave a zero balance, a zero price or an empty book. (#19)
+- Binance: the balance has all coins and counts what is locked in orders. Before, it was the free USDT only. (#18)
+- Binance: an order has its real type, time in force, client id and average price, also on spot. An unknown status is `Unknown`, not new. (#18)
+- Binance: an order book of a contract works for every depth up to 1000. Before, a depth such as 25 gave an empty book. (#18)
+
 ## [0.8.2] - 2026-12-24
 ### Added
 - The `tradersdk` crate exports `Symbol` and `SymbolError`. (#105)

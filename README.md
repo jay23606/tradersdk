@@ -105,14 +105,16 @@ pub trait ExchangeTrader: Send + Sync {
 ```
 
 `execute_fast_entry` sets the leverage and opens a position by a market order. On Bybit
-the take profit and the stop loss are part of that order. On Phemex they are set right
-after it, and a failure to set them is only logged. **The other adapters ignore
+the take profit and the stop loss are part of that order. On Binance they are two
+reduce-only orders right after it, and when one of them is refused, `error` of the result
+says why. On Phemex they are set right after it, and a failure to set them is only
+logged. **The other adapters ignore
 `tp_percent` and `sl_percent` for now:** place the stop loss yourself, or use the new
 trait below, which refuses what it cannot do.
 
 ## The new trait: `Exchange`
 
-`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Bybit has moved. For the others `create_exchange` returns `Unsupported`.
+`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance and Bybit have moved. For the others `create_exchange` returns `Unsupported`.
 
 ```rust
 use tradersdk::exchange::{Amount, Exchange, ExchangeConfig, ExitTrigger, OrderRequest};
@@ -308,7 +310,7 @@ maturin develop
 
 Pre-1.0. The trait is stable in shape but not yet frozen — minor releases may
 break it while adapter coverage fills in. Pin a tag if that matters to you:
-`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.8.2" }`.
+`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.9.0" }`.
 
 ## License
 
