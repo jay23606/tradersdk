@@ -178,6 +178,21 @@ async fn a_lost_answer_names_the_order() {
     assert_eq!(sent(&server, SWAP_ORDER).len(), 1);
 }
 
+/// A list with a row that cannot be read is an error, not a shorter list.
+#[tokio::test]
+async fn an_unreadable_row_is_an_error() {
+    let (server, bingx) = bingx(MarketType::Swap).await;
+    let mut bad = order("1", "NEW");
+    bad["side"] = json!("SIDEWAYS");
+    let path = "/openApi/swap/v2/trade/openOrders";
+    server.on("GET", path, ok(json!({"orders": [order("2", "NEW"), bad]})));
+    bingx.open_orders(Some(SWAP)).await.unwrap_err();
+    let path = "/openApi/swap/v2/user/positions";
+    let bad = json!([{"symbol": "BTC-USDT", "positionAmt": "much"}]);
+    server.on("GET", path, ok(bad));
+    bingx.positions(Some(SWAP)).await.unwrap_err();
+}
+
 /// Issue 56: a cancel of all orders that leaves some is a failure.
 #[tokio::test]
 async fn orders_left_by_cancel_all_are_reported() {
