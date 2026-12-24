@@ -64,11 +64,7 @@ pub(crate) fn sign(secret: &str, payload: &str) -> String {
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
-    /// For orders. The reads have their own clients, so a limit that one of
-    /// them breaks does not hold back an order or a cancellation.
-    writes: HttpClient,
-    reads: HttpClient,
-    open: HttpClient,
+    http: HttpClient,
     public: String,
     private: String,
     orders: Arc<OrderSocket>,
@@ -80,19 +76,15 @@ impl Api {
         // Paper trading uses the same hosts, see the config module.
         let public = config.choose(NAME, PUBLIC_REST, Some(PUBLIC_REST))?;
         let private = config.choose(NAME, PRIVATE_REST, Some(PRIVATE_REST))?;
-        let client = |credentials, limit| -> ExchangeResult<HttpClient> {
-            Ok(HttpClient::new(NAME, credentials, limit)?.refusing_with(REFUSED))
-        };
-        let writes = client(config.credentials.clone(), None)?;
+        let http =
+            HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?.refusing_with(REFUSED);
         let cache = Arc::new(OrderCache::default());
         let protocol = Protocol::new(config.clone(), cache.clone());
         Ok(Self {
-            orders: Arc::new(OrderSocket::new(&writes, protocol)),
+            orders: Arc::new(OrderSocket::new(&http, protocol)),
             public: config.http_url(public),
             private: config.http_url(private),
-            writes,
-            reads: client(config.credentials.clone(), Some(LIMIT))?,
-            open: client(None, Some(LIMIT))?,
+            http,
             config,
             cache,
         })
@@ -116,7 +108,7 @@ impl Api {
     pub async fn get(&self, path: &str, weight: u32) -> ExchangeResult<Value> {
         let url = format!("{}/v2/{path}", self.public);
         let request = || Ok(ApiRequest::new(Method::Get, url.clone()).weight(weight));
-        self.open.send(Mode::Read, request, decode).await
+        self.http.send(Mode::Read, request, decode).await
     }
 
     /// A signed request that only reads.
@@ -152,13 +144,9 @@ impl Api {
                 .header("bfx-signature", signature)
                 .json(body.clone()))
         };
-        let http = match mode {
-            Mode::Read => &self.reads,
-            Mode::Write => &self.writes,
-        };
         let turn = turn(key);
         let _turn = turn.lock().await;
-        http.send(mode, request, decode).await
+        self.http.send(mode, request, decode).await
     }
 }
 
