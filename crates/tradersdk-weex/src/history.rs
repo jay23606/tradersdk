@@ -19,10 +19,8 @@ const DAY_US: i64 = 86_400_000_000;
 const LONGEST: Duration = Duration::from_secs(89 * 24 * 3_600);
 /// The longest stretch of funding rates and futures fills.
 const WEEK: Duration = Duration::from_secs(7 * 24 * 3_600);
-/// No candle is older than the exchange: 2018-01-01.
-const FIRST_CANDLE_US: i64 = 1_514_764_800_000_000;
 /// Entries of the past one request returns at most.
-const CANDLE_PAGE: usize = 100;
+const CANDLE_PAGE: u32 = 100;
 const ORDER_PAGE: usize = 100;
 const SPOT_ORDER_PAGE: usize = 200;
 const ALGO_PAGE: usize = 1_000;
@@ -84,9 +82,6 @@ impl WeexTrader {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<Candle>> {
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
         // The names the exchange has for the intervals.
         let name = match interval {
             Interval::M1 => "1m",
@@ -99,39 +94,36 @@ impl WeexTrader {
             Interval::W1 => "1w",
         };
         let query = format!("symbol={}&interval={name}", instrument.native);
-        let length_us = interval.to_seconds() as i64 * 1_000_000;
+        let length = Duration::from_secs(interval.to_seconds());
         // The latest candles come in one request, up to this many of them.
-        let latest: u32 = match self.market_type() {
+        let latest = match self.market_type() {
             MarketType::Spot => 300,
             MarketType::Swap => 1_000,
         };
-        if since_us.is_none() && limit <= latest {
-            let query = format!("{query}&limit={limit}");
-            let path = self.market_path("klines");
-            let rows = self.candle_rows(&path, &query, 2).await?;
-            return Ok(newest(rows, limit, |candle| candle.open_us));
-        }
-        let now = now_us();
-        let since = since_us.unwrap_or(now - length_us * i64::from(limit));
-        let path = self.market_path("historyKlines");
-        history_from(
-            since.max(FIRST_CANDLE_US),
-            now,
-            LONGEST,
-            limit,
-            |candle: &Candle| candle.open_us,
-            |window| {
-                let query = format!("{query}&{}&limit={CANDLE_PAGE}", between(window.ms()));
-                let path = &path;
-                async move {
-                    let mut entries = self.candle_rows(path, &query, 5).await?;
-                    entries.sort_by_key(|candle| candle.open_us);
-                    let fits = window.end_us - window.start_us < length_us * CANDLE_PAGE as i64;
-                    let complete = fits || entries.len() < CANDLE_PAGE;
-                    Ok(Part { entries, complete })
-                }
-            },
-        )
+        let page = CANDLE_PAGE.min((LONGEST.as_secs() / length.as_secs()) as u32);
+        let opened = |candle: &Candle| candle.open_us;
+        candles_from(interval, since_us, limit, latest, page, |window, count| {
+            let query = &query;
+            async move {
+                let path = self.market_path("klines");
+                let Some(window) = window else {
+                    let query = format!("{query}&limit={count}");
+                    let rows = self.candle_rows(&path, &query, 2).await?;
+                    return Ok(newest(rows, count, opened));
+                };
+                // The past leaves out the candle that is still open.
+                let mut rows = if window.end_us > now_us() - length.as_micros() as i64 {
+                    let query = format!("{query}&limit={}", page + 2);
+                    self.candle_rows(&path, &query, 2).await?
+                } else {
+                    let path = self.market_path("historyKlines");
+                    let query = format!("{query}&{}&limit={count}", between(window.ms()));
+                    self.candle_rows(&path, &query, 5).await?
+                };
+                rows.retain(|candle| (window.start_us..=window.end_us).contains(&candle.open_us));
+                Ok(rows)
+            }
+        })
         .await
     }
 

@@ -156,7 +156,7 @@ fn param(request: &Request, name: &str) -> Option<i64> {
 }
 
 /// Minute candles of the last two days, given out as WEEX does it: the newest
-/// of the window, newest first, at most 100.
+/// of the window, newest first, at most 100, without the one still open.
 fn minutes(request: &Request) -> Answer {
     let limit = param(request, "limit").unwrap() as usize;
     assert!(limit <= 100, "a page of {limit}");
@@ -166,10 +166,22 @@ fn minutes(request: &Request) -> Answer {
     };
     assert!(end - start <= 90 * DAY_MS, "too long a window");
     let now = now_ms() / MINUTE_MS * MINUTE_MS;
-    let rows: Vec<Value> = (0..2 * 1_440)
-        .map(|back| now - back * MINUTE_MS)
-        .filter(|time| (start..=end).contains(time))
-        .take(limit)
+    minute_rows(
+        (1..2 * 1_440)
+            .map(|back| now - back * MINUTE_MS)
+            .filter(|time| (start..=end).contains(time))
+            .take(limit),
+    )
+}
+
+/// The latest minutes, the open one too.
+fn latest_minutes(request: &Request) -> Answer {
+    let now = now_ms() / MINUTE_MS * MINUTE_MS;
+    minute_rows((0..param(request, "limit").unwrap()).map(|back| now - back * MINUTE_MS))
+}
+
+fn minute_rows(times: impl Iterator<Item = i64>) -> Answer {
+    let rows: Vec<Value> = times
         .map(|time| {
             json!([
                 time,
@@ -198,6 +210,21 @@ async fn candles_are_read_in_pages() {
     let times: Vec<i64> = candles.iter().map(|candle| candle.open_us).collect();
     let expected: Vec<i64> = (0..350).map(|n| first + n * MINUTE_MS * 1_000).collect();
     assert_eq!(times, expected);
+
+    // Years before the listing: the first candle there is. Up to now: the
+    // candle that is still open too.
+    server.on_fn("GET", "/capi/v3/market/klines", latest_minutes);
+    let years_ago = Some(first - 15 * 365 * DAY_MS * 1_000);
+    let candles = swap.candles(SWAP, Interval::M1, years_ago, 5).await;
+    let oldest = candles.unwrap()[0].open_us / 1_000;
+    let listed = now_ms() - 2 * DAY_MS;
+    assert!(
+        (listed..listed + 5 * MINUTE_MS).contains(&oldest),
+        "{oldest}"
+    );
+    let candles = swap.candles(SWAP, Interval::M1, Some(first), 1_000).await;
+    let last = candles.unwrap().last().unwrap().open_us / 1_000;
+    assert!(now_ms() - last < 2 * MINUTE_MS, "{last}");
 }
 
 /// A funding rate every eight hours of the last 100 days, newest first.
