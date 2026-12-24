@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tradersdk_core::exchange::*;
 use tradersdk_core::http::percent_encode;
@@ -45,6 +46,7 @@ const SPOT: Capabilities = Capabilities::of(&[
     Capability::OrderHistory,
     Capability::Fills,
     Capability::AccountEvents,
+    Capability::ConnectOrders,
 ]);
 
 // Futures orders cannot be changed, so no `EditOrder`.
@@ -70,6 +72,7 @@ const SWAP: Capabilities = Capabilities::of(&[
     Capability::OrderHistory,
     Capability::Fills,
     Capability::AccountEvents,
+    Capability::ConnectOrders,
 ]);
 
 const CLIENT_ID: ClientIdRule = ClientIdRule::new(ClientIdFormat::Dashed, 40);
@@ -117,7 +120,12 @@ struct Margin {
 ///   sends the one that was set through this client, and 1 when none was.
 /// - A change of a spot order makes a new order at KuCoin: its exchange id is
 ///   another one, its client id stays. Futures orders cannot be changed.
-/// - Orders go over REST.
+/// - Orders and cancellations go over a WebSocket when it is open, see
+///   [`connect_orders`](Exchange::connect_orders). These stay on REST: trigger
+///   orders, entries with a take profit or a stop loss, changes of an order,
+///   cancelling all, and the cancel of a spot trigger order.
+/// - While the WebSocket is open, an order that it refuses for its margin mode
+///   is not sent again. The next one uses the new mode.
 #[derive(Clone)]
 pub struct KucoinTrader {
     api: Api,
@@ -298,8 +306,9 @@ impl KucoinTrader {
         Ok(Some(fields))
     }
 
-    // What is sent is built apart from the sending: the same parameters fit a
-    // trade socket. The margin fields are added by `set_margin_fields`.
+    // What is sent is built apart from the sending: the same parameters go over
+    // HTTP and over the order WebSocket. The margin fields are added by
+    // `set_margin_fields`.
     fn futures_params(&self, order: &PreparedOrder) -> ExchangeResult<(&'static str, Value)> {
         let exits = self.exits(order)?;
         let contracts = order
@@ -348,8 +357,24 @@ impl KucoinTrader {
         let native = order.instrument.native.clone();
         let mut mode = self.margin_mode_of(&native).await?;
         let mut checked = false;
+        // The WebSocket has no trigger orders and no attached exits.
+        let plain_order = path == "/api/v1/orders" && order.trigger_price.is_none();
         loop {
             self.set_margin_fields(&mut body, &native, mode, order.reduce_only);
+            if plain_order {
+                let sent = self
+                    .api
+                    .over_socket::<Created>("futures.order", &body)
+                    .await;
+                if let Some(sent) = sent {
+                    // What went over the socket is not sent again, but the
+                    // next order has to read the mode anew.
+                    if matches!(&sent, Err(error) if error.code() == Some(WRONG_MARGIN_MODE)) {
+                        self.known_margin().modes.remove(&native);
+                    }
+                    return sent;
+                }
+            }
             let sent = self.api.post(Host::Futures, path, &body).await;
             match sent {
                 // Refused, so nothing was placed: the mode was changed elsewhere.
@@ -393,6 +418,11 @@ impl KucoinTrader {
 
     async fn submit_spot(&self, order: &PreparedOrder) -> ExchangeResult<Created> {
         let (path, body) = Self::spot_params(order);
+        if order.trigger_price.is_none() {
+            if let Some(sent) = self.api.over_socket("spot.order", &body).await {
+                return sent;
+            }
+        }
         self.api.post(Host::Spot, path, &body).await
     }
 
@@ -463,22 +493,46 @@ impl KucoinTrader {
     }
 
     async fn cancel_at(&self, path: &str) -> ExchangeResult<()> {
-        let answer: Value = self.api.delete(self.host(), path).await?;
-        // Some cancels answer with a list, empty when there was nothing.
-        let cancelled = serde_json::from_value::<Cancelled>(answer.clone())
-            .map(|list| list.cancelled_order_ids);
-        let nothing = match cancelled {
-            Ok(ids) if answer.get("cancelledOrderIds").is_some() => ids.is_empty(),
-            _ => answer.is_null(),
+        cancelled(&self.api.delete(self.host(), path).await?)
+    }
+
+    // `path` is where the same cancel goes over HTTP.
+    async fn cancel_first(&self, native: &str, id: &OrderId, path: &str) -> ExchangeResult<()> {
+        let op = match self.market_type() {
+            MarketType::Spot => "spot.cancel",
+            MarketType::Swap => "futures.cancel",
         };
-        if nothing {
-            return Err(ExchangeError::new(
-                ErrorKind::OrderNotFound,
-                NAME,
-                "nothing was cancelled",
-            ));
+        let args = json!({ "symbol": native, id_field(id): id.as_str() });
+        match self.api.over_socket::<Value>(op, &args).await {
+            Some(answer) => cancelled(&answer?),
+            None => self.cancel_at(path).await,
         }
-        Ok(())
+    }
+}
+
+// What a cancel answers, over HTTP and over the WebSocket.
+fn cancelled(answer: &Value) -> ExchangeResult<()> {
+    // Some cancels answer with a list, empty when there was nothing.
+    let listed = Cancelled::deserialize(answer).map(|list| list.cancelled_order_ids);
+    let nothing = match listed {
+        Ok(ids) if answer.get("cancelledOrderIds").is_some() => ids.is_empty(),
+        _ => answer.is_null(),
+    };
+    if nothing {
+        return Err(ExchangeError::new(
+            ErrorKind::OrderNotFound,
+            NAME,
+            "nothing was cancelled",
+        ));
+    }
+    Ok(())
+}
+
+// The field that names an order.
+fn id_field(id: &OrderId) -> &'static str {
+    match id {
+        OrderId::Exchange(_) => "orderId",
+        OrderId::Client(_) => "clientOid",
     }
 }
 
@@ -509,11 +563,7 @@ fn edit_params(
     quantity: Option<Decimal>,
     price: Option<Decimal>,
 ) -> ExchangeResult<Value> {
-    let field = match id {
-        OrderId::Exchange(_) => "orderId",
-        OrderId::Client(_) => "clientOid",
-    };
-    let mut body = json!({ "symbol": instrument.native, field: id.as_str() });
+    let mut body = json!({ "symbol": instrument.native, id_field(id): id.as_str() });
     for (field, value) in [
         ("newSize", quantity.map(|size| instrument.round_qty(size))),
         (
@@ -913,6 +963,10 @@ impl Exchange for KucoinTrader {
         Ok(())
     }
 
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        self.api.orders().open().await
+    }
+
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         let created = match self.market_type() {
             MarketType::Spot => self.submit_spot(order).await?,
@@ -949,10 +1003,12 @@ impl Exchange for KucoinTrader {
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
         let instrument = self.instrument(symbol).await?;
         let (path, stop_path) = cancel_paths(self.market_type(), &instrument.native, id);
+        let native = &instrument.native;
         let Some(stop_path) = stop_path else {
-            return self.cancel_at(&path).await;
+            return self.cancel_first(native, id, &path).await;
         };
-        match self.cancel_at(&path).await {
+        // Trigger orders are a list of their own, and HTTP alone cancels them.
+        match self.cancel_first(native, id, &path).await {
             Err(error) if error.kind() == ErrorKind::OrderNotFound => {
                 self.cancel_at(&stop_path).await
             }
