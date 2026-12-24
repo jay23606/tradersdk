@@ -460,7 +460,7 @@ impl Stream {
         let success = message["result"].as_bool().unwrap_or_default();
         let again = asked.again.remove(&id);
         let topic = asked.first.remove(&id);
-        // The answer to an unsubscription is of no interest.
+        // A yes to an unsubscription is of no interest.
         if success && topic.is_none() {
             return Ok(());
         }
@@ -479,7 +479,9 @@ impl Stream {
         let reason = message["msg"].as_str().unwrap_or("no reason given");
         let refused = format!("a subscription is refused: {reason}");
         warn!("weex: {refused}");
-        match (again, self.output.observed()) {
+        // Without a topic it is one of the two requests of a repair, and a new
+        // connection puts the book right.
+        match (again || id > self.topics.len() as u64, self.output.observed()) {
             (true, _) => Err(End::Lost(LOOP_ENDED)),
             (false, true) => Ok(()),
             (false, false) => Err(End::Refused(refused)),
@@ -655,4 +657,23 @@ fn parse_levels(value: &Value) -> Option<Vec<OrderbookLevel>> {
 fn parse_num(value: &Value) -> Option<f64> {
     let number: f64 = value.as_str()?.parse().ok()?;
     number.is_finite().then_some(number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tradersdk_testkit::MockWs;
+
+    #[tokio::test]
+    async fn a_silent_connection_is_left() {
+        let socket = MockWs::start(|frame| vec![json!({"result": true, "id": frame["id"]})]).await;
+        let mut service = MarketStreamService::new(false, MarketType::Swap).with_ws_url(socket.url());
+        service.silence = Duration::from_millis(300);
+        let subscription = MarketDataSubscription::trades_and_book(&["BTC/USDT"]);
+        let (mut events, task) = service.subscribe(subscription, 8).await.unwrap();
+        let event = events.recv().await;
+        assert!(matches!(event, Some(MarketDataEvent::Reconnected { .. })));
+        assert!(socket.connections().len() >= 2);
+        task.abort();
+    }
 }

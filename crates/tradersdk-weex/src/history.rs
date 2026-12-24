@@ -195,7 +195,7 @@ impl WeexTrader {
             .map(|row| FundingRate {
                 symbol: instrument.symbol.clone(),
                 rate: row.funding_rate,
-                funding_us: row.funding_time.saturating_mul(1_000),
+                funding_us: row.funding_time,
                 interval_us: None,
             })
             .collect())

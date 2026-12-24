@@ -385,7 +385,13 @@ fn contract_body(order: &PreparedOrder) -> ExchangeResult<(&'static str, Value)>
             if order.trigger_by != TriggerBy::Last {
                 return Err(cannot("a price to trigger by for an order with a trigger"));
             }
-            if order.time_in_force != TimeInForce::GTC {
+            // A market order has no lifetime to choose: the core gives it IOC.
+            let asked = order.time_in_force;
+            let kept = match order.price {
+                Some(_) => asked == TimeInForce::GTC,
+                None => matches!(asked, TimeInForce::GTC | TimeInForce::IOC),
+            };
+            if !kept {
                 return Err(cannot("a time in force for an order with a trigger"));
             }
             let trigger = order
