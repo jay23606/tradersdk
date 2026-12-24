@@ -4,9 +4,12 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
-## [0.8.1] - 2026-12-24
+## [0.8.2] - 2026-12-24
 ### Added
 - The `tradersdk` crate exports `Symbol` and `SymbolError`. (#105)
+
+## [0.8.1] - 2026-12-24
+Do not use it: the tag was put on the code of 0.8.0 by mistake. Take 0.8.2.
 
 ## [0.8.0] - 2026-12-24
 The helper crates (symbols, PnL, caches, signals, streams, history, connections, market lists) give right numbers and report what they could not do. Several of them have a new interface: see Changed. The adapters are as in 0.7.0.
