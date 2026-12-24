@@ -3,9 +3,9 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.2.0, kucoin 0.2.0, okx 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.2.0, kucoin 0.2.0, okx 0.3.0, warming 0.3.0.
 ### Added
-- Binance and Bybit: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113)
+- Binance, Bybit and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
@@ -36,7 +36,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.2.0
 - OKX: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#23)
 - OKX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. (#23)
 - OKX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#23)
-- OKX: orders go over REST until #129 brings them back to the WebSocket. (#23)
+- OKX: trigger orders and entries with a take profit or a stop loss go over REST, because OKX does not document them for the WebSocket. `cancel_all_orders` goes over REST too. (#129)
 ### Removed
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-gate`: `GateTraderLegacy`, `RestService`, `UserDataService`, `WsTradingService` and the config, helper and model modules. Use `GateTrader` and `MarketStreamService`.
