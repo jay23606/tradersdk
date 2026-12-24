@@ -64,20 +64,26 @@ fn intervals(interval: Interval) -> (&'static str, i64) {
     }
 }
 
-/// Candles that open between `start` and `end`, the last ones XT has of them,
-/// oldest first.
+/// Candles that open between `start` and `end`, oldest first: the last ones XT
+/// has of them, and whether earlier ones may be left.
+///
+/// XT gives only candles that have closed by `endTime`, or the one still
+/// forming when that lies ahead, so it is asked for more than the range.
+/// Contracts ignore `startTime` when there is an `endTime`.
 async fn read_candles(
     trader: &XtTrader,
     instrument: &Instrument,
-    interval: &str,
+    (interval, length): (&str, i64),
     start_us: Option<i64>,
     end_us: i64,
-) -> ExchangeResult<Vec<Candle>> {
+) -> ExchangeResult<(Vec<Candle>, bool)> {
+    // Twice, as a month may be longer than the length it goes by.
+    let asked = end_us.saturating_add(length.saturating_mul(2));
     let mut query = vec![
         ("symbol", instrument.native.clone()),
         ("interval", interval.to_owned()),
         ("limit", CANDLES.to_string()),
-        ("endTime", (end_us / MILLI).to_string()),
+        ("endTime", (asked / MILLI).to_string()),
     ];
     if let Some(start) = start_us {
         query.push(("startTime", (start / MILLI).to_string()));
@@ -92,11 +98,14 @@ async fn read_candles(
         .map(|row| row.candle(instrument))
         .collect::<ExchangeResult<Vec<_>>>()?;
     candles.sort_by_key(|candle| candle.open_us);
-    // A range that starts inside a candle can bring that candle along.
+    let more = candles.len() as i64 >= CANDLES
+        && candles
+            .first()
+            .is_some_and(|oldest| start_us.is_none_or(|start| oldest.open_us > start));
     candles.retain(|candle| {
         candle.open_us <= end_us && start_us.is_none_or(|start| candle.open_us >= start)
     });
-    Ok(candles)
+    Ok((candles, more))
 }
 
 pub(crate) async fn candles(
@@ -118,7 +127,7 @@ pub(crate) async fn candles(
             if pages > MOST_PAGES {
                 return Err(too_long());
             }
-            let mut rows = read_candles(trader, instrument, name, None, end).await?;
+            let (mut rows, _) = read_candles(trader, instrument, (name, length), None, end).await?;
             let Some(oldest) = rows.first().map(|candle| candle.open_us) else {
                 break;
             };
@@ -146,14 +155,14 @@ pub(crate) async fn candles(
             if pages > MOST_PAGES {
                 return Err(too_long());
             }
-            let mut rows = read_candles(trader, instrument, name, Some(start), before).await?;
+            let (mut rows, more) =
+                read_candles(trader, instrument, (name, length), Some(start), before).await?;
             let Some(oldest) = rows.first().map(|candle| candle.open_us) else {
                 break;
             };
-            let full = rows.len() as i64 >= CANDLES;
             rows.append(&mut window);
             window = rows;
-            if !full || oldest <= start {
+            if !more {
                 break;
             }
             before = oldest - MILLI;

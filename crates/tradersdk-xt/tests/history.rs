@@ -23,7 +23,10 @@ async fn market_values_of_a_contract() {
         ("/future/market/v1/public/q/depth", "futures_depth"),
         ("/future/market/v1/public/q/kline", "futures_klines"),
         ("/future/market/v1/public/q/funding-rate", "funding_rate"),
-        ("/future/market/v1/public/contract/open-interest", "open_interest"),
+        (
+            "/future/market/v1/public/contract/open-interest",
+            "open_interest",
+        ),
     ] {
         server.on("GET", path, Answer::json(recorded(name)));
     }
@@ -45,20 +48,26 @@ async fn market_values_of_a_contract() {
     assert_eq!(interest.ts_us, Some(1_798_142_524_772_000));
 
     // The second candle of the recorded answer traded 628338 contracts.
-    let candles = xt
-        .candles(SWAP, Interval::M1, None, 2)
-        .await
-        .unwrap();
-    assert!(candles
-        .iter()
-        .any(|candle| candle.volume == d("62.8338")), "{candles:?}");
+    let candles = xt.candles(SWAP, Interval::M1, None, 2).await.unwrap();
+    assert!(
+        candles.iter().any(|candle| candle.volume == d("62.8338")),
+        "{candles:?}"
+    );
 }
 
 #[tokio::test]
 async fn a_spot_ticker_takes_the_best_prices_from_the_book() {
     let (server, xt) = xt(MarketType::Spot).await;
-    server.on("GET", "/v4/public/ticker", Answer::json(recorded("spot_ticker")));
-    server.on("GET", "/v4/public/ticker/book", Answer::json(recorded("spot_book_ticker")));
+    server.on(
+        "GET",
+        "/v4/public/ticker",
+        Answer::json(recorded("spot_ticker")),
+    );
+    server.on(
+        "GET",
+        "/v4/public/ticker/book",
+        Answer::json(recorded("spot_book_ticker")),
+    );
     let ticker = xt.ticker(SPOT).await.unwrap();
     assert_eq!(ticker.last, Some(d("48240.04")));
     assert_eq!(ticker.bid, Some(d("48233.89")));
@@ -172,7 +181,12 @@ async fn funding_history_is_read_over_pages() {
 async fn order_history_is_read_over_pages() {
     for (market, path, cursor, symbol) in [
         (MarketType::Spot, "/v4/history-order", "fromId", SPOT),
-        (MarketType::Swap, "/future/trade/v1/order/list-history", "id", SWAP),
+        (
+            MarketType::Swap,
+            "/future/trade/v1/order/list-history",
+            "id",
+            SWAP,
+        ),
     ] {
         let (server, xt) = xt(market).await;
         let list = rows(|n, time| {
@@ -205,16 +219,12 @@ async fn contract_fills_are_read_over_pages_and_take_their_side_from_the_order()
                "price": "47000", "quantity": "10", "fee": "0.01", "feeCoin": "usdt",
                "takerMaker": "TAKER", "timestamp": time})
     });
-    server.on_fn(
-        "GET",
-        "/future/trade/v1/order/trade-list",
-        move |request| {
-            let size = number(request.field("size")).unwrap() as usize;
-            let page = number(request.field("page")).unwrap() as usize;
-            let items: Vec<&Value> = list.iter().skip((page - 1) * size).take(size).collect();
-            ok(json!({"page": page, "ps": size, "total": list.len(), "items": items}))
-        },
-    );
+    server.on_fn("GET", "/future/trade/v1/order/trade-list", move |request| {
+        let size = number(request.field("size")).unwrap() as usize;
+        let page = number(request.field("page")).unwrap() as usize;
+        let items: Vec<&Value> = list.iter().skip((page - 1) * size).take(size).collect();
+        ok(json!({"page": page, "ps": size, "total": list.len(), "items": items}))
+    });
     server.on(
         "GET",
         "/future/trade/v1/order/detail",
@@ -235,39 +245,58 @@ async fn contract_fills_are_read_over_pages_and_take_their_side_from_the_order()
 }
 
 /// XT gives the last 1000 candles of the asked range, newest first.
+/// As XT does: only candles closed by `endTime` (or the forming one when that
+/// lies ahead), the last `limit` of them, and `startTime` for spot alone.
 #[tokio::test]
 async fn candles_are_read_over_pages() {
-    let (server, xt) = xt(MarketType::Spot).await;
-    let newest = timestamp_ms() / HOUR * HOUR;
-    let first = newest - 2_499 * HOUR;
-    server.on_fn("GET", "/v4/public/kline", move |request| {
-        let end = number(request.field("endTime")).unwrap();
-        let start = number(request.field("startTime")).unwrap_or(0);
-        let limit = number(request.field("limit")).unwrap() as usize;
-        let rows: Vec<Value> = (0..2_500)
-            .rev()
-            .map(|n| first + n * HOUR)
-            .filter(|time| *time >= start && *time <= end)
-            .take(limit)
-            .map(|t| json!({"t": t, "o": "1", "c": "1", "h": "1", "l": "1", "q": "2", "v": "2"}))
-            .collect();
-        spot_ok(json!(rows))
-    });
-    let hours = |candles: Vec<Candle>| -> Vec<i64> {
-        candles
-            .iter()
-            .map(|c| (c.open_us / 1000 - first) / HOUR)
-            .collect()
-    };
-    let all = xt.candles(SPOT, Interval::H1, None, 2_500).await.unwrap();
-    assert_eq!(all[0].volume, Decimal::TWO);
-    assert_eq!(hours(all), (0..2_500).collect::<Vec<_>>());
-    let since = (first + 200 * HOUR) * 1000;
-    let part = xt
-        .candles(SPOT, Interval::H1, Some(since), 1_500)
-        .await
-        .unwrap();
-    assert_eq!(hours(part), (200..1_700).collect::<Vec<_>>());
+    for (market, path, symbol) in [
+        (MarketType::Spot, "/v4/public/kline", SPOT),
+        (MarketType::Swap, "/future/market/v1/public/q/kline", SWAP),
+    ] {
+        let (server, xt) = xt(market).await;
+        let newest = timestamp_ms() / HOUR * HOUR;
+        let first = newest - 2_499 * HOUR;
+        server.on_fn("GET", path, move |request| {
+            let now = timestamp_ms();
+            let end = number(request.field("endTime")).unwrap();
+            let start = match market {
+                MarketType::Spot => number(request.field("startTime")).unwrap_or(0),
+                MarketType::Swap => 0,
+            };
+            let limit = number(request.field("limit")).unwrap() as usize;
+            let rows: Vec<Value> = (0..2_500)
+                .rev()
+                .map(|n| first + n * HOUR)
+                .filter(|time| *time >= start && (*time + HOUR <= end || end > now))
+                .take(limit)
+                .map(|t| {
+                    json!({"t": t, "o": "1", "c": "1", "h": "1", "l": "1",
+                           "q": "2", "v": "2", "a": "20000"})
+                })
+                .collect();
+            match market {
+                MarketType::Spot => spot_ok(json!(rows)),
+                MarketType::Swap => ok(json!(rows)),
+            }
+        });
+        let hours = |candles: Vec<Candle>| -> Vec<i64> {
+            candles
+                .iter()
+                .map(|c| (c.open_us / 1000 - first) / HOUR)
+                .collect()
+        };
+        let all = xt.candles(symbol, Interval::H1, None, 2_500).await.unwrap();
+        assert_eq!(all[0].volume, Decimal::TWO, "{market:?}");
+        assert_eq!(hours(all), (0..2_500).collect::<Vec<_>>(), "{market:?}");
+        for (from, limit, to) in [(200, 1_500, 1_700), (0, 5, 5), (2_495, 10, 2_500)] {
+            let since = (first + from * HOUR) * 1000;
+            let part = xt
+                .candles(symbol, Interval::H1, Some(since), limit)
+                .await
+                .unwrap();
+            assert_eq!(hours(part), (from..to).collect::<Vec<_>>(), "{market:?}");
+        }
+    }
 }
 
 #[tokio::test]

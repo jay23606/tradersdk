@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, JoinSet};
@@ -374,8 +375,12 @@ fn change(instrument: &Instrument, data: &Value, local_ns: i64) -> Option<Change
     };
     let first = version(if spot { "fi" } else { "fu" })?;
     let last = version(if spot { "i" } else { "u" })?;
+    // Spot leaves out a side that has not changed.
     let levels = |side: &str| -> Option<Vec<OrderbookLevel>> {
-        let rows: Vec<Level> = serde_json::from_value(data[side].clone()).ok()?;
+        let rows = match &data[side] {
+            Value::Null => Vec::new(),
+            rows => Vec::<Level>::deserialize(rows).ok()?,
+        };
         Some(
             rows.into_iter()
                 .map(|Level(price, size)| {

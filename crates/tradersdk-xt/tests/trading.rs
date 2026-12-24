@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use serde_json::{json, Value};
 use tradersdk_core::exchange::{
-    Amount, Capability, EntryRequest, ErrorKind, ExitTrigger, Exchange, Interval, MarketType,
+    Amount, Capability, EntryRequest, ErrorKind, Exchange, ExitTrigger, Interval, MarketType,
     OrderId, OrderRequest, OrderSide, OrderStatus, PositionSide, TriggerBy,
 };
 use tradersdk_testkit::{Answer, MockHttp, Request};
@@ -30,7 +30,11 @@ async fn swap() -> (MockHttp, XtTrader) {
 
 async fn spot() -> (MockHttp, XtTrader) {
     let (server, xt) = xt(MarketType::Spot).await;
-    server.on("POST", SPOT_ORDER, spot_ok(json!({"orderId": "6216559590087220004"})));
+    server.on(
+        "POST",
+        SPOT_ORDER,
+        spot_ok(json!({"orderId": "6216559590087220004"})),
+    );
     (server, xt)
 }
 
@@ -52,7 +56,10 @@ async fn a_string_order_id_names_the_order_everywhere() {
     server.on("POST", UPDATE, ok(json!(true)));
     server.on("POST", CANCEL, ok(json!(ack.order_id)));
     assert_eq!(xt.order(SWAP, &id).await.unwrap().order_id, ack.order_id);
-    let edit = xt.edit_order(SWAP, &id, None, Some(d("47001"))).await.unwrap();
+    let edit = xt
+        .edit_order(SWAP, &id, None, Some(d("47001")))
+        .await
+        .unwrap();
     assert_eq!(edit.order_id, ack.order_id);
     xt.cancel_order(SWAP, &id).await.unwrap();
     for path in [UPDATE, CANCEL] {
@@ -184,8 +191,8 @@ async fn exits_travel_with_the_order_or_it_is_not_sent() {
     assert_eq!(sent(&server, CREATE).len(), 1);
 
     let (server, xt) = spot().await;
-    let request = limit(SPOT, OrderSide::Buy, "0.05", "47000.1")
-        .stop_loss(ExitTrigger::market(d("45000")));
+    let request =
+        limit(SPOT, OrderSide::Buy, "0.05", "47000.1").stop_loss(ExitTrigger::market(d("45000")));
     assert!(xt.place_order(&request).await.is_err());
     assert!(sent(&server, SPOT_ORDER).is_empty());
 }

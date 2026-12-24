@@ -63,7 +63,11 @@ pub fn mount(server: &MockHttp, market: MarketType) {
             ] {
                 server.on("GET", path, Answer::json(recorded(file)));
             }
-            server.on("GET", "/v4/public/time", spot_ok(json!({"serverTime": now})));
+            server.on(
+                "GET",
+                "/v4/public/time",
+                spot_ok(json!({"serverTime": now})),
+            );
         }
         MarketType::Swap => {
             for (path, file) in [
@@ -139,7 +143,10 @@ pub fn signature(request: &Request, credentials: &Credentials) -> Signature {
         return Signature::Wrong("another key".into());
     }
     let mut payload = if request.path.starts_with("/future/") {
-        format!("validate-appkey={key}&validate-timestamp={time}#{}", request.path)
+        format!(
+            "validate-appkey={key}&validate-timestamp={time}#{}",
+            request.path
+        )
     } else {
         let window = request.header("validate-recvwindow").unwrap_or_default();
         format!(

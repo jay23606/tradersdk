@@ -27,7 +27,11 @@ fn accept(frame: &Value) -> Vec<Value> {
 async fn exchange(market: MarketType, socket: &MockWs) -> (MockHttp, XtTrader) {
     let server = MockHttp::start().await;
     mount(&server, market);
-    server.on("POST", SPOT_TOKEN, spot_ok(json!({"accessToken": "token-one"})));
+    server.on(
+        "POST",
+        SPOT_TOKEN,
+        spot_ok(json!({"accessToken": "token-one"})),
+    );
     server.on("GET", LISTEN_KEY, ok(json!("key-one")));
     let config = ExchangeConfig::new(market)
         .credentials(tradersdk_testkit::credentials())
@@ -141,7 +145,10 @@ async fn contract_orders_and_fills_arrive_in_coins() {
     assert_eq!(done.quantity, d("0.0123"));
     assert!(!done.fill_id.is_empty());
     let fee = done.fee.unwrap();
-    assert_eq!((fee.amount, fee.asset.to_lowercase()), (d("0.0002"), "usdt".into()));
+    assert_eq!(
+        (fee.amount, fee.asset.to_lowercase()),
+        (d("0.0002"), "usdt".into())
+    );
 }
 
 #[tokio::test]
@@ -168,7 +175,7 @@ async fn a_refused_subscription_is_an_error() {
     .await;
     for market in [MarketType::Spot, MarketType::Swap] {
         let (_server, xt) = exchange(market, &socket).await;
-        let error = xt.account_events(16).await.err().expect("refused");
+        let error = xt.account_events(16).await.expect_err("refused");
         assert_eq!(error.kind(), ErrorKind::Authentication);
         assert!(error.to_string().contains("invalid listen key"), "{error}");
     }

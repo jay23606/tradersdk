@@ -151,11 +151,21 @@ async fn a_spot_book_and_its_trades() {
 
     socket.push(json!({
         "topic": "depth_update", "event": "depth_update@btc_usdt",
-        "data": {"s": "btc_usdt", "fi": 101, "i": 102, "a": [["47000.5", "0"]], "b": []},
+        "data": {"s": "btc_usdt", "fi": 101, "i": 102, "a": [["47000.5", "0"]]},
     }));
     let change = book(&mut events).await;
     assert_eq!(change.last_seq, Some(102));
     assert_eq!(change.asks[0].quantity, 0.0);
+    assert!(change.bids.is_empty());
+
+    // As above, XT leaves out a side that has not changed.
+    socket.push(json!({
+        "topic": "depth_update", "event": "depth_update@btc_usdt",
+        "data": {"s": "btc_usdt", "fi": 103, "i": 103, "b": [["47000.0", "0.7"]]},
+    }));
+    let change = book(&mut events).await;
+    assert_eq!((change.prev_seq, change.last_seq), (Some(102), Some(103)));
+    assert_eq!((change.asks.len(), change.bids[0].quantity), (0, 0.7));
 
     // `b`: the buyer was the maker, so the taker sold.
     socket.push(json!({
@@ -178,7 +188,9 @@ async fn a_spot_book_and_its_trades() {
 async fn contract_trades_are_in_coins() {
     let (server, socket) = exchange(MarketType::Swap, FUTURES_BOOK, vec![contract_book(1)]).await;
     let mut events = listen(MarketType::Swap, &server, &socket, SWAP, true, false).await;
-    socket.until("subscribed", |seen| !seen.frames().is_empty()).await;
+    socket
+        .until("subscribed", |seen| !seen.frames().is_empty())
+        .await;
     socket.push(json!({
         "topic": "trade", "event": "trade@btc_usdt",
         "data": {"s": "btc_usdt", "p": "47000.5", "a": "25", "m": "BID",
@@ -207,7 +219,10 @@ async fn a_book_that_cannot_be_repaired_drops_the_connection() {
     socket.push(contract_change(99, 101));
     book(&mut events).await;
     socket.push(contract_change(110, 112));
-    assert!(matches!(next(&mut events).await, MarketDataEvent::Gap { .. }));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Gap { .. }
+    ));
     assert!(matches!(
         next(&mut events).await,
         MarketDataEvent::Reconnected { .. }
