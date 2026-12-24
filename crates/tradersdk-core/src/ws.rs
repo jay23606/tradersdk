@@ -3,16 +3,25 @@
 use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
 use flate2::read::{DeflateDecoder, GzDecoder};
 use futures_util::{SinkExt, StreamExt};
+use rustls::pki_types::ServerName;
 use std::fmt;
 use std::io::Read;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::time::Instant;
+use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::error::UrlError;
+use tokio_tungstenite::tungstenite::handshake::client::Request;
+use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_EXTENSIONS;
 use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+mod inflated;
+use inflated::Inflated;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest text a packed message may hold. A few bytes can unpack to
@@ -74,6 +83,7 @@ pub struct WsConfig {
     headers: Vec<(&'static str, String)>,
     ping: Ping,
     packing: Option<Packing>,
+    compressed: bool,
     idle_timeout: Duration,
 }
 
@@ -86,6 +96,7 @@ impl WsConfig {
             headers: Vec::new(),
             ping: Ping::Frame(Duration::from_secs(20)),
             packing: None,
+            compressed: false,
             idle_timeout: Duration::from_secs(60),
         }
     }
@@ -106,6 +117,14 @@ impl WsConfig {
     /// [`Frame::Text`]; text messages stay what they are.
     pub fn packed(mut self, packing: Packing) -> Self {
         self.packing = Some(packing);
+        self
+    }
+
+    /// Offer the exchange to compress its messages with the WebSocket extension
+    /// `permessage-deflate`. Some exchanges refuse a client that does not. The
+    /// messages arrive unpacked, also from an exchange that does not compress.
+    pub fn compressed(mut self) -> Self {
+        self.compressed = true;
         self
     }
 
@@ -134,10 +153,12 @@ pub enum Frame {
     Binary(Vec<u8>),
 }
 
+type Socket = WebSocketStream<Inflated<MaybeTlsStream<TcpStream>>>;
+
 /// An open WebSocket that answers pings and notices silence.
 pub struct WsConnection {
     exchange: &'static str,
-    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    socket: Socket,
     ping: Ping,
     packing: Option<Packing>,
     ping_at: Option<Instant>,
@@ -186,13 +207,13 @@ impl WsConnection {
                 .map_err(|_| failed(format!("{name:?} is not a header")))?;
             request.headers_mut().insert(name, value);
         }
-        let connecting = tokio_tungstenite::connect_async_tls_with_config(
-            request,
-            None,
-            true,
-            Some(Connector::Rustls(TLS.clone())),
-        );
-        let (socket, _) = tokio::time::timeout(CONNECT_TIMEOUT, connecting)
+        if config.compressed {
+            let offer = HeaderValue::from_static(inflated::OFFER);
+            request
+                .headers_mut()
+                .insert(SEC_WEBSOCKET_EXTENSIONS, offer);
+        }
+        let socket = tokio::time::timeout(CONNECT_TIMEOUT, open(request, config.compressed))
             .await
             .map_err(|_| failed("no connection in time".into()))?
             .map_err(|error| failed(describe(&error)))?;
@@ -297,6 +318,34 @@ impl WsConnection {
     fn lost(&self, message: String) -> ExchangeError {
         ExchangeError::new(ErrorKind::WebSocket, self.exchange, message)
     }
+}
+
+async fn open(request: Request, compressed: bool) -> Result<Socket, WsError> {
+    let uri = request.uri();
+    let host = uri.host().ok_or(WsError::Url(UrlError::NoHostName))?;
+    let (tls, usual_port) = match uri.scheme_str() {
+        Some("wss") => (true, 443),
+        Some("ws") => (false, 80),
+        _ => return Err(WsError::Url(UrlError::UnsupportedUrlScheme)),
+    };
+    let port = uri.port_u16().unwrap_or(usual_port);
+    let stream = TcpStream::connect(format!("{host}:{port}")).await?;
+    stream.set_nodelay(true)?;
+    let stream = if tls {
+        // An IPv6 address stands in brackets, but not in a certificate.
+        let name = host.trim_matches(['[', ']']).to_owned();
+        let name = ServerName::try_from(name).map_err(std::io::Error::other)?;
+        let connector = TlsConnector::from(TLS.clone());
+        MaybeTlsStream::Rustls(connector.connect(name, stream).await?)
+    } else {
+        MaybeTlsStream::Plain(stream)
+    };
+    let stream = Inflated::new(stream, compressed);
+    // An unpacked message comes as one frame.
+    let limits = WebSocketConfig::default().max_frame_size(Some(MAX_UNPACKED as usize));
+    let (socket, _) =
+        tokio_tungstenite::client_async_with_config(request, stream, Some(limits)).await?;
+    Ok(socket)
 }
 
 /// An error without the address, which can hold a token.

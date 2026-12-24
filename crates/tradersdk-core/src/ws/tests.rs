@@ -7,8 +7,10 @@ use async_trait::async_trait;
 use flate2::write::{DeflateEncoder, GzEncoder};
 use flate2::Compression;
 use std::io::Write;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 
 type Socket = WebSocketStream<TcpStream>;
 
@@ -93,6 +95,90 @@ fn a_message_that_unpacks_to_too_much_is_refused() {
     assert!(Packing::Gzip.unpack(&gzip(&zeros)).is_ok());
     let more = [zeros, vec![b'0']].concat();
     assert!(Packing::Gzip.unpack(&gzip(&more)).is_err());
+}
+
+/// The key of a handshake. It is the only header whose case matters, so the
+/// request is not in lower case.
+fn key(request: &str) -> &str {
+    let (_, rest) = request.split_once("Sec-WebSocket-Key: ").unwrap();
+    rest.split("\r\n").next().unwrap()
+}
+
+/// The next client that asks for a WebSocket, answered by hand: the library of
+/// the other tests cannot compress.
+async fn accept_by_hand(listener: &TcpListener) -> (TcpStream, String) {
+    loop {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            match stream.read_u8().await {
+                Ok(byte) => request.push(byte),
+                Err(_) => break,
+            }
+        }
+        let request = String::from_utf8(request).unwrap();
+        if request.starts_with("GET ") {
+            return (stream, request);
+        }
+    }
+}
+
+#[tokio::test]
+async fn compressed_messages_arrive_unpacked() {
+    let (listener, url) = listen().await;
+    let server = tokio::spawn(async move {
+        let (mut stream, request) = accept_by_hand(&listener).await;
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("sec-websocket-extensions: permessage-deflate\r\n"));
+        let answer = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n\
+            Upgrade: websocket\r\nSec-WebSocket-Extensions: permessage-deflate\r\n";
+        let accept = derive_accept_key(key(&request).as_bytes());
+        let answer = format!("{answer}Sec-WebSocket-Accept: {accept}\r\n\r\n");
+        // The first message comes together with the answer; the second one
+        // refers to its text.
+        let hello = [0xc1, 0x07, 0xf2, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00];
+        let first = [answer.as_bytes(), &hello].concat();
+        stream.write_all(&first).await.unwrap();
+        let mut sent = [0; 8];
+        stream.read_exact(&mut sent).await.unwrap();
+        // A broken message right behind a good one does not take it away.
+        let again = [0xc1, 0x05, 0xf2, 0x00, 0x11, 0x00, 0x00, 0xc1, 0x01, 0xff];
+        stream.write_all(&again).await.unwrap();
+        sent
+    });
+    let config = WsConfig::new("test", url).compressed();
+    let mut connection = WsConnection::connect(config).await.unwrap();
+    let hello = Frame::Text("Hello".into());
+    assert_eq!(connection.next().await.unwrap(), hello);
+    connection.send("hi").await.unwrap();
+    assert_eq!(connection.next().await.unwrap(), hello);
+    let error = connection.next().await.unwrap_err();
+    assert!(error.message().contains("cannot unpack"), "{error}");
+    // One masked text frame of two bytes that is not marked as compressed.
+    assert_eq!(server.await.unwrap()[..2], [0x81, 0x82]);
+}
+
+#[tokio::test]
+async fn an_exchange_that_does_not_compress_is_read_as_well() {
+    let (listener, url) = listen().await;
+    tokio::spawn(async move {
+        let mut socket = accept(&listener).await;
+        socket.send(Message::text("plain")).await.unwrap();
+        // More than the library takes in one frame by default.
+        let large = "a".repeat(17 << 20);
+        socket.send(Message::text(large)).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    let config = WsConfig::new("test", url).compressed();
+    let mut connection = WsConnection::connect(config).await.unwrap();
+    assert_eq!(
+        connection.next().await.unwrap(),
+        Frame::Text("plain".into())
+    );
+    assert!(
+        matches!(connection.next().await.unwrap(), Frame::Text(text) if text.len() == 17 << 20)
+    );
 }
 
 #[tokio::test]
