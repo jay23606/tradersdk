@@ -130,6 +130,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - WEEX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any word but `long` sold. (#68)
 - WEEX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#68)
 ### Removed
+- BitMart: the exchange stopped trading on 2026-08-26 and its REST hosts no longer exist. The `tradersdk-bitmart` crate, the `bitmart` feature, the factory entry, `Exchange::Bitmart` and the ticker spec are gone. (#180)
 - `tradersdk-bingx`: `RestService`, `UserDataService` and the helper and model modules. Use `BingxTrader` and `MarketStreamService`.
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-deribit`: the client and model modules. Use `DeribitTrader` and `MarketStreamService`.
