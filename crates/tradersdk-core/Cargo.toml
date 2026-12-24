@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-core"
-version = "0.1.0"
+version = "0.6.0"
 edition = "2021"
 description = "Core types, traits, and utilities for tradersdk exchange adapters"
 
@@ -11,15 +11,23 @@ chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1.0"
 thiserror = "1.0"
 async-trait = "0.1"
-tokio = { version = "1.35", features = ["sync", "time"] }
+tokio = { version = "1.35", features = ["macros", "net", "rt", "sync", "time"] }
 rust_decimal = { version = "1.33", features = ["serde", "serde-with-str"] }
 hmac = "0.12"
 sha2 = "0.10"
 hex = "0.4"
 base64 = "0.21"
 uuid = { version = "1.6", features = ["v4"] }
-reqwest = { version = "0.11" }
+tracing = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 schemars = { version = "0.8", features = ["derive"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1.35", features = ["io-util", "macros", "rt-multi-thread", "test-util"] }
 
 [features]
 default = []

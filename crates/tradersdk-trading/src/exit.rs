@@ -54,7 +54,7 @@ pub struct GridOrder {
 /// # Arguments
 /// * `entry_price`   - Entry price of the position.
 /// * `position_usdt` - Position size in USDT.
-/// * `direction`     - `"long"` or `"short"`.
+/// * `side`          - Side of the position.
 /// * `rule`          - Grid configuration parameters.
 ///
 /// # Returns
@@ -64,14 +64,12 @@ pub struct GridOrder {
 pub fn calculate_limit_orders_grid(
     entry_price: f64,
     position_usdt: f64,
-    direction: &str,
+    side: PositionSide,
     rule: &GridRule,
 ) -> Vec<GridOrder> {
     if entry_price == 0.0 || position_usdt <= 0.0 {
         return Vec::new();
     }
-
-    let side = PositionSide::from(direction);
 
     // Determine the number of orders.
     let num_orders = if rule.min_order_lot > 0.0 {
@@ -130,7 +128,7 @@ mod tests {
             percent_end: 50.0,
         };
         // 50 / 100 = 0 -> clamped to 1
-        let orders = calculate_limit_orders_grid(100.0, 50.0, "long", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 50.0, PositionSide::Long, &rule);
         assert_eq!(orders.len(), 1);
         // Single order uses midpoint: (10 + 50) / 2 = 30%
         assert!((orders[0].percent - 30.0).abs() < 1e-9);
@@ -146,7 +144,7 @@ mod tests {
             percent_start: 10.0,
             percent_end: 50.0,
         };
-        let orders = calculate_limit_orders_grid(100.0, 50.0, "short", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 50.0, PositionSide::Short, &rule);
         assert_eq!(orders.len(), 1);
         assert!((orders[0].percent - 30.0).abs() < 1e-9);
         assert!((orders[0].price - 70.0).abs() < 1e-9); // 100 * (1 - 0.30)
@@ -161,7 +159,7 @@ mod tests {
             percent_end: 50.0,
         };
         // 300 / 30 = 10 orders
-        let orders = calculate_limit_orders_grid(100.0, 300.0, "long", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 300.0, PositionSide::Long, &rule);
         assert_eq!(orders.len(), 10);
 
         // First order at percent_start
@@ -186,7 +184,7 @@ mod tests {
             percent_start: 10.0,
             percent_end: 50.0,
         };
-        let orders = calculate_limit_orders_grid(100.0, 300.0, "short", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 300.0, PositionSide::Short, &rule);
         assert_eq!(orders.len(), 10);
 
         // First order below entry
@@ -204,7 +202,7 @@ mod tests {
             percent_end: 50.0,
         };
         // 1000 / 10 = 100, but capped at max_lots = 5
-        let orders = calculate_limit_orders_grid(100.0, 1000.0, "long", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 1000.0, PositionSide::Long, &rule);
         assert_eq!(orders.len(), 5);
         assert!((orders[0].usdt_size - 200.0).abs() < 1e-9); // 1000 / 5
     }
@@ -217,7 +215,7 @@ mod tests {
             percent_start: 5.0,
             percent_end: 25.0,
         };
-        let orders = calculate_limit_orders_grid(100.0, 200.0, "long", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 200.0, PositionSide::Long, &rule);
         // 200 / 50 = 4 orders
         assert_eq!(orders.len(), 4);
         let total_usdt: f64 = orders.iter().map(|o| o.usdt_size).sum();
@@ -228,19 +226,19 @@ mod tests {
 
     #[test]
     fn test_zero_entry_price() {
-        let orders = calculate_limit_orders_grid(0.0, 100.0, "long", &default_rule());
+        let orders = calculate_limit_orders_grid(0.0, 100.0, PositionSide::Long, &default_rule());
         assert!(orders.is_empty());
     }
 
     #[test]
     fn test_zero_position_usdt() {
-        let orders = calculate_limit_orders_grid(100.0, 0.0, "long", &default_rule());
+        let orders = calculate_limit_orders_grid(100.0, 0.0, PositionSide::Long, &default_rule());
         assert!(orders.is_empty());
     }
 
     #[test]
     fn test_negative_position_usdt() {
-        let orders = calculate_limit_orders_grid(100.0, -50.0, "long", &default_rule());
+        let orders = calculate_limit_orders_grid(100.0, -50.0, PositionSide::Long, &default_rule());
         assert!(orders.is_empty());
     }
 
@@ -262,7 +260,7 @@ mod tests {
             percent_end: 100.0,
         };
         // 100 / 25 = 4 orders
-        let orders = calculate_limit_orders_grid(100.0, 100.0, "long", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 100.0, PositionSide::Long, &rule);
         assert_eq!(orders.len(), 4);
         // 0%, 33.33%, 66.67%, 100%
         assert!((orders[0].percent - 0.0).abs() < 1e-9);
@@ -282,7 +280,7 @@ mod tests {
             percent_start: 10.0,
             percent_end: 50.0,
         };
-        let orders = calculate_limit_orders_grid(100.0, 150.0, "long", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 150.0, PositionSide::Long, &rule);
         for i in 1..orders.len() {
             assert!(
                 orders[i].price > orders[i - 1].price,
@@ -299,7 +297,7 @@ mod tests {
             percent_start: 10.0,
             percent_end: 50.0,
         };
-        let orders = calculate_limit_orders_grid(100.0, 150.0, "short", &rule);
+        let orders = calculate_limit_orders_grid(100.0, 150.0, PositionSide::Short, &rule);
         for i in 1..orders.len() {
             assert!(
                 orders[i].price < orders[i - 1].price,

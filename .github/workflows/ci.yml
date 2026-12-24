@@ -32,6 +32,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: JSON schemas are current
+        run: ./scripts/check_schemas.sh
+
   minimal-features:
     name: single-exchange build
     runs-on: ubuntu-latest

@@ -1,5 +1,6 @@
 //! Position and margin models.
 
+use crate::error::UnknownName;
 use serde::{Deserialize, Serialize};
 
 /// Position side.
@@ -20,11 +21,17 @@ impl std::fmt::Display for PositionSide {
     }
 }
 
-impl From<&str> for PositionSide {
-    fn from(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "short" | "sell" => Self::Short,
-            _ => Self::Long,
+impl std::str::FromStr for PositionSide {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "long" | "buy" => Ok(Self::Long),
+            "short" | "sell" => Ok(Self::Short),
+            _ => Err(UnknownName::new(
+                "the side of a position: long or short",
+                name,
+            )),
         }
     }
 }

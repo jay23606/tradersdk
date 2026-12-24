@@ -82,7 +82,7 @@ pub struct FifoPnlResult {
 /// * `entry_price` - Entry price per unit.
 /// * `exit_price`  - Exit price per unit.
 /// * `quantity`    - Position size in base currency.
-/// * `direction`   - `"long"` or `"short"` (parsed via `PositionSide::from`).
+/// * `side`        - Side of the position.
 /// * `leverage`    - Leverage multiplier.
 ///
 /// # Returns
@@ -91,13 +91,12 @@ pub fn calculate_pnl(
     entry_price: f64,
     exit_price: f64,
     quantity: f64,
-    direction: &str,
+    side: PositionSide,
     leverage: u32,
 ) -> PnlResult {
     let entry_value = entry_price * quantity;
     let exit_value = exit_price * quantity;
 
-    let side = PositionSide::from(direction);
     let pnl_usdt = match side {
         PositionSide::Long => exit_value - entry_value,
         PositionSide::Short => entry_value - exit_value,
@@ -127,12 +126,12 @@ pub fn calculate_pnl(
 /// # Arguments
 /// * `orders`     - Slice of `(entry_price, quantity)` tuples.
 /// * `exit_price` - Common exit price.
-/// * `direction`  - `"long"` or `"short"`.
+/// * `side`       - Side of the position.
 /// * `leverage`   - Leverage multiplier.
 pub fn calculate_aggregate_pnl(
     orders: &[(f64, f64)],
     exit_price: f64,
-    direction: &str,
+    side: PositionSide,
     leverage: u32,
 ) -> PnlResult {
     let mut total_pnl_usdt = 0.0;
@@ -143,7 +142,7 @@ pub fn calculate_aggregate_pnl(
         if entry_price == 0.0 || quantity == 0.0 {
             continue;
         }
-        let r = calculate_pnl(entry_price, exit_price, quantity, direction, leverage);
+        let r = calculate_pnl(entry_price, exit_price, quantity, side, leverage);
         total_pnl_usdt += r.pnl_usdt;
         total_entry_value += r.entry_value;
         total_exit_value += r.exit_value;
@@ -174,16 +173,14 @@ pub fn calculate_aggregate_pnl(
 /// # Arguments
 /// * `entry_fills` - Chronologically ordered entry fills.
 /// * `exit_fills`  - Chronologically ordered exit fills.
-/// * `direction`   - `"long"` or `"short"`.
+/// * `side`        - Side of the position.
 /// * `leverage`    - Leverage multiplier.
 pub fn calculate_fifo_pnl(
     entry_fills: &[FillInfo],
     exit_fills: &[FillInfo],
-    direction: &str,
+    side: PositionSide,
     leverage: u32,
 ) -> FifoPnlResult {
-    let side = PositionSide::from(direction);
-
     // Clone quantities so we can mutate them during matching.
     let mut entry_remaining: Vec<f64> = entry_fills.iter().map(|f| f.quantity).collect();
     let mut exit_remaining: Vec<f64> = exit_fills.iter().map(|f| f.quantity).collect();
@@ -278,7 +275,7 @@ mod tests {
 
     #[test]
     fn test_pnl_long_profit() {
-        let r = calculate_pnl(100.0, 110.0, 10.0, "long", 1);
+        let r = calculate_pnl(100.0, 110.0, 10.0, PositionSide::Long, 1);
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
         assert!((r.pnl_percent - 10.0).abs() < 1e-9);
         assert!((r.roi_percent - 10.0).abs() < 1e-9);
@@ -288,28 +285,28 @@ mod tests {
 
     #[test]
     fn test_pnl_long_loss() {
-        let r = calculate_pnl(100.0, 90.0, 10.0, "long", 1);
+        let r = calculate_pnl(100.0, 90.0, 10.0, PositionSide::Long, 1);
         assert!((r.pnl_usdt - (-100.0)).abs() < 1e-9);
         assert!((r.pnl_percent - (-10.0)).abs() < 1e-9);
     }
 
     #[test]
     fn test_pnl_short_profit() {
-        let r = calculate_pnl(100.0, 90.0, 10.0, "short", 1);
+        let r = calculate_pnl(100.0, 90.0, 10.0, PositionSide::Short, 1);
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
         assert!((r.pnl_percent - 10.0).abs() < 1e-9);
     }
 
     #[test]
     fn test_pnl_short_loss() {
-        let r = calculate_pnl(100.0, 110.0, 10.0, "short", 1);
+        let r = calculate_pnl(100.0, 110.0, 10.0, PositionSide::Short, 1);
         assert!((r.pnl_usdt - (-100.0)).abs() < 1e-9);
         assert!((r.pnl_percent - (-10.0)).abs() < 1e-9);
     }
 
     #[test]
     fn test_pnl_with_leverage() {
-        let r = calculate_pnl(100.0, 110.0, 10.0, "long", 5);
+        let r = calculate_pnl(100.0, 110.0, 10.0, PositionSide::Long, 5);
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
         assert!((r.pnl_percent - 10.0).abs() < 1e-9);
         assert!((r.roi_percent - 50.0).abs() < 1e-9);
@@ -317,19 +314,19 @@ mod tests {
 
     #[test]
     fn test_pnl_zero_entry_price() {
-        let r = calculate_pnl(0.0, 100.0, 10.0, "long", 1);
+        let r = calculate_pnl(0.0, 100.0, 10.0, PositionSide::Long, 1);
         assert!((r.pnl_percent - 0.0).abs() < 1e-9);
     }
 
     #[test]
     fn test_pnl_zero_quantity() {
-        let r = calculate_pnl(100.0, 110.0, 0.0, "long", 1);
+        let r = calculate_pnl(100.0, 110.0, 0.0, PositionSide::Long, 1);
         assert!((r.pnl_usdt - 0.0).abs() < 1e-9);
     }
 
     #[test]
     fn test_pnl_same_price() {
-        let r = calculate_pnl(100.0, 100.0, 10.0, "long", 1);
+        let r = calculate_pnl(100.0, 100.0, 10.0, PositionSide::Long, 1);
         assert!((r.pnl_usdt - 0.0).abs() < 1e-9);
         assert!((r.pnl_percent - 0.0).abs() < 1e-9);
     }
@@ -339,7 +336,7 @@ mod tests {
     #[test]
     fn test_aggregate_pnl_long() {
         let orders = vec![(100.0, 5.0), (110.0, 5.0)];
-        let r = calculate_aggregate_pnl(&orders, 120.0, "long", 1);
+        let r = calculate_aggregate_pnl(&orders, 120.0, PositionSide::Long, 1);
         // (120*5 - 100*5) + (120*5 - 110*5) = 100 + 50 = 150
         assert!((r.pnl_usdt - 150.0).abs() < 1e-9);
         // entry_value = 500 + 550 = 1050
@@ -349,7 +346,7 @@ mod tests {
     #[test]
     fn test_aggregate_pnl_short() {
         let orders = vec![(100.0, 5.0), (110.0, 5.0)];
-        let r = calculate_aggregate_pnl(&orders, 90.0, "short", 1);
+        let r = calculate_aggregate_pnl(&orders, 90.0, PositionSide::Short, 1);
         // (100*5 - 90*5) + (110*5 - 90*5) = 50 + 100 = 150
         assert!((r.pnl_usdt - 150.0).abs() < 1e-9);
     }
@@ -357,7 +354,7 @@ mod tests {
     #[test]
     fn test_aggregate_pnl_skips_zero() {
         let orders = vec![(0.0, 5.0), (100.0, 10.0)];
-        let r = calculate_aggregate_pnl(&orders, 110.0, "long", 1);
+        let r = calculate_aggregate_pnl(&orders, 110.0, PositionSide::Long, 1);
         // Only second order counted
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
         assert!((r.entry_value - 1000.0).abs() < 1e-9);
@@ -366,7 +363,7 @@ mod tests {
     #[test]
     fn test_aggregate_pnl_with_leverage() {
         let orders = vec![(100.0, 10.0)];
-        let r = calculate_aggregate_pnl(&orders, 110.0, "long", 10);
+        let r = calculate_aggregate_pnl(&orders, 110.0, PositionSide::Long, 10);
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
         assert!((r.roi_percent - 100.0).abs() < 1e-9);
     }
@@ -374,7 +371,7 @@ mod tests {
     #[test]
     fn test_aggregate_pnl_empty() {
         let orders: Vec<(f64, f64)> = vec![];
-        let r = calculate_aggregate_pnl(&orders, 100.0, "long", 1);
+        let r = calculate_aggregate_pnl(&orders, 100.0, PositionSide::Long, 1);
         assert!((r.pnl_usdt - 0.0).abs() < 1e-9);
     }
 
@@ -393,7 +390,7 @@ mod tests {
     fn test_fifo_single_match_long() {
         let entries = [fill(100.0, 10.0)];
         let exits = [fill(110.0, 10.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 1);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 1);
 
         assert_eq!(r.match_count, 1);
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
@@ -406,7 +403,7 @@ mod tests {
     fn test_fifo_single_match_short() {
         let entries = [fill(100.0, 10.0)];
         let exits = [fill(90.0, 10.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "short", 1);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Short, 1);
 
         assert_eq!(r.match_count, 1);
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
@@ -416,7 +413,7 @@ mod tests {
     fn test_fifo_multiple_matches() {
         let entries = [fill(100.0, 5.0), fill(110.0, 5.0)];
         let exits = [fill(120.0, 10.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 1);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 1);
 
         assert_eq!(r.match_count, 2);
         // Match 1: 5 @ 100 -> 5 @ 120 = +100
@@ -432,7 +429,7 @@ mod tests {
         // Exit: 3 at 110, then 5 at 120
         let entries = [fill(100.0, 8.0)];
         let exits = [fill(110.0, 3.0), fill(120.0, 5.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 1);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 1);
 
         assert_eq!(r.match_count, 2);
         // Match 1: 3 @ 100 -> 3 @ 110 = +30
@@ -444,7 +441,7 @@ mod tests {
     fn test_fifo_with_leverage() {
         let entries = [fill(100.0, 10.0)];
         let exits = [fill(110.0, 10.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 5);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 5);
 
         assert!((r.pnl_usdt - 100.0).abs() < 1e-9);
         assert!((r.roi_percent - 50.0).abs() < 1e-9);
@@ -454,7 +451,7 @@ mod tests {
     fn test_fifo_more_entries_than_exits() {
         let entries = [fill(100.0, 10.0), fill(110.0, 5.0)];
         let exits = [fill(120.0, 8.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 1);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 1);
 
         // Only 8 units matched total (all from first entry)
         assert_eq!(r.match_count, 1);
@@ -465,7 +462,7 @@ mod tests {
     fn test_fifo_more_exits_than_entries() {
         let entries = [fill(100.0, 5.0)];
         let exits = [fill(110.0, 10.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 1);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 1);
 
         // Only 5 units matched
         assert_eq!(r.match_count, 1);
@@ -476,7 +473,7 @@ mod tests {
     fn test_fifo_empty_fills() {
         let entries: Vec<FillInfo> = vec![];
         let exits: Vec<FillInfo> = vec![];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 1);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 1);
 
         assert_eq!(r.match_count, 0);
         assert!((r.pnl_usdt - 0.0).abs() < 1e-9);
@@ -487,7 +484,7 @@ mod tests {
         // 3 entries, 2 exits with partial matching
         let entries = [fill(100.0, 3.0), fill(105.0, 4.0), fill(110.0, 3.0)];
         let exits = [fill(120.0, 5.0), fill(115.0, 5.0)];
-        let r = calculate_fifo_pnl(&entries, &exits, "long", 2);
+        let r = calculate_fifo_pnl(&entries, &exits, PositionSide::Long, 2);
 
         // Match 1: 3 @ 100 -> 3 @ 120 = +60
         // Match 2: 2 @ 105 -> 2 @ 120 = +30

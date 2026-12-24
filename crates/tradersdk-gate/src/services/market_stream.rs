@@ -1077,8 +1077,13 @@ mod tests {
 
     async fn serve_market_socket(listener: TcpListener) {
         for connection in 0..2 {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut socket = accept_async(stream).await.unwrap();
+            // Another program on the machine may knock on this port: skip it.
+            let mut socket = loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                if let Ok(socket) = accept_async(stream).await {
+                    break socket;
+                }
+            };
             acknowledge_subscriptions(&mut socket).await;
             let (channel, base) = (
                 "spot.order_book_update",

@@ -7,28 +7,35 @@
       "description": "Good Till Cancelled.",
       "type": "string",
       "enum": [
-        "GTC"
+        "gtc"
       ]
     },
     {
       "description": "Immediate Or Cancel.",
       "type": "string",
       "enum": [
-        "IOC"
+        "ioc"
       ]
     },
     {
       "description": "Fill Or Kill.",
       "type": "string",
       "enum": [
-        "FOK"
+        "fok"
       ]
     },
     {
       "description": "Post Only (maker only).",
       "type": "string",
       "enum": [
-        "PostOnly"
+        "post_only"
+      ]
+    },
+    {
+      "description": "Good Till Crossing (same as PostOnly on some exchanges).",
+      "type": "string",
+      "enum": [
+        "gtx"
       ]
     }
   ]

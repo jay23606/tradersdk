@@ -108,53 +108,67 @@
       "description": "Order side (buy/sell).",
       "type": "string",
       "enum": [
-        "BUY",
-        "SELL"
+        "buy",
+        "sell"
       ]
     },
     "OrderStatus": {
       "description": "Order status.",
       "oneOf": [
         {
+          "description": "Order is pending (submitted but not yet accepted by exchange).",
+          "type": "string",
+          "enum": [
+            "pending"
+          ]
+        },
+        {
           "description": "Order is created but not yet filled.",
           "type": "string",
           "enum": [
-            "New"
+            "new"
           ]
         },
         {
           "description": "Order is partially filled.",
           "type": "string",
           "enum": [
-            "PartiallyFilled"
+            "partially_filled"
           ]
         },
         {
           "description": "Order is fully filled.",
           "type": "string",
           "enum": [
-            "Filled"
+            "filled"
           ]
         },
         {
           "description": "Order was cancelled.",
           "type": "string",
           "enum": [
-            "Cancelled"
+            "cancelled"
           ]
         },
         {
           "description": "Order was rejected.",
           "type": "string",
           "enum": [
-            "Rejected"
+            "rejected"
           ]
         },
         {
           "description": "Order expired.",
           "type": "string",
           "enum": [
-            "Expired"
+            "expired"
+          ]
+        },
+        {
+          "description": "The exchange sent a status this version does not know. The order may still be open: ask the exchange before acting on it.",
+          "type": "string",
+          "enum": [
+            "unknown"
           ]
         }
       ]
@@ -163,12 +177,13 @@
       "description": "Order type.",
       "type": "string",
       "enum": [
-        "Market",
-        "Limit",
-        "StopMarket",
-        "StopLimit",
-        "TakeProfitMarket",
-        "TakeProfitLimit"
+        "market",
+        "limit",
+        "stop_market",
+        "stop_limit",
+        "take_profit_market",
+        "take_profit_limit",
+        "trailing_stop"
       ]
     },
     "TimeInForce": {
@@ -178,28 +193,35 @@
           "description": "Good Till Cancelled.",
           "type": "string",
           "enum": [
-            "GTC"
+            "gtc"
           ]
         },
         {
           "description": "Immediate Or Cancel.",
           "type": "string",
           "enum": [
-            "IOC"
+            "ioc"
           ]
         },
         {
           "description": "Fill Or Kill.",
           "type": "string",
           "enum": [
-            "FOK"
+            "fok"
           ]
         },
         {
           "description": "Post Only (maker only).",
           "type": "string",
           "enum": [
-            "PostOnly"
+            "post_only"
+          ]
+        },
+        {
+          "description": "Good Till Crossing (same as PostOnly on some exchanges).",
+          "type": "string",
+          "enum": [
+            "gtx"
           ]
         }
       ]

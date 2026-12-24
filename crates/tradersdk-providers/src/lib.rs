@@ -10,6 +10,7 @@
 pub use tradersdk_core;
 pub use tradersdk_core::ExchangeError;
 pub use tradersdk_core::ExchangeTrader;
+pub use tradersdk_core::{exchange, Credentials, ErrorKind, ExchangeResult, Secret};
 
 // Feature-gated exchange crate re-exports
 #[cfg(feature = "bybit")]
@@ -121,13 +122,38 @@ impl ExchangeCredentials {
     }
 }
 
+/// Whether the adapter sends its requests to a test environment when asked to.
+fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
+    match exchange {
+        "binance" | "bybit" | "okx" | "deribit" | "hyperliquid" | "phemex" => true,
+        "bingx" | "kraken" => market_type == MarketType::Swap,
+        _ => false,
+    }
+}
+
 /// Create a trader instance for the specified exchange.
+///
+/// # Errors
+///
+/// [`ErrorKind::Unsupported`](tradersdk_core::ErrorKind::Unsupported) when
+/// `credentials.testnet` is set and the adapter has no test environment for
+/// this market. An order meant for a test must never reach the real market.
 pub fn create_trader(
     exchange: &str,
     credentials: ExchangeCredentials,
     market_type: MarketType,
 ) -> Result<Arc<dyn ExchangeTrader>> {
-    match exchange.to_lowercase().as_str() {
+    let exchange = exchange.to_lowercase();
+    let known = supported_exchanges()
+        .into_iter()
+        .find(|name| *name == exchange);
+    if let Some(name) =
+        known.filter(|name| credentials.testnet && !has_test_environment(name, market_type))
+    {
+        let message = format!("no test environment for {market_type}");
+        return Err(ExchangeError::unsupported(name, message).into());
+    }
+    match exchange.as_str() {
         #[cfg(feature = "bybit")]
         "bybit" => Ok(Arc::new(bybit::BybitTrader::new(
             &credentials.api_key,
@@ -367,6 +393,29 @@ mod tests {
         assert!(text.contains("testnet: true"), "{text}");
         for secret in ["AAAA", "BBBB", "CCCC"] {
             assert!(!text.contains(secret), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_test_account_never_reaches_the_live_market() {
+        use tradersdk_core::ErrorKind;
+        let mut refused = Vec::new();
+        for name in supported_exchanges() {
+            for market in [MarketType::Spot, MarketType::Swap] {
+                let credentials = ExchangeCredentials::new("key", "secret").with_passphrase("p");
+                assert!(create_trader(name, credentials.clone(), market).is_ok());
+                let Err(error) = create_trader(name, credentials.with_testnet(true), market) else {
+                    continue;
+                };
+                let error = error.downcast_ref::<ExchangeError>().unwrap();
+                assert_eq!(error.kind(), ErrorKind::Unsupported);
+                refused.push((name, market));
+            }
+        }
+        for name in ["gate", "kucoin", "mexc", "htx", "lbank", "xt", "bitget"] {
+            if supported_exchanges().contains(&name) {
+                assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
+            }
         }
     }
 }
