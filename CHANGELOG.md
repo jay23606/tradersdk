@@ -3,6 +3,8 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+### Changed
+- The README says what has not run on a real account yet: orders and account events of Binance and Bybit. (#107, #109)
 
 ## [0.9.0] - 2026-12-24
 Binance has the `Exchange` interface, as Bybit does. Its old adapter could not place an order: Binance refused every request. Code that uses Binance through `create_trader` keeps working, with the changes listed below.

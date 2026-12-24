@@ -116,6 +116,8 @@ trait below, which refuses what it cannot do.
 
 `ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance and Bybit have moved. For the others `create_exchange` returns `Unsupported`.
 
+Orders and account events of both are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [Bybit](https://github.com/suenot/tradersdk/issues/109)): start on the test network, then with small sizes. Public data and live streams are checked on the real exchanges.
+
 ```rust
 use tradersdk::exchange::{Amount, Exchange, ExchangeConfig, ExitTrigger, OrderRequest};
 use tradersdk::{create_exchange, Credentials, ErrorKind, ExchangeResult, MarketType, OrderSide};
@@ -185,7 +187,7 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 use tradersdk::stream::{MarketDataStream, MarketDataSubscription, MarketType, Stream};
 
 let stream = Stream::connect(STREAM_URL, MM_TOKEN).await?;
-// before: let source = BinanceStream::new(MarketType::Spot);
+// before: let source = binance::MarketStreamService::new(false, MarketType::Spot);
 let source = stream.market("binance", MarketType::Spot);
 let (mut rx, _task) = source
     .subscribe(MarketDataSubscription::trades_and_book(&["BTCUSDT"]), 4096)
@@ -279,7 +281,7 @@ A ping reads the time of the exchange and counts against its rate limit. An adap
 
 A test describes the exchange in a `Subject`, written from its documentation, and calls `check(&subject).await`. [`crates/tradersdk-testkit/tests/toy.rs`](crates/tradersdk-testkit/tests/toy.rs) is a complete small example. `live::check_public` reads the public endpoints of the real exchange; run such tests by hand with `cargo test -p <crate> -- --ignored --nocapture`.
 
-[docs/ADAPTERS.md](docs/ADAPTERS.md) says how an adapter is written; `crates/tradersdk-bybit` is the reference.
+[docs/ADAPTERS.md](docs/ADAPTERS.md) says how an adapter is written; `crates/tradersdk-bybit` and `crates/tradersdk-binance` are the references.
 
 ## Adapter test server
 
