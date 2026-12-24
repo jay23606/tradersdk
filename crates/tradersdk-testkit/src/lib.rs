@@ -27,7 +27,7 @@ pub use subject::{
     credentials, EditSubject, Heard, HedgeSubject, Signature, SocketSubject, Subject, WireAmount,
     WireOrder,
 };
-pub use ws::MockWs;
+pub use ws::{MockWs, Say};
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
