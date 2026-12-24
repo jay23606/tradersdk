@@ -1,0 +1,14 @@
+{
+ "code": "00000",
+ "msg": "success",
+ "requestTime": 1798106432003,
+ "data": {
+  "openInterestList": [
+   {
+    "symbol": "BTCUSDT",
+    "size": "37628.135800000487"
+   }
+  ],
+  "ts": "1798106432004"
+ }
+}

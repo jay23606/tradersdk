@@ -1,0 +1,22 @@
+{
+ "code": "00000",
+ "msg": "success",
+ "requestTime": 1798106431340,
+ "data": [
+  {
+   "symbol": "BTCUSDT",
+   "fundingRate": "0.000078",
+   "fundingTime": "1798099200000"
+  },
+  {
+   "symbol": "BTCUSDT",
+   "fundingRate": "0.0001",
+   "fundingTime": "1798070400000"
+  },
+  {
+   "symbol": "BTCUSDT",
+   "fundingRate": "0.0001",
+   "fundingTime": "1798041600000"
+  }
+ ]
+}

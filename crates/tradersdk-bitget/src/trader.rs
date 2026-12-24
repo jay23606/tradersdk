@@ -401,11 +401,10 @@ impl BitgetTrader {
         // The order has to name the margin mode of the account.
         let settings = self.settings(instrument).await?;
         let hedged = settings.position_mode()? == PositionMode::Hedge;
-        if hedged != order.position_side.is_some() {
-            return Err(refused(match hedged {
-                true => "the account holds a long and a short: name the position side",
-                false => "the account has one position per contract: leave the side out",
-            }));
+        if hedged && order.position_side.is_none() {
+            return Err(refused(
+                "the account holds a long and a short: name the position side",
+            ));
         }
         let margin_coin = margin_coin(instrument);
         let mut body = json!({
@@ -431,6 +430,11 @@ impl BitgetTrader {
                 });
                 let closes = order.closes_position();
                 body["tradeSide"] = json!(if closes { "close" } else { "open" });
+                // An account with one position per contract ignores the trade
+                // side, and a close would then open. Reduce only forbids that.
+                if closes {
+                    body["reduceOnly"] = json!(if trigger.is_some() { "yes" } else { "YES" });
+                }
             }
             None => {
                 body["side"] = json!(side_name(order.side));

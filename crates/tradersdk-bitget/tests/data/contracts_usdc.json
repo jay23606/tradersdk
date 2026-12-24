@@ -1,0 +1,47 @@
+{
+ "code": "00000",
+ "msg": "success",
+ "requestTime": 1798106419226,
+ "data": [
+  {
+   "symbol": "BTCPERP",
+   "baseCoin": "BTC",
+   "quoteCoin": "USDC",
+   "buyLimitPriceRatio": "0.05",
+   "sellLimitPriceRatio": "0.05",
+   "feeRateUpRatio": "0.005",
+   "makerFeeRate": "0.0002",
+   "takerFeeRate": "0.0006",
+   "openCostUpRatio": "0.01",
+   "supportMarginCoins": [
+    "USDC"
+   ],
+   "minTradeNum": "0.0001",
+   "priceEndStep": "1",
+   "volumePlace": "4",
+   "pricePlace": "1",
+   "sizeMultiplier": "0.0001",
+   "symbolType": "perpetual",
+   "minTradeUSDT": "5",
+   "maxSymbolOrderNum": "200",
+   "maxProductOrderNum": "1000",
+   "maxPositionNum": "200",
+   "symbolStatus": "normal",
+   "offTime": "-1",
+   "limitOpenTime": "-1",
+   "deliveryTime": "",
+   "deliveryStartTime": "",
+   "deliveryPeriod": "",
+   "launchTime": "",
+   "fundInterval": "8",
+   "minLever": "1",
+   "maxLever": "125",
+   "posLimit": "0.2",
+   "maintainTime": "",
+   "openTime": "",
+   "maxMarketOrderQty": "20",
+   "maxOrderQty": "100",
+   "isRwa": "NO"
+  }
+ ]
+}
