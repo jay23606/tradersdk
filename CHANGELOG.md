@@ -3,7 +3,7 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, weex 0.2.0, warming 0.3.0.
 ### Added
 - Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
@@ -43,6 +43,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - OKX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#84)
 - `create_exchange("phemex", ..)`: spot pairs, perpetuals in USDT and USDC, and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, funding, open interest, leverage, margin mode, position mode and an account stream with orders and fills. Orders go over REST, because Phemex takes none over a WebSocket. Sizes of inverse perpetuals are in the quote currency. Not run on a real account yet: #150. (#41, #42, #43)
 - Phemex: `MarketStreamService` is a `MarketDataStream` with live trades and order books. Books of spot pairs and of inverse perpetuals have 30 levels at most. A book out of order gives a `Gap` and then a new book. (#89)
+- `create_exchange("weex", ..)`: spot pairs and perpetuals in USDT, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders on perpetuals, order edits on spot, funding, open interest, leverage, margin mode and an account stream with orders and fills. Orders go over REST, because WEEX takes none over a WebSocket. Not run on a real account yet: #176. (#68, #69, #70)
+- WEEX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book. (#70)
 ### Changed
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
 - `ExitTrigger::trigger_by` and `OrderRequest::trigger_by` are an `Option`. `None`, the default, takes the price the exchange watches first: the last price, on Hyperliquid the mark price. A price you name and the exchange does not have is still refused. In code that sets the field, write `Some(TriggerBy::Mark)`. (#148)
@@ -115,6 +117,11 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - Phemex: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any other word opened a short. (#41)
 - Phemex: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#41)
 - Phemex: open orders, the order history, the fills and `cancel_all_orders` need a symbol, because Phemex lists them by symbol. (#41)
+- WEEX: `MarketType::Spot` trades spot pairs. Before, such orders went to perpetuals. (#68)
+- WEEX: `testnet: true` goes to the test network, which has perpetuals and no streams. On spot it is refused. Before, it meant the real market. (#68)
+- WEEX: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. On spot an entry with one of them is refused. (#68)
+- WEEX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any word but `long` sold. (#68)
+- WEEX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#68)
 ### Removed
 - `tradersdk-bingx`: `RestService`, `UserDataService` and the helper and model modules. Use `BingxTrader` and `MarketStreamService`.
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
@@ -263,6 +270,13 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - Phemex: contracts in USDC, inverse contracts and contracts for 1000 coins are found by their symbols. (#42)
 - Phemex: order updates arrive on spot and on perpetuals in USDT, and the stream comes back by itself after a lost connection. Before, no update came. (#43)
 - Phemex: a request has a time limit, and a rate limit says how long to wait. (#43)
+- WEEX works again. Before, every call failed, because the adapter asked hosts that no longer exist. It uses the V3 API now. (#70)
+- WEEX: an order is sent once. Before, it was sent a second time over REST when the answer over the WebSocket could not be read. An order whose answer is lost is `OutcomeUnknown` with its client id. (#68)
+- WEEX: an order that may only reduce a position says so to the exchange. Before, it could open the opposite position. (#68)
+- WEEX: errors are errors. Before, they were read as a zero price, a zero balance or an empty book. (#69)
+- WEEX: symbols with other quotes than USDT are read correctly. (#69)
+- WEEX: order updates arrive, and the stream comes back by itself after a lost connection. A request has a time limit. (#70)
+- WEEX: the log no longer has the key, the passphrase and the signature of the sign-in. (#70)
 
 ## [0.9.1] - 2026-12-24
 ### Fixed

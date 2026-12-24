@@ -1,0 +1,17 @@
+[
+ {
+  "symbol": "BTCUSDT",
+  "priceChange": "1235.9",
+  "priceChangePercent": "0.026250",
+  "lastPrice": "48317.2",
+  "openPrice": "47081.3",
+  "highPrice": "49948.9",
+  "lowPrice": "47598.3",
+  "volume": "60002.3097",
+  "quoteVolume": "2911457458.69673",
+  "openTime": 1798056900000,
+  "closeTime": 1798143300000,
+  "markPrice": "48317.2",
+  "indexPrice": "48341.933055556"
+ }
+]
