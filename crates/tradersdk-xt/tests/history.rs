@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::io::{Read, Write};
+
 use common::*;
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
@@ -308,4 +310,26 @@ async fn a_page_that_fails_fails_the_list() {
         Answer::text(500, "down"),
     );
     assert!(xt.funding_history(SWAP, None, 10).await.is_err());
+}
+
+/// The list of contracts is about 3 MB and can take longer than the ten
+/// seconds any other request gets.
+#[tokio::test]
+async fn a_slow_list_of_instruments_is_waited_for() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let _ = socket.read(&mut [0; 4096]).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(11));
+        let body = recorded("futures_symbols").to_string();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+            body.len()
+        );
+        socket.write_all((head + &body).as_bytes()).unwrap();
+    });
+    let config = ExchangeConfig::new(MarketType::Swap).http_host(url);
+    let trader = tradersdk_xt::XtTrader::with_config(config).unwrap();
+    assert_eq!(trader.instrument(SWAP).await.unwrap().native, "btc_usdt");
 }

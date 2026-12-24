@@ -3,6 +3,8 @@
 //! Spot and contracts are two APIs with their own signatures, envelopes and
 //! error codes.
 
+use std::time::Duration;
+
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tradersdk_core::exchange::{ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult};
@@ -18,6 +20,11 @@ const LIMIT: RateLimit = RateLimit::per_second(8);
 
 /// How long a signed spot request stays valid, in milliseconds.
 const RECV_WINDOW: &str = "5000";
+
+/// The two lists of instruments. XT sends them unpacked, about 1 MB and 3 MB,
+/// which takes longer than the time allowed for any other request.
+const LISTS: [&str; 2] = ["/v4/public/symbol", "/future/market/v1/public/symbol/list"];
+const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Whether a request carries the signature of the account.
 #[derive(Clone, Copy, PartialEq)]
@@ -51,12 +58,26 @@ impl<'a> Params<'a> {
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
+    /// Waits longer, for [`LISTS`] only.
+    lists: HttpClient,
 }
 
 impl Api {
     pub fn new(config: ExchangeConfig) -> ExchangeResult<Self> {
         let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
-        Ok(Self { config, http })
+        let lists = HttpClient::with_timeout(NAME, None, Some(LIMIT), LIST_TIMEOUT)?;
+        Ok(Self {
+            config,
+            http,
+            lists,
+        })
+    }
+
+    fn client(&self, path: &str) -> &HttpClient {
+        match LISTS.contains(&path) {
+            true => &self.lists,
+            false => &self.http,
+        }
     }
 
     pub fn config(&self) -> &ExchangeConfig {
@@ -112,7 +133,7 @@ impl Api {
                 .header("validate-signature", signature))
         };
         let decode = |reply: &Reply| decode(reply, path, spot_envelope);
-        self.http.send(mode, request, decode).await
+        self.client(path).send(mode, request, decode).await
     }
 
     /// A request to the contracts API. Returns `result` of the answer.
@@ -152,7 +173,7 @@ impl Api {
                 .header("validate-signature", signature))
         };
         let decode = |reply: &Reply| decode(reply, path, futures_envelope);
-        self.http.send(mode, request, decode).await
+        self.client(path).send(mode, request, decode).await
     }
 }
 
