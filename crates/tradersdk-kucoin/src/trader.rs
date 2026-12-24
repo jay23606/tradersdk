@@ -110,6 +110,14 @@ struct Margin {
     leverage: HashMap<String, u32>,
 }
 
+/// Spot pairs and perpetual futures of KuCoin.
+///
+/// - There is no test environment: with `testnet` every call is refused.
+/// - On isolated margin KuCoin takes the leverage from each order. The adapter
+///   sends the one that was set through this client, and 1 when none was.
+/// - A change of a spot order makes a new order at KuCoin: its exchange id is
+///   another one, its client id stays. Futures orders cannot be changed.
+/// - Orders go over REST.
 #[derive(Clone)]
 pub struct KucoinTrader {
     api: Api,
@@ -494,7 +502,6 @@ fn price_type(trigger: TriggerBy) -> &'static str {
     }
 }
 
-// The fields spot and futures orders share.
 // The parameters of a change.
 fn edit_params(
     instrument: &Instrument,
@@ -547,6 +554,7 @@ fn cancel_paths(market: MarketType, native: &str, id: &OrderId) -> (String, Opti
     }
 }
 
+// The fields spot and futures orders share.
 fn common_fields(order: &PreparedOrder) -> Value {
     let limit = order.price.is_some();
     let mut body = json!({
