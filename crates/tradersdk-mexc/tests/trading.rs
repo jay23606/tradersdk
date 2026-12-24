@@ -79,11 +79,7 @@ async fn exits_travel_with_their_order() {
     accept(&server);
     let order = market(SWAP, OrderSide::Buy, "0.001")
         .take_profit(ExitTrigger::market(d("51000")))
-        .stop_loss(ExitTrigger {
-            trigger_price: d("45000.5"),
-            order_price: None,
-            trigger_by: TriggerBy::Mark,
-        });
+        .stop_loss(ExitTrigger::market(d("45000.5")).trigger_by(TriggerBy::Mark));
     mexc.place_order(&order).await.unwrap();
     let body = &sent(&server, CREATE)[0];
     assert_eq!(body["takeProfitPrice"], json!(51000));
@@ -97,7 +93,7 @@ async fn exits_travel_with_their_order() {
     let order = market(SWAP, OrderSide::Buy, "0.001").take_profit(ExitTrigger {
         trigger_price: d("51000"),
         order_price: Some(d("50900")),
-        trigger_by: TriggerBy::Last,
+        trigger_by: None,
     });
     assert!(mexc.place_order(&order).await.is_err());
     assert_eq!(sent(&server, CREATE).len(), 1);

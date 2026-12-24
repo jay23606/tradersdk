@@ -233,7 +233,7 @@ async fn orders_with_a_trigger_go_where_binance_takes_them() {
     let (server, swap) = binance(MarketType::Swap).await;
     accept(&server);
     let mut stop = OrderRequest::stop_market(SWAP, OrderSide::Sell, size, d("45000"));
-    stop.trigger_by = TriggerBy::Mark;
+    stop.trigger_by = Some(TriggerBy::Mark);
     let ack = swap.place_order(&stop).await.unwrap();
     assert_eq!(ack.order_id, "algo-91");
     assert_eq!(writes(&server), ["POST /fapi/v1/algoOrder"]);

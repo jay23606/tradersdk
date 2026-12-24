@@ -13,13 +13,6 @@ fn limit(symbol: &str, size: &str, price: &str) -> OrderRequest {
     OrderRequest::limit(symbol, OrderSide::Buy, Amount::Base(d(size)), d(price))
 }
 
-/// Triggers watch the mark price here.
-fn exit(price: &str) -> ExitTrigger {
-    let mut exit = ExitTrigger::market(d(price));
-    exit.trigger_by = TriggerBy::Mark;
-    exit
-}
-
 #[tokio::test]
 async fn a_spot_order_never_reaches_a_perpetual() {
     let (server, hyperliquid) = trader(MarketType::Spot).await;
@@ -167,8 +160,8 @@ async fn exits_are_sent_with_the_order_and_each_is_reported() {
         ),
     );
     let request = limit(SWAP, "0.05", "47000")
-        .take_profit(exit("52000"))
-        .stop_loss(exit("44000"));
+        .take_profit(ExitTrigger::market(d("52000")))
+        .stop_loss(ExitTrigger::market(d("44000")));
     let ack = hyperliquid.place_order(&request).await.unwrap();
     assert_eq!(ack.order_id, "1");
     assert_eq!(
