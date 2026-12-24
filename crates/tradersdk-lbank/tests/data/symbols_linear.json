@@ -1,0 +1,49 @@
+{
+ "code": 200,
+ "message": "Success",
+ "data": {
+  "list": [
+   {
+    "symbol": "BTCUSDT",
+    "symbolName": "BTC",
+    "category": "linear",
+    "baseCoin": "BTC",
+    "quoteCoin": "USDT",
+    "buyLimitPriceRatio": "5",
+    "sellLimitPriceRatio": "5",
+    "minOrderQty": "0.0001",
+    "maxOrderQty": "150",
+    "minOrderAmount": "1",
+    "pricePrecision": "0.1",
+    "quantityPrecision": "0.0001",
+    "status": "online",
+    "makerFeeRate": "0.0002",
+    "takerFeeRate": "0.0006",
+    "state": 1,
+    "lastDateTime": "-1",
+    "maxOrderAmount": "999999999999999999.999999999999999999"
+   },
+   {
+    "symbol": "FIGUSDT",
+    "symbolName": "FIG",
+    "category": "linear",
+    "baseCoin": "FIG",
+    "quoteCoin": "USDT",
+    "buyLimitPriceRatio": "20",
+    "sellLimitPriceRatio": "20",
+    "minOrderQty": "0.1",
+    "maxOrderQty": "13885",
+    "minOrderAmount": "5",
+    "pricePrecision": "0.01",
+    "quantityPrecision": "0.1",
+    "status": "online",
+    "makerFeeRate": "0.0002",
+    "takerFeeRate": "0.0006",
+    "state": 0,
+    "lastDateTime": "1798430400000",
+    "maxOrderAmount": "999999999999999999.999999999999999999"
+   }
+  ]
+ },
+ "extras": null
+}

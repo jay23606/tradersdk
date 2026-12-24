@@ -128,8 +128,8 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, BingX, Bitfinex,
-/// Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, KuCoin, MEXC, OKX, Ourbit
-/// and Phemex have moved.
+/// Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin, LBank, MEXC,
+/// OKX, Ourbit, Phemex and WEEX have moved.
 ///
 /// # Errors
 ///
@@ -168,6 +168,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
 
+        #[cfg(feature = "kraken")]
+        "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
+
         #[cfg(feature = "bitfinex")]
         "bitfinex" => Ok(Arc::new(bitfinex::BitfinexTrader::with_config(config)?)),
 
@@ -176,6 +179,12 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "deribit")]
         "deribit" => Ok(Arc::new(deribit::DeribitTrader::with_config(config)?)),
+
+        #[cfg(feature = "lbank")]
+        "lbank" => Ok(Arc::new(lbank::LbankTrader::with_config(config)?)),
+
+        #[cfg(feature = "weex")]
+        "weex" => Ok(Arc::new(weex::WeexTrader::with_config(config)?)),
 
         #[cfg(feature = "ourbit")]
         "ourbit" => Ok(Arc::new(ourbit::OurbitTrader::with_config(config)?)),
@@ -197,7 +206,7 @@ fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
         // Bitfinex has its test pairs on the same hosts, only those are listed then.
         "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex"
         | "bitfinex" => true,
-        "bingx" | "kraken" => market_type == MarketType::Swap,
+        "bingx" | "weex" => market_type == MarketType::Swap,
         _ => false,
     }
 }
@@ -469,7 +478,7 @@ mod tests {
 
     /// The adapters with only the old interface. One that moves leaves this
     /// list, and the test below then asks for its line in `create_exchange`.
-    const NOT_MOVED: [&str; 5] = ["bitmart", "kraken", "lbank", "weex", "xt"];
+    const NOT_MOVED: [&str; 2] = ["bitmart", "xt"];
 
     #[test]
     fn exchanges_are_created_by_name() {

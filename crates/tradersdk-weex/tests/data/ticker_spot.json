@@ -1,0 +1,18 @@
+{
+ "symbol": "BTCUSDT",
+ "priceChange": "972.84",
+ "priceChangePercent": "0.020536",
+ "lastPrice": "48344.14",
+ "bidPrice": "48344.12",
+ "bidQty": "1.905133",
+ "askPrice": "48344.16",
+ "askQty": "0.323320",
+ "openPrice": "47371.30",
+ "highPrice": "49961.09",
+ "lowPrice": "46132.61",
+ "volume": "14261.830151",
+ "quoteVolume": "684897336.78566984",
+ "openTime": 1798029000000,
+ "closeTime": 1798143300000,
+ "count": 107133
+}
