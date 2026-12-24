@@ -3,9 +3,9 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.2.0, kucoin 0.2.0, okx 0.3.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.3.0, kucoin 0.2.0, okx 0.3.0, warming 0.3.0.
 ### Added
-- Binance, Bybit and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #129)
+- Binance, Bybit, Gate and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
@@ -25,7 +25,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.2.0
 - Gate: an entry with a take profit or a stop loss is refused. Before, both were ignored, and the position stayed without a stop. (#26)
 - Gate: an entry is not sent when the leverage cannot be set. (#26)
 - Gate: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#26)
-- Gate: orders go over REST until #127 brings them back to the WebSocket. (#26)
+- Gate: every settlement currency of the perpetuals has its own order connection. `connect_orders` opens the one for USDT. Those for BTC and USD1 open with the first order in such a contract, which itself goes over REST. `cancel_all_orders` goes over REST too. (#127)
 - Gate: `MarketStreamService` starts a book from the WebSocket and not from a REST request. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#28)
 - KuCoin: a take profit and a stop loss travel with the futures entry. Before, both were ignored. (#32)
 - KuCoin: an entry is not sent when the leverage cannot be applied. (#32)
