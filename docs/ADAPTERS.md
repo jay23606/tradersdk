@@ -53,7 +53,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 **Errors.** The HTTP status and the code of the exchange are checked in one place, `api.rs`. Every code that the documentation lists for the calls you use gets its `ErrorKind`; the rest is `Exchange`. Keep the code (`with_code`) and the message. Pay attention to these:
 
-- `RateLimited` with `retry_after` stops all clients of the host for that time.
+- `RateLimited` with `retry_after` holds back the next requests of the same kind for that time: reads after a read, writes after a write. With HTTP 429 this goes for all clients of the host, and HTTP 418 stops reads and writes.
 - `InvalidResponse` for an answer that cannot be read. Never a default: a balance that cannot be read is an error, not zero.
 - `OrderNotFound` when an order to cancel is not open, `SymbolNotFound`, `InsufficientFunds`, `Authentication`, `PermissionDenied`: callers act on them.
 - A setting that has the wanted value already (leverage, margin mode, position mode) is a success, also when the exchange calls it an error.
@@ -64,6 +64,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 - Oldest first, at most `limit` entries, as many pages as this takes.
 - With `since_us`: the first `limit` entries from that moment on. Most exchanges answer with the newest entries of a period; `history_from` finds the oldest ones. In the `Part` it asks for, `complete` is `false` as soon as anything was left out, also what you cut off yourself.
+- Candles go through `candles_from`. It asks only for windows that hold no more candles than an answer, and finds the first candle of a market when the start lies years before it. Check with the live exchange what it answers to a start long before the listing: some send candles of another time.
 - Without `since_us`: the newest `limit` entries of the period that the exchange looks back by default.
 - An order, position or fill that cannot be read is an error. A missing one is money that nobody watches.
 - When a list exists by settlement coin or kind of order only, ask for each and join them.
@@ -86,8 +87,8 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - A size in coins on a spot market that buys by value only is converted at the best price.
 - `GTX` is `PostOnly`. A trailing stop is `Unsupported`.
 - The instrument list is an hour old at most. An unknown symbol is looked up again every 10 seconds at most.
-- Reads are repeated twice after network errors and signed again each time. Requests of one host share the limit from `RateLimit`.
-- After an answer that a limit was reached neither the order connection nor REST sends anything for that account until the time is over.
+- Reads are repeated twice after network errors and signed again each time. Requests of one host share the limit from `RateLimit`. An order goes ahead of the reads: it borrows from the limit when they have used it up. One `HttpClient` for an account is enough, reads need none of their own.
+- After an order is answered with a limit that was reached, neither the order connection nor REST sends another one for that account until the time is over. Reads have a time of their own.
 
 ## Tests
 
@@ -107,7 +108,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).
 - Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss.
 - `MockWs::push` sends to every connection. When the exchange splits its streams between addresses, use `push_to`, and `disconnect_from` to lose one of the connections: every book has to come again as a snapshot. `MockWs::saying` closes a connection from the reply, as an exchange does after a refused sign-in.
-- After an answer that a limit was reached the client holds the next requests. Test what a refusal does with another code.
+- After an answer that a limit was reached the client holds the next requests of that kind. Test what a refusal does with another code.
 - Follow live order books, one busy and one of a small coin, for ten minutes. Feed them to a `LocalBook`, as a reader does: it has to take every update. Compare them with requests. A book has to be equal to the answer with the same number. An answer between two updates proves nothing: a level can change twice in between.
 - Test every point of the issues that the change closes.
 - Run the live test before you open the pull request: `cargo test -p tradersdk-<exchange> --test live -- --ignored --nocapture`. Compare tick, step, contract size and volume with the site of the exchange.
