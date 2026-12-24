@@ -23,6 +23,8 @@ pub mod pricing;
 pub mod sequencer;
 
 #[cfg(feature = "nats")]
+mod book;
+#[cfg(feature = "nats")]
 mod client;
 #[cfg(feature = "nats")]
 pub use client::{inbox_prefix, Stream, StreamMarket};
