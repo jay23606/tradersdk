@@ -175,12 +175,20 @@
             "contracts"
           ],
           "default": "base",
-          "description": "quote is converted to base with the trade price. contracts is multiplied by contract_size; without it the size is kept as contracts and the result is flagged."
+          "description": "quote is converted to base with the price of the trade. contracts is multiplied by contract_size; without it the size is kept as contracts and the result is flagged."
         },
         "contract_size": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Base units per contract (size_unit contracts)."
+          "description": "Worth of one contract: base units with size_unit contracts, quote units with quote."
+        },
+        "size_rules": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/size_rule"
+          },
+          "description": "Symbols with another unit (inverse contracts between linear ones). The first rule that matches replaces size_unit and contract_size."
         },
         "side": {
           "$ref": "#/$defs/path",
@@ -205,6 +213,10 @@
           "type": "boolean",
           "default": false,
           "description": "The side is the sign of the size (positive buy, negative sell); the size is stored as an absolute value."
+        },
+        "both_sides": {
+          "type": "boolean",
+          "description": "The answer lists every trade once per side, both rows with the same id. One row is kept and its side is unknown. Needs id, excludes side."
         },
         "limit": {
           "type": "integer",
@@ -314,6 +326,28 @@
           "$ref": "#/$defs/path",
           "description": "Size key or index; default \"1\". Ignored for flat."
         },
+        "size_unit": {
+          "enum": [
+            "base",
+            "quote",
+            "contracts"
+          ],
+          "default": "base",
+          "description": "quote is converted to base with the price of the level. contracts is multiplied by contract_size; without it the size is kept as contracts and the result is flagged."
+        },
+        "contract_size": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Worth of one contract: base units with size_unit contracts, quote units with quote."
+        },
+        "size_rules": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/size_rule"
+          },
+          "description": "Symbols with another unit (inverse contracts between linear ones). The first rule that matches replaces size_unit and contract_size."
+        },
         "bid_price": {
           "$ref": "#/$defs/path",
           "description": "Per-side override for rows that carry both sides (Upbit, Bithumb)."
@@ -381,6 +415,71 @@
           "bid_tag",
           "ask_tag"
         ]
+      }
+    },
+    "size_rule": {
+      "type": "object",
+      "required": [
+        "size_unit"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "equals"
+          ]
+        },
+        {
+          "required": [
+            "prefix"
+          ]
+        },
+        {
+          "required": [
+            "suffix"
+          ]
+        }
+      ],
+      "description": "Another size unit for some symbols. A symbol matches when any of the listed texts does; it is the ticker symbol, before symbol_transform.",
+      "properties": {
+        "equals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The symbol is one of these."
+        },
+        "prefix": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The symbol starts with one of these."
+        },
+        "suffix": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The symbol ends with one of these."
+        },
+        "size_unit": {
+          "enum": [
+            "base",
+            "quote",
+            "contracts"
+          ]
+        },
+        "contract_size": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
       }
     }
   }

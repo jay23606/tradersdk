@@ -10,13 +10,15 @@
 //! * [fetch_trades] / [fetch_book] do the HTTP call, time it and parse.
 //! * [builtin_captures] returns the files embedded at compile time, [load_captures_dir] reads a folder.
 //!
-//! Time is integer microseconds (`ts_us`). A trade side is the TAKER (aggressor) side. Sizes are normalized to base
-//! units when the spec allows it (see [TradesSpec::effective_size_unit]).
+//! Time is integer microseconds (`ts_us`). A trade side is the TAKER (aggressor) side. Sizes of trades and book
+//! levels are normalized to base units when the spec allows it (see [Sizing]).
 
-use crate::{as_f64, as_symbol, now_us, snippet, Error, MarketKind, MarketSpec, Result};
+use crate::{
+    as_f64, as_symbol, now_us, snippet, text_matches, Error, MarketKind, MarketSpec, Result,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -41,14 +43,14 @@ pub enum TsUnit {
     Iso,
 }
 
-/// Unit of a trade size.
+/// Unit of the size of a trade or of a book level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum SizeUnit {
     /// Units of the base asset (coins).
     #[default]
     Base,
-    /// Units of the quote asset; converted to base with the trade price.
+    /// Units of the quote asset; converted to base with the price of the trade or of the level.
     Quote,
     /// Exchange contracts / lots; converted only when the spec gives "contract_size", else kept and flagged.
     Contracts,
@@ -60,6 +62,69 @@ impl SizeUnit {
             SizeUnit::Base => "base",
             SizeUnit::Quote => "quote",
             SizeUnit::Contracts => "contracts",
+        }
+    }
+}
+
+/// Another size unit for some symbols of a call, such as the inverse contracts between linear ones. A symbol
+/// matches when any of the listed texts does; symbols are compared before "symbol_transform".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SizeRule {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equals: Vec<String>,
+    /// The ticker symbol starts with one of these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prefix: Vec<String>,
+    /// The ticker symbol ends with one of these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suffix: Vec<String>,
+    pub size_unit: SizeUnit,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract_size: Option<f64>,
+}
+
+/// What a size of one instrument means in an answer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sizing {
+    pub unit: SizeUnit,
+    /// Worth of one contract: in base units with [SizeUnit::Contracts], in quote units with [SizeUnit::Quote].
+    pub contract_size: Option<f64>,
+}
+
+impl Sizing {
+    fn of(symbol: &str, rules: &[SizeRule], unit: SizeUnit, contract_size: Option<f64>) -> Sizing {
+        rules
+            .iter()
+            .find(|r| text_matches(symbol, &r.equals, &r.prefix, &r.suffix))
+            .map_or(
+                Sizing {
+                    unit,
+                    contract_size,
+                },
+                |r| Sizing {
+                    unit: r.size_unit,
+                    contract_size: r.contract_size,
+                },
+            )
+    }
+
+    /// Unit of a parsed size: [SizeUnit::Contracts] when the worth of a contract is not known, else
+    /// [SizeUnit::Base].
+    pub fn parsed_unit(self) -> SizeUnit {
+        match (self.unit, self.contract_size) {
+            (SizeUnit::Contracts, None) => SizeUnit::Contracts,
+            _ => SizeUnit::Base,
+        }
+    }
+
+    /// The size in [Sizing::parsed_unit]; `price` must be positive.
+    fn parsed(self, size: f64, price: f64) -> f64 {
+        let contract = self.contract_size.unwrap_or(1.0);
+        match self.unit {
+            SizeUnit::Base => size,
+            SizeUnit::Quote => size * contract / price,
+            SizeUnit::Contracts => size * contract,
         }
     }
 }
@@ -143,9 +208,12 @@ pub struct TradesSpec {
     pub size: String,
     #[serde(default)]
     pub size_unit: SizeUnit,
-    /// Base units per contract; with size_unit "contracts" the size is multiplied by it.
+    /// Worth of one contract: base units with size_unit "contracts", quote units with "quote".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract_size: Option<f64>,
+    /// Symbols with another unit; the first rule that matches replaces "size_unit" and "contract_size".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub size_rules: Vec<SizeRule>,
     /// Path of the side field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side: Option<String>,
@@ -159,6 +227,10 @@ pub struct TradesSpec {
     /// The side is the sign of the size (positive buy, negative sell); the size is stored as absolute value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub side_from_size_sign: bool,
+    /// The answer lists every trade once per side, both rows with the same id. One row is kept and its side is
+    /// unknown: the rows do not tell who the taker was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_sides: bool,
     /// Most trades the endpoint returns per call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
@@ -167,14 +239,9 @@ pub struct TradesSpec {
 }
 
 impl TradesSpec {
-    /// Unit of [Trade::size] after parsing: base when contracts have a "contract_size" or the unit is quote
-    /// (converted with the price); otherwise the spec unit (contracts stay contracts and must be flagged).
-    pub fn effective_size_unit(&self) -> SizeUnit {
-        match self.size_unit {
-            SizeUnit::Base | SizeUnit::Quote => SizeUnit::Base,
-            SizeUnit::Contracts if self.contract_size.is_some() => SizeUnit::Base,
-            SizeUnit::Contracts => SizeUnit::Contracts,
-        }
+    /// What a trade size of this ticker symbol means.
+    pub fn sizing(&self, symbol: &str) -> Sizing {
+        Sizing::of(symbol, &self.size_rules, self.size_unit, self.contract_size)
     }
 }
 
@@ -204,6 +271,14 @@ pub struct BookSpec {
     /// Size key or index (default "1"). Ignored for "flat".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
+    #[serde(default)]
+    pub size_unit: SizeUnit,
+    /// Worth of one contract: base units with size_unit "contracts", quote units with "quote".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract_size: Option<f64>,
+    /// Symbols with another unit; the first rule that matches replaces "size_unit" and "contract_size".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub size_rules: Vec<SizeRule>,
     /// Per-side overrides for rows that carry both sides (bid_price/ask_price, bid_size/ask_size).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bid_price: Option<String>,
@@ -231,6 +306,13 @@ pub struct BookSpec {
     pub limit: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+impl BookSpec {
+    /// What a level size of this ticker symbol means.
+    pub fn sizing(&self, symbol: &str) -> Sizing {
+        Sizing::of(symbol, &self.size_rules, self.size_unit, self.contract_size)
+    }
 }
 
 /// One market (spot or swap) of one exchange: its trades call and its book call.
@@ -339,7 +421,8 @@ pub struct Trade {
     pub side: Side,
 }
 
-/// A book snapshot: bids best (highest) first, asks best (lowest) first.
+/// A book snapshot: bids best (highest) first, asks best (lowest) first. A level is (price, size); sizes are base
+/// units unless the spec says otherwise (see [BookFetched::size_unit]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Book {
     /// Exchange book time when the endpoint gives one, else the fetch time; microseconds.
@@ -374,7 +457,7 @@ pub struct TradesFetched {
     pub trades: Vec<Trade>,
     /// Rows dropped because a field was unreadable.
     pub skipped_rows: usize,
-    /// Unit of every [Trade::size]: Base, or Contracts when the exchange counts contracts and no "contract_size" is known.
+    /// Unit of every [Trade::size]: Base, or Contracts when the exchange counts contracts and their worth is not known.
     pub size_unit: SizeUnit,
     /// Request start to body fully read.
     pub latency_us: u64,
@@ -386,6 +469,9 @@ pub struct TradesFetched {
 #[derive(Debug, Clone)]
 pub struct BookFetched {
     pub book: Book,
+    /// Unit of every level size: Base, or Contracts when the exchange counts contracts and their worth is not known.
+    /// It can differ from the unit of the trades of the same instrument.
+    pub size_unit: SizeUnit,
     pub latency_us: u64,
 }
 
@@ -432,6 +518,37 @@ fn check_method(who: &str, method: &Option<String>) -> Result<()> {
     }
 }
 
+fn check_sizes(
+    who: &str,
+    unit: SizeUnit,
+    contract_size: Option<f64>,
+    rules: &[SizeRule],
+) -> Result<()> {
+    let own = std::iter::once((unit, contract_size));
+    for (unit, size) in own.chain(rules.iter().map(|r| (r.size_unit, r.contract_size))) {
+        match size {
+            Some(c) if c.is_nan() || c <= 0.0 => {
+                return Err(Error::Spec(format!("{who}: contract_size must be > 0")))
+            }
+            Some(_) if unit == SizeUnit::Base => {
+                return Err(Error::Spec(format!(
+                    "{who}: contract_size needs size_unit contracts or quote"
+                )))
+            }
+            _ => {}
+        }
+    }
+    if rules
+        .iter()
+        .any(|r| r.equals.is_empty() && r.prefix.is_empty() && r.suffix.is_empty())
+    {
+        return Err(Error::Spec(format!(
+            "{who}: a size rule needs equals, prefix or suffix"
+        )));
+    }
+    Ok(())
+}
+
 /// Parses and validates one capture file text.
 pub fn parse_capture_text(text: &str) -> Result<CaptureSpec> {
     let spec: CaptureSpec = serde_json::from_str(text)?;
@@ -467,8 +584,11 @@ pub fn parse_capture_text(text: &str) -> Result<CaptureSpec> {
             {
                 return Err(Error::Spec(format!("{who}: trades has no {{symbol}}")));
             }
-            if t.size_unit == SizeUnit::Contracts && t.contract_size.is_some_and(|c| c <= 0.0) {
-                return Err(Error::Spec(format!("{who}: contract_size must be > 0")));
+            check_sizes(&who, t.size_unit, t.contract_size, &t.size_rules)?;
+            if t.both_sides && (t.id.is_none() || t.side.is_some() || t.side_from_size_sign) {
+                return Err(Error::Spec(format!(
+                    "{who}: both_sides needs an id and no side"
+                )));
             }
             if t.buyer_maker_bool && t.side.is_none() {
                 return Err(Error::Spec(format!(
@@ -482,6 +602,7 @@ pub fn parse_capture_text(text: &str) -> Result<CaptureSpec> {
             {
                 return Err(Error::Spec(format!("{who}: book has no {{symbol}}")));
             }
+            check_sizes(&who, b.size_unit, b.contract_size, &b.size_rules)?;
             match (&b.split_by, &b.asks) {
                 (Some(_), Some(_)) => {
                     return Err(Error::Spec(format!("{who}: split_by and asks together")))
@@ -647,7 +768,7 @@ fn read_side(spec: &TradesSpec, row: &Value) -> Side {
     }
 }
 
-fn trade_of(spec: &TradesSpec, key: Option<&str>, row: &Value) -> Option<Trade> {
+fn trade_of(spec: &TradesSpec, sizing: Sizing, key: Option<&str>, row: &Value) -> Option<Trade> {
     let price = cpath(row, &spec.price).and_then(as_f64)?;
     let mut size = cpath(row, &spec.size).and_then(as_f64)?;
     let ts_us = parse_ts(
@@ -667,11 +788,6 @@ fn trade_of(spec: &TradesSpec, key: Option<&str>, row: &Value) -> Option<Trade> 
         };
         size = size.abs();
     }
-    match (spec.size_unit, spec.contract_size) {
-        (SizeUnit::Quote, _) => size /= price,
-        (SizeUnit::Contracts, Some(c)) => size *= c,
-        _ => {}
-    }
     let id = match spec.id.as_deref() {
         Some("$key") => key.unwrap_or("").to_owned(),
         Some(p) => cpath(row, p).and_then(as_symbol).unwrap_or_default(),
@@ -681,16 +797,18 @@ fn trade_of(spec: &TradesSpec, key: Option<&str>, row: &Value) -> Option<Trade> 
         id,
         ts_us,
         price,
-        size,
+        size: sizing.parsed(size, price),
         side,
     })
 }
 
-/// Parses one trades answer into trades, oldest first. Pure: no IO.
+/// Parses one trades answer into trades, oldest first. Pure: no IO. `symbol` is the ticker symbol; it decides
+/// the size unit (see [TradesSpec::sizing]).
 ///
 /// Returns the trades and the number of skipped rows (price, size or time unreadable). An answer without a
 /// single readable row is an error, except an empty array (an idle market is a valid answer).
-pub fn parse_trades(spec: &TradesSpec, body: &[u8]) -> Result<(Vec<Trade>, usize)> {
+pub fn parse_trades(spec: &TradesSpec, symbol: &str, body: &[u8]) -> Result<(Vec<Trade>, usize)> {
+    let sizing = spec.sizing(symbol);
     let doc: Value = serde_json::from_slice(body)?;
     let root_path = spec.root.as_deref().unwrap_or("");
     let bad = |what: &str| {
@@ -735,7 +853,7 @@ pub fn parse_trades(spec: &TradesSpec, body: &[u8]) -> Result<(Vec<Trade>, usize
         } else {
             row.is_array()
         };
-        match shaped.then(|| trade_of(spec, *key, row)).flatten() {
+        match shaped.then(|| trade_of(spec, sizing, *key, row)).flatten() {
             Some(t) => out.push(t),
             None => skipped += 1,
         }
@@ -745,6 +863,10 @@ pub fn parse_trades(spec: &TradesSpec, body: &[u8]) -> Result<(Vec<Trade>, usize
             "0 trades parsed (skipped {skipped}); check the paths; body: {}",
             snippet(body)
         )));
+    }
+    if spec.both_sides {
+        let mut seen = HashSet::new();
+        out.retain(|t| t.id.is_empty() || seen.insert(t.id.clone()));
     }
     // Sources differ in order: put them oldest first, keeping the source order inside one timestamp.
     if out.len() > 1 && out[0].ts_us > out[out.len() - 1].ts_us {
@@ -792,10 +914,11 @@ fn read_levels(
     Ok(out)
 }
 
-/// Parses one book answer into a snapshot. Pure: no IO. `now_us` is used when the spec has no time path.
+/// Parses one book answer into a snapshot. Pure: no IO. `symbol` is the ticker symbol; it decides the size unit
+/// (see [BookSpec::sizing]). `now_us` is used when the spec has no time path.
 ///
 /// Bids are sorted best (highest) first, asks best (lowest) first; levels with a size of 0 or less are dropped.
-pub fn parse_book(spec: &BookSpec, body: &[u8], now_us: i64) -> Result<Book> {
+pub fn parse_book(spec: &BookSpec, symbol: &str, body: &[u8], now_us: i64) -> Result<Book> {
     let doc: Value = serde_json::from_slice(body)?;
     let root_path = spec.root.as_deref().unwrap_or("");
     let root = cpath(&doc, root_path).ok_or_else(|| {
@@ -859,6 +982,10 @@ pub fn parse_book(spec: &BookSpec, body: &[u8], now_us: i64) -> Result<Book> {
             "book has no readable level; check the paths; body: {}",
             snippet(body)
         )));
+    }
+    let sizing = spec.sizing(symbol);
+    for (price, size) in bids.iter_mut().chain(asks.iter_mut()) {
+        *size = sizing.parsed(*size, *price);
     }
     bids.sort_by(|x, y| y.0.total_cmp(&x.0));
     asks.sort_by(|x, y| x.0.total_cmp(&y.0));
@@ -947,11 +1074,11 @@ pub async fn fetch_trades(
         &sym,
     )
     .await?;
-    let (trades, skipped_rows) = parse_trades(spec, &bytes)?;
+    let (trades, skipped_rows) = parse_trades(spec, symbol, &bytes)?;
     Ok(TradesFetched {
         trades,
         skipped_rows,
-        size_unit: spec.effective_size_unit(),
+        size_unit: spec.sizing(symbol).parsed_unit(),
         latency_us,
         ts_us,
     })
@@ -977,8 +1104,12 @@ pub async fn fetch_book(
         &sym,
     )
     .await?;
-    let book = parse_book(spec, &bytes, ts_us)?;
-    Ok(BookFetched { book, latency_us })
+    let book = parse_book(spec, symbol, &bytes, ts_us)?;
+    Ok(BookFetched {
+        book,
+        size_unit: spec.sizing(symbol).parsed_unit(),
+        latency_us,
+    })
 }
 
 #[cfg(test)]
@@ -994,6 +1125,8 @@ mod tests {
         serde_json::from_str(text).expect("book spec json")
     }
 
+    /// A symbol no rule names.
+    const SYM: &str = "BTCUSDT";
     const NOW: i64 = 1_700_000_000_123_456;
     /// 2026-01-02T03:04:05Z in microseconds.
     const T2026: i64 = 1_767_323_045_000_000;
@@ -1009,7 +1142,7 @@ mod tests {
             {"id":3,"price":"101.5","qty":"2.5","quoteQty":"253.75","time":1700000000300,"isBuyerMaker":false},
             {"id":2,"price":"101.0","qty":"1","quoteQty":"101","time":1700000000200,"isBuyerMaker":true},
             {"id":1,"price":"100.5","qty":"0.5","quoteQty":"50.25","time":1700000000100,"isBuyerMaker":true}]"#;
-        let (t, skipped) = parse_trades(&s, body).unwrap();
+        let (t, skipped) = parse_trades(&s, SYM, body).unwrap();
         assert_eq!(skipped, 0);
         let ids: Vec<_> = t.iter().map(|x| x.id.as_str()).collect();
         assert_eq!(ids, ["1", "2", "3"]);
@@ -1019,7 +1152,7 @@ mod tests {
         // isBuyerMaker true: the taker sold
         assert_eq!(t[0].side, Side::Sell);
         assert_eq!(t[2].side, Side::Buy);
-        assert_eq!(s.effective_size_unit(), SizeUnit::Base);
+        assert_eq!(s.sizing(SYM).parsed_unit(), SizeUnit::Base);
     }
 
     #[test]
@@ -1032,7 +1165,7 @@ mod tests {
         let body = br#"{"error":[],"result":{"XXBTZUSD":[
             ["60000.1","0.5",1700000000.25,"b","l","",11],
             ["60001.0","0.25",1700000001.5,"s","m","",12]],"last":"1700000001500000000"}}"#;
-        let (t, _) = parse_trades(&s, body).unwrap();
+        let (t, _) = parse_trades(&s, SYM, body).unwrap();
         assert_eq!(t.len(), 2);
         assert_eq!(t[0].ts_us, 1_700_000_000_250_000);
         assert_eq!(t[1].ts_us, 1_700_000_001_500_000);
@@ -1053,7 +1186,7 @@ mod tests {
                 {"trade-id":102,"price":10.4,"amount":0.1,"direction":"sell","ts":1700000000300}]},
             {"id":8,"ts":1700000000100,"data":[
                 {"trade-id":101,"price":10.3,"amount":1.5,"direction":"BUY","ts":1700000000100}]}]}"#;
-        let (t, skipped) = parse_trades(&s, body).unwrap();
+        let (t, skipped) = parse_trades(&s, SYM, body).unwrap();
         assert_eq!(skipped, 0);
         assert_eq!(t.len(), 3);
         // the first group is the newest, so the order is reversed
@@ -1070,7 +1203,7 @@ mod tests {
             "side_from_size_sign":true}"#,
         );
         let body = br#"[[2,1700000000200,0.25,101.0],[1,1700000000100,-0.5,100.0],[0,1700000000050,0,99.0]]"#;
-        let (t, _) = parse_trades(&s, body).unwrap();
+        let (t, _) = parse_trades(&s, SYM, body).unwrap();
         assert_eq!(t[1].side, Side::Sell);
         assert_eq!(t[1].size, 0.5);
         assert_eq!(t[2].side, Side::Buy);
@@ -1083,26 +1216,191 @@ mod tests {
         let quote =
             tspec(r#"{"url":"u/{symbol}","ts":"t","price":"p","size":"q","size_unit":"quote"}"#);
         let body = br#"[{"t":1700000000000,"p":"50000","q":"1000"}]"#;
-        let (t, _) = parse_trades(&quote, body).unwrap();
+        let (t, _) = parse_trades(&quote, SYM, body).unwrap();
         assert!(
             (t[0].size - 0.02).abs() < 1e-12,
             "quote 1000 at 50000 is 0.02 base"
         );
-        assert_eq!(quote.effective_size_unit(), SizeUnit::Base);
+        assert_eq!(quote.sizing(SYM).parsed_unit(), SizeUnit::Base);
 
         let sized = tspec(
             r#"{"url":"u/{symbol}","ts":"t","price":"p","size":"q","size_unit":"contracts","contract_size":0.01}"#,
         );
-        let (t, _) = parse_trades(&sized, body).unwrap();
+        let (t, _) = parse_trades(&sized, SYM, body).unwrap();
         assert!((t[0].size - 10.0).abs() < 1e-9, "1000 contracts of 0.01");
-        assert_eq!(sized.effective_size_unit(), SizeUnit::Base);
+        assert_eq!(sized.sizing(SYM).parsed_unit(), SizeUnit::Base);
 
         let flagged = tspec(
             r#"{"url":"u/{symbol}","ts":"t","price":"p","size":"q","size_unit":"contracts"}"#,
         );
-        let (t, _) = parse_trades(&flagged, body).unwrap();
+        let (t, _) = parse_trades(&flagged, SYM, body).unwrap();
         assert_eq!(t[0].size, 1000.0, "without contract_size the size is kept");
-        assert_eq!(flagged.effective_size_unit(), SizeUnit::Contracts);
+        assert_eq!(flagged.sizing(SYM).parsed_unit(), SizeUnit::Contracts);
+    }
+
+    #[test]
+    fn a_contract_can_be_worth_quote_units() {
+        // 3 contracts of 100 USD at 50000
+        let sizing = Sizing {
+            unit: SizeUnit::Quote,
+            contract_size: Some(100.0),
+        };
+        assert!((sizing.parsed(3.0, 50_000.0) - 0.006).abs() < 1e-12);
+        assert_eq!(sizing.parsed_unit(), SizeUnit::Base);
+    }
+
+    #[test]
+    fn the_first_size_rule_that_matches_wins() {
+        let s = tspec(
+            r#"{"url":"u/{symbol}","ts":"t","price":"p","size":"q","size_unit":"contracts","size_rules":[
+            {"equals":["BTC_USD"],"size_unit":"quote","contract_size":100},
+            {"suffix":["_USD"],"size_unit":"quote","contract_size":10},
+            {"prefix":["PF_"],"size_unit":"base"}]}"#,
+        );
+        let body = br#"[{"t":1700000000000,"p":"50000","q":"1000"}]"#;
+        let size = |symbol: &str| parse_trades(&s, symbol, body).unwrap().0[0].size;
+        assert_eq!(size("BTC_USD"), 2.0);
+        assert_eq!(size("ETH_USD"), 0.2);
+        assert_eq!(size("PF_XBTUSD"), 1000.0);
+        assert_eq!(size("BTC_USDT"), 1000.0, "no rule: contracts, kept");
+        assert_eq!(s.sizing("PF_XBTUSD").parsed_unit(), SizeUnit::Base);
+        assert_eq!(s.sizing("BTC_USDT").parsed_unit(), SizeUnit::Contracts);
+    }
+
+    #[test]
+    fn trades_listed_once_per_side_are_counted_once() {
+        let s = tspec(
+            r#"{"url":"u/{symbol}","id":"i","ts":"t","price":"p","size":"q","both_sides":true}"#,
+        );
+        let body = br#"[{"i":"2","t":1700000000200,"p":"10","q":"3","side":"sell"},
+            {"i":"2","t":1700000000200,"p":"10","q":"3","side":"buy"},
+            {"i":"1","t":1700000000100,"p":"11","q":"1","side":"sell"}]"#;
+        let (t, skipped) = parse_trades(&s, SYM, body).unwrap();
+        assert_eq!(skipped, 0);
+        let rows: Vec<_> = t.iter().map(|x| (x.id.as_str(), x.size, x.side)).collect();
+        assert_eq!(rows, [("1", 1.0, Side::Unknown), ("2", 3.0, Side::Unknown)]);
+    }
+
+    #[test]
+    fn book_sizes_are_converted_level_by_level() {
+        let s = bspec(
+            r#"{"url":"u/{symbol}","bids":"b","asks":"a","size_unit":"contracts","size_rules":[
+            {"suffix":["_USD"],"size_unit":"quote","contract_size":10}]}"#,
+        );
+        let body = br#"{"b":[["50000","100"],["40000","100"]],"a":[["62500","100"]]}"#;
+        let inverse = parse_book(&s, "BTC_USD", body, NOW).unwrap();
+        assert_eq!(inverse.bids, [(50_000.0, 0.02), (40_000.0, 0.025)]);
+        assert_eq!(inverse.asks, [(62_500.0, 0.016)]);
+        assert_eq!(s.sizing("BTC_USD").parsed_unit(), SizeUnit::Base);
+        let linear = parse_book(&s, "BTC_USDT", body, NOW).unwrap();
+        assert_eq!(linear.asks, [(62_500.0, 100.0)]);
+        assert_eq!(s.sizing("BTC_USDT").parsed_unit(), SizeUnit::Contracts);
+
+        let sized = bspec(
+            r#"{"url":"u/{symbol}","bids":"b","asks":"a","size_unit":"contracts","contract_size":0.01}"#,
+        );
+        let book = parse_book(&sized, SYM, body, NOW).unwrap();
+        assert_eq!(book.asks, [(62_500.0, 1.0)]);
+    }
+
+    /// The embedded swap entry of an exchange.
+    fn builtin_swap(exchange: &str, url_part: &str) -> CaptureMarket {
+        builtin_captures()
+            .into_iter()
+            .find(|c| c.exchange == exchange)
+            .and_then(|c| {
+                c.markets.into_iter().find(|m| {
+                    m.market == MarketKind::Swap
+                        && m.book.as_ref().is_some_and(|b| b.url.contains(url_part))
+                })
+            })
+            .unwrap_or_else(|| panic!("{exchange}: no swap entry with {url_part}"))
+    }
+
+    #[test]
+    fn kraken_inverse_contracts_are_sized_in_usd() {
+        for exchange in ["kraken", "krakenfutures"] {
+            let m = builtin_swap(exchange, "futures.kraken.com");
+            let (trades, book) = (m.trades.unwrap(), m.book.unwrap());
+            let body = br#"{"history":[{"time":"2026-01-02T03:04:05Z","trade_id":1,"price":50000,"size":1000,"side":"buy"}]}"#;
+            let size = |symbol: &str| parse_trades(&trades, symbol, body).unwrap().0[0].size;
+            assert_eq!(size("PI_XBTUSD"), 0.02);
+            assert_eq!(size("PF_XBTUSD"), 1000.0);
+            let body = br#"{"orderBook":{"bids":[[50000,1000]],"asks":[[62500,1000]]}}"#;
+            let book = |symbol: &str| parse_book(&book, symbol, body, NOW).unwrap();
+            assert_eq!(book("PI_XBTUSD").bids, [(50_000.0, 0.02)]);
+            assert_eq!(book("PI_XBTUSD").asks, [(62_500.0, 0.016)]);
+            assert_eq!(book("PF_XBTUSD").bids, [(50_000.0, 1000.0)]);
+        }
+    }
+
+    #[test]
+    fn builtin_books_are_in_coins_or_say_contracts() {
+        // Unit of the book after parsing, and the size of 1000 raw units at a price of 50000.
+        let body = br#"{"result":{"b":[["50000","1000"]],"a":[]},"data":[{"bids":[["50000","1000"]],"asks":[]}],
+            "bids":[["50000","1000"]],"asks":[]}"#;
+        let cases = [
+            ("bybit", "category=inverse", "BTCUSD", 0.02, SizeUnit::Base),
+            (
+                "bybit",
+                "category=linear",
+                "BTCUSDT",
+                1000.0,
+                SizeUnit::Base,
+            ),
+            ("binance", "dapi", "BTCUSD_PERP", 2.0, SizeUnit::Base),
+            ("binance", "dapi", "ETHUSD_PERP", 0.2, SizeUnit::Base),
+            ("okx", "okx.com", "BTC-USD-SWAP", 2.0, SizeUnit::Base),
+            ("okx", "okx.com", "ETH-USD-SWAP", 0.2, SizeUnit::Base),
+            (
+                "okx",
+                "okx.com",
+                "BTC-USDT-SWAP",
+                1000.0,
+                SizeUnit::Contracts,
+            ),
+        ];
+        for (exchange, url_part, symbol, size, unit) in cases {
+            let spec = builtin_swap(exchange, url_part).book.unwrap();
+            let book = parse_book(&spec, symbol, body, NOW).unwrap();
+            assert_eq!(book.bids, [(50_000.0, size)], "{exchange} {symbol}");
+            assert_eq!(
+                spec.sizing(symbol).parsed_unit(),
+                unit,
+                "{exchange} {symbol}"
+            );
+        }
+    }
+
+    #[test]
+    fn trades_and_book_of_one_contract_can_use_different_units() {
+        let m = builtin_swap("deepcoin", "deepcoin.com");
+        let (trades, book) = (m.trades.unwrap(), m.book.unwrap());
+        let sizing = |unit, contract_size| Sizing {
+            unit,
+            contract_size,
+        };
+        assert_eq!(
+            trades.sizing("ETH-USD-SWAP"),
+            sizing(SizeUnit::Quote, Some(10.0))
+        );
+        assert_eq!(book.sizing("ETH-USD-SWAP"), sizing(SizeUnit::Quote, None));
+        assert_eq!(trades.sizing("BCH-USD-SWAP"), sizing(SizeUnit::Quote, None));
+        assert_eq!(
+            trades.sizing("BTC-USDT-SWAP"),
+            sizing(SizeUnit::Contracts, None)
+        );
+        assert_eq!(book.sizing("BTC-USDT-SWAP"), sizing(SizeUnit::Base, None));
+
+        let kucoin = builtin_swap("kucoin", "kucoin.com").book.unwrap();
+        for (symbol, unit) in [
+            ("XBTUSDM", SizeUnit::Base),
+            ("XBTMZ26", SizeUnit::Base),
+            ("XBTUSDTM", SizeUnit::Contracts),
+            ("ETHUSDCM", SizeUnit::Contracts),
+        ] {
+            assert_eq!(kucoin.sizing(symbol).parsed_unit(), unit, "{symbol}");
+        }
     }
 
     #[test]
@@ -1113,7 +1411,7 @@ mod tests {
         );
         let body = br#"{"result":{"b7":{"p":"2","q":"3","t":1700000002,"s":"sell"},
             "a1":{"p":"1","q":"1","t":1700000001,"s":"buy"},"junk":5}}"#;
-        let (t, skipped) = parse_trades(&s, body).unwrap();
+        let (t, skipped) = parse_trades(&s, SYM, body).unwrap();
         assert_eq!(skipped, 1, "the non-object entry is counted");
         assert_eq!(
             t.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(),
@@ -1129,7 +1427,7 @@ mod tests {
         );
         let body = br#"[{"t":1,"p":"1","q":"1","s":1},{"t":2,"p":"1","q":"1","s":2},
             {"t":3,"p":"1","q":"1","s":true},{"t":4,"p":"1","q":"1","s":9},{"t":5,"p":"1","q":"1"}]"#;
-        let (t, _) = parse_trades(&s, body).unwrap();
+        let (t, _) = parse_trades(&s, SYM, body).unwrap();
         let sides: Vec<_> = t.iter().map(|x| x.side).collect();
         assert_eq!(
             sides,
@@ -1150,15 +1448,15 @@ mod tests {
         let body =
             br#"{"d":[{"t":1700000000000,"p":"1","q":"1"},{"t":1700000000001,"p":"x","q":"1"},
             {"t":1700000000002,"q":"1"},{"t":1700000000003,"p":"0","q":"1"}]}"#;
-        let (t, skipped) = parse_trades(&s, body).unwrap();
+        let (t, skipped) = parse_trades(&s, SYM, body).unwrap();
         assert_eq!((t.len(), skipped), (1, 3));
         // an idle market is a valid answer
-        let (t, skipped) = parse_trades(&s, br#"{"d":[]}"#).unwrap();
+        let (t, skipped) = parse_trades(&s, SYM, br#"{"d":[]}"#).unwrap();
         assert_eq!((t.len(), skipped), (0, 0));
         // rows that all fail mean the spec does not match the API
-        assert!(parse_trades(&s, br#"{"d":[{"t":1,"p":"x","q":"1"}]}"#).is_err());
-        assert!(parse_trades(&s, br#"{"other":[]}"#).is_err());
-        assert!(parse_trades(&s, b"<html>503</html>").is_err());
+        assert!(parse_trades(&s, SYM, br#"{"d":[{"t":1,"p":"x","q":"1"}]}"#).is_err());
+        assert!(parse_trades(&s, SYM, br#"{"other":[]}"#).is_err());
+        assert!(parse_trades(&s, SYM, b"<html>503</html>").is_err());
     }
 
     #[test]
@@ -1225,7 +1523,7 @@ mod tests {
         );
         let body = br#"{"result":{"b":[["99.5","1"],["100","2"],["98","0"]],
             "a":[["101","3"],["100.5","1"]],"ts":1700000000123}}"#;
-        let b = parse_book(&s, body, NOW).unwrap();
+        let b = parse_book(&s, SYM, body, NOW).unwrap();
         assert_eq!(b.bids, vec![(100.0, 2.0), (99.5, 1.0)]);
         assert_eq!(b.asks, vec![(100.5, 1.0), (101.0, 3.0)]);
         assert_eq!(b.ts_us, 1_700_000_000_123_000);
@@ -1237,7 +1535,7 @@ mod tests {
     #[test]
     fn book_without_a_time_path_uses_the_fetch_time() {
         let s = bspec(r#"{"url":"u/{symbol}","bids":"bids","asks":"asks"}"#);
-        let b = parse_book(&s, br#"{"bids":[[1,2]],"asks":[[3,4]]}"#, NOW).unwrap();
+        let b = parse_book(&s, SYM, br#"{"bids":[[1,2]],"asks":[[3,4]]}"#, NOW).unwrap();
         assert_eq!(b.ts_us, NOW);
         assert_eq!(b.bids, vec![(1.0, 2.0)]);
     }
@@ -1248,14 +1546,14 @@ mod tests {
             r#"{"url":"u/{symbol}","bids":"bids","asks":"asks","level_shape":"objects","price":"px","size":"sz"}"#,
         );
         let body = br#"{"bids":[{"px":"10","sz":"1","n":3}],"asks":[{"px":"11","sz":"2","n":1}]}"#;
-        let b = parse_book(&objects, body, NOW).unwrap();
+        let b = parse_book(&objects, SYM, body, NOW).unwrap();
         assert_eq!((b.bids[0], b.asks[0]), ((10.0, 1.0), (11.0, 2.0)));
 
         // Poloniex style: [price, size, price, size, ...]
         let flat =
             bspec(r#"{"url":"u/{symbol}","bids":"bids","asks":"asks","level_shape":"flat"}"#);
         let body = br#"{"bids":["9.5","1","9","2"],"asks":["10","3","10.5","4"]}"#;
-        let b = parse_book(&flat, body, NOW).unwrap();
+        let b = parse_book(&flat, SYM, body, NOW).unwrap();
         assert_eq!(b.bids, vec![(9.5, 1.0), (9.0, 2.0)]);
         assert_eq!(b.asks, vec![(10.0, 3.0), (10.5, 4.0)]);
     }
@@ -1266,7 +1564,7 @@ mod tests {
         let sign = bspec(
             r#"{"url":"u/{symbol}","bids":"","split_by":"sign","level_shape":"arrays","price":"0","size":"2"}"#,
         );
-        let b = parse_book(&sign, br#"[[100,3,2.5],[101,2,-1.0],[99,1,4]]"#, NOW).unwrap();
+        let b = parse_book(&sign, SYM, br#"[[100,3,2.5],[101,2,-1.0],[99,1,4]]"#, NOW).unwrap();
         assert_eq!(b.bids, vec![(100.0, 2.5), (99.0, 4.0)]);
         assert_eq!(b.asks, vec![(101.0, 1.0)]);
 
@@ -1278,7 +1576,7 @@ mod tests {
         let body =
             br#"[{"isBid":true,"price":100,"amount":2},{"isBid":false,"price":101,"amount":3},
             {"isBid":true,"price":99.5,"amount":1}]"#;
-        let b = parse_book(&field, body, NOW).unwrap();
+        let b = parse_book(&field, SYM, body, NOW).unwrap();
         assert_eq!(b.bids, vec![(100.0, 2.0), (99.5, 1.0)]);
         assert_eq!(b.asks, vec![(101.0, 3.0)]);
     }
@@ -1293,7 +1591,7 @@ mod tests {
         let body = br#"[{"market":"KRW-BTC","timestamp":1700000000123,"orderbook_units":[
             {"ask_price":101,"bid_price":100,"ask_size":3,"bid_size":2},
             {"ask_price":102,"bid_price":99,"ask_size":4,"bid_size":1}]}]"#;
-        let b = parse_book(&s, body, NOW).unwrap();
+        let b = parse_book(&s, SYM, body, NOW).unwrap();
         assert_eq!(b.bids, vec![(100.0, 2.0), (99.0, 1.0)]);
         assert_eq!(b.asks, vec![(101.0, 3.0), (102.0, 4.0)]);
         assert_eq!(b.ts_us, 1_700_000_000_123_000);
@@ -1302,10 +1600,10 @@ mod tests {
     #[test]
     fn book_errors_and_crossed_detection() {
         let s = bspec(r#"{"url":"u/{symbol}","bids":"bids","asks":"asks"}"#);
-        assert!(parse_book(&s, br#"{"bids":[],"asks":[]}"#, NOW).is_err());
-        assert!(parse_book(&s, br#"{"bids":[["1","0"]],"asks":[["2","0"]]}"#, NOW).is_err());
-        assert!(parse_book(&s, br#"{"x":1}"#, NOW).is_err());
-        assert!(parse_book(&s, br#"{"bids":"no","asks":[]}"#, NOW).is_err());
+        assert!(parse_book(&s, SYM, br#"{"bids":[],"asks":[]}"#, NOW).is_err());
+        assert!(parse_book(&s, SYM, br#"{"bids":[["1","0"]],"asks":[["2","0"]]}"#, NOW).is_err());
+        assert!(parse_book(&s, SYM, br#"{"x":1}"#, NOW).is_err());
+        assert!(parse_book(&s, SYM, br#"{"bids":"no","asks":[]}"#, NOW).is_err());
         let crossed = Book {
             ts_us: NOW,
             bids: vec![(101.0, 1.0)],
@@ -1385,6 +1683,33 @@ mod tests {
         assert!(bad(
             r#"{"exchange":"x","markets":[{"market":"spot","trades":{"url":"u/{symbol}","method":"PUT","ts":"t","price":"p","size":"q"}}]}"#
         ));
+        let trades = |extra: &str| {
+            format!(
+                r#"{{"exchange":"x","markets":[{{"market":"swap","trades":{{"url":"u/{{symbol}}","ts":"t","price":"p","size":"q",{extra}}}}}]}}"#
+            )
+        };
+        let book = |extra: &str| {
+            format!(
+                r#"{{"exchange":"x","markets":[{{"market":"swap","book":{{"url":"u/{{symbol}}","bids":"b","asks":"a",{extra}}}}}]}}"#
+            )
+        };
+        let rule = r#""size_rules":[{"suffix":["_USD"],"size_unit":"quote","contract_size":10}]"#;
+        let no_symbols = r#""size_rules":[{"size_unit":"quote"}]"#;
+        let base_with_size = r#""contract_size":10"#;
+        let zero_in_rule =
+            r#""size_rules":[{"suffix":["_USD"],"size_unit":"quote","contract_size":0}]"#;
+        for wrap in [&trades as &dyn Fn(&str) -> String, &book] {
+            assert!(!bad(&wrap(rule)));
+            assert!(bad(&wrap(no_symbols)), "a rule for no symbol");
+            assert!(bad(&wrap(base_with_size)), "base units have no contracts");
+            assert!(bad(&wrap(zero_in_rule)));
+        }
+        assert!(!bad(&trades(r#""id":"i","both_sides":true"#)));
+        assert!(
+            bad(&trades(r#""both_sides":true"#)),
+            "no id to match the rows"
+        );
+        assert!(bad(&trades(r#""id":"i","side":"s","both_sides":true"#)));
         // book: asks needed unless split_by; both together is wrong; a field split needs both tags
         assert!(bad(
             r#"{"exchange":"x","markets":[{"market":"spot","book":{"url":"u/{symbol}","bids":"b"}}]}"#

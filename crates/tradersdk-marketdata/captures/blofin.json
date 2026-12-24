@@ -13,13 +13,21 @@
         "price": "price",
         "size": "size",
         "size_unit": "contracts",
+        "size_rules": [
+          {
+            "suffix": [
+              "-USD"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "side": "side",
         "side_map": {
           "buy": "buy",
           "sell": "sell"
         },
         "limit": 100,
-        "note": "size is contracts; contract value differs per instrument; flagged, not converted"
+        "note": "size is contracts; contract value differs per instrument; flagged, not converted. Inverse contracts (BTC-USD) are 1 USD each"
       },
       "book": {
         "url": "https://openapi.blofin.com/api/v1/market/books?instId={symbol}&size=50",
@@ -29,10 +37,19 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "contracts",
+        "size_rules": [
+          {
+            "suffix": [
+              "-USD"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "ts": "ts",
         "ts_unit": "ms",
         "limit": 50,
-        "note": "sizes are contracts"
+        "note": "sizes are contracts, 1 USD each on inverse instruments"
       }
     }
   ]

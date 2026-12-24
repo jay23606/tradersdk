@@ -10,7 +10,15 @@
       "symbol": "instId",
       "last": "last",
       "base_vol": "volCurrency24h",
-      "note": "vol24h is contracts; volCurrency24h is coin for *-USDT and *-USDC but USD for inverse *-USD rows (wrong units there); quote derived"
+      "inverse": {
+        "when": {
+          "suffix": [
+            "-USD"
+          ]
+        },
+        "quote_vol": "volCurrency24h"
+      },
+      "note": "vol24h is contracts; volCurrency24h is coins, but USD for inverse contracts (BTC-USD); the other volume is derived"
     }
   ]
 }

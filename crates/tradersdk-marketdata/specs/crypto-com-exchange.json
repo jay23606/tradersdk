@@ -10,8 +10,7 @@
       "symbol": "i",
       "last": "a",
       "base_vol": "v",
-      "quote_vol": "vv",
-      "note": "also lists PERP and dated futures instruments"
+      "note": "also lists PERP and dated futures instruments; vv is USD for every pair (also ETH_BTC, BTC_EUR), so the quote volume is derived"
     }
   ]
 }

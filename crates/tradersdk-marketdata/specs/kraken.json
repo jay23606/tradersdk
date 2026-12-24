@@ -21,7 +21,16 @@
       "last": "last",
       "base_vol": "vol24h",
       "quote_vol": "volumeQuote",
-      "note": "perpetuals and dated futures"
+      "inverse": {
+        "when": {
+          "prefix": [
+            "PI_",
+            "FI_"
+          ]
+        },
+        "quote_vol": "vol24h"
+      },
+      "note": "perpetuals and dated futures; for inverse contracts (PI_, FI_) vol24h is USD"
     }
   ]
 }

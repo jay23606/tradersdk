@@ -46,13 +46,29 @@
         "price": "px",
         "size": "sz",
         "size_unit": "contracts",
+        "size_rules": [
+          {
+            "equals": [
+              "BTC-USD-SWAP"
+            ],
+            "size_unit": "quote",
+            "contract_size": 100
+          },
+          {
+            "suffix": [
+              "-USD-SWAP"
+            ],
+            "size_unit": "quote",
+            "contract_size": 10
+          }
+        ],
         "side": "side",
         "side_map": {
           "buy": "buy",
           "sell": "sell"
         },
         "limit": 500,
-        "note": "sz is contracts; contract value differs per instrument (BTC-USDT-SWAP is 0.01 BTC); flagged, not converted"
+        "note": "sz is contracts; contract value differs per instrument (BTC-USDT-SWAP is 0.01 BTC); flagged, not converted. Inverse contracts are 100 USD (BTC-USD-SWAP) or 10 USD"
       },
       "book": {
         "url": "https://www.okx.com/api/v5/market/books?instId={symbol}&sz=50",
@@ -62,6 +78,23 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "contracts",
+        "size_rules": [
+          {
+            "equals": [
+              "BTC-USD-SWAP"
+            ],
+            "size_unit": "quote",
+            "contract_size": 100
+          },
+          {
+            "suffix": [
+              "-USD-SWAP"
+            ],
+            "size_unit": "quote",
+            "contract_size": 10
+          }
+        ],
         "ts": "ts",
         "ts_unit": "ms",
         "limit": 50,

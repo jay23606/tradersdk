@@ -6,12 +6,13 @@
 //! --symbol replaces the top-volume symbol for that exchange (and market), for a dead or illiquid top; the
 //! symbol must be in the ticker list (it supplies the last price used for the sanity checks).
 //!
-//! Line: exchange market symbol trades=N newest_age_s=.. price_vs_last_bps=.. unit=.. med_notional=.. book bids=N asks=N spread_bps=.. latency_ms=T/B OK
+//! Line: exchange market symbol trades=N newest_age_s=.. price_vs_last_bps=.. unit=.. med_notional=.. book bids=N asks=N spread_bps=.. book_unit=.. top_notional=.. latency_ms=T/B OK
 //!
 //! OK means: trades non-empty AND the newest trade price within 5% of the ticker last price, AND the book is
 //! not empty and not crossed. A market with only one of the two specs ends in OK_TRADES_ONLY or OK_BOOK_ONLY.
 //! Otherwise the line ends in FAIL(reasons). med_notional is the median price*size of the returned trades
-//! (a size sanity check: a value near 1 or 1e9 for a liquid pair hints at a wrong size field or unit).
+//! and top_notional price*size of the best bid (a size sanity check: a value near 1 or 1e9 for a liquid pair
+//! hints at a wrong size field or unit).
 
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -151,7 +152,10 @@ async fn main() {
                     None => t
                         .iter()
                         .filter(|x| x.last > 0.0)
-                        .max_by(|a, b| a.quote_vol.total_cmp(&b.quote_vol))
+                        .max_by(|a, b| {
+                            let quote = |t: &Ticker| t.quote_vol.unwrap_or(0.0);
+                            quote(a).total_cmp(&quote(b))
+                        })
                         .cloned()
                         .ok_or_else(|| "ticker list empty".to_string()),
                 },
@@ -221,9 +225,11 @@ async fn main() {
                             .map(|s| format!("{s:.2}"))
                             .unwrap_or_else(|| "-".into());
                         line.push_str(&format!(
-                            " book bids={} asks={} spread_bps={spread}",
+                            " book bids={} asks={} spread_bps={spread} book_unit={} top_notional={:.2}",
                             b.bids.len(),
-                            b.asks.len()
+                            b.asks.len(),
+                            f.size_unit.as_str(),
+                            b.bids.first().map_or(0.0, |l| l.0 * l.1)
                         ));
                         let mut ok = !b.bids.is_empty() && !b.asks.is_empty() && !b.is_crossed();
                         if b.bids.is_empty() || b.asks.is_empty() {

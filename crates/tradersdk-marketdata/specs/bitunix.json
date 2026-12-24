@@ -10,7 +10,17 @@
       "symbol": "symbol",
       "last": "last",
       "base_vol": "baseVol",
-      "quote_vol": "quoteVol"
+      "quote_vol": "quoteVol",
+      "inverse": {
+        "when": {
+          "suffix": [
+            "USD"
+          ]
+        },
+        "base_vol": "quoteVol",
+        "quote_vol": "baseVol"
+      },
+      "note": "inverse contracts (BTCUSD) have baseVol in USD and quoteVol in coins"
     }
   ]
 }

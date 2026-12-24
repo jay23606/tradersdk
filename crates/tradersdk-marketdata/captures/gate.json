@@ -55,6 +55,7 @@
         "level_shape": "objects",
         "price": "p",
         "size": "s",
+        "size_unit": "contracts",
         "ts": "current_us",
         "ts_unit": "us",
         "limit": 50,

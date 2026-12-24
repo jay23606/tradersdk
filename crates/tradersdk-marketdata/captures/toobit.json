@@ -50,9 +50,11 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "contracts",
         "ts": "t",
         "ts_unit": "ms",
-        "limit": 50
+        "limit": 50,
+        "note": "sizes are contracts"
       }
     }
   ]

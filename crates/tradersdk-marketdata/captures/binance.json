@@ -87,10 +87,21 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "quote",
+        "contract_size": 10,
+        "size_rules": [
+          {
+            "prefix": [
+              "BTCUSD_"
+            ],
+            "size_unit": "quote",
+            "contract_size": 100
+          }
+        ],
         "ts": "T",
         "ts_unit": "ms",
         "limit": 100,
-        "note": "book sizes are contracts (USD notional per contract)"
+        "note": "level sizes are contracts of 100 USD (BTC) or 10 USD (the rest)"
       }
     }
   ]

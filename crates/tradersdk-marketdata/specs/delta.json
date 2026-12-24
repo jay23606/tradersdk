@@ -5,14 +5,20 @@
   "markets": [
     {
       "market": "swap",
-      "url": "https://api.india.delta.exchange/v2/tickers",
+      "url": "https://api.india.delta.exchange/v2/tickers?contract_types=perpetual_futures",
       "root": "result",
       "shape": "objects",
       "symbol": "symbol",
       "last": "close",
       "base_vol": "volume",
       "quote_vol": "turnover_usd",
-      "note": "India endpoint (262 perps); api.delta.exchange global lists only a few. Rows include perps, spot and options (call_options, put_options, move_options). volume is in contracts; turnover_usd is USD"
+      "only": {
+        "path": "contract_type",
+        "equals": [
+          "perpetual_futures"
+        ]
+      },
+      "note": "India endpoint (about 250 perpetuals); api.delta.exchange global lists only a few. Without contract_types the answer also holds spot and options. volume is in coins (size is in contracts); turnover_usd is USD"
     }
   ]
 }

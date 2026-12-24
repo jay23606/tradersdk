@@ -10,8 +10,7 @@
       "symbol": "$key",
       "last": "last",
       "base_vol": "volume",
-      "quote_vol": "volumeUSD",
-      "note": "quote_vol is 24h volume converted to USD (volumeUSD), also for non-USD quote pairs"
+      "note": "volumeUSD is USD for every pair (also ETH-BTC, BTC-EUR), so the quote volume is derived"
     }
   ]
 }

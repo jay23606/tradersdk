@@ -60,6 +60,7 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "contracts",
         "ts": "t",
         "ts_unit": "ms",
         "limit": 50,

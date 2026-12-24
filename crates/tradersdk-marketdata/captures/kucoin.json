@@ -47,13 +47,24 @@
         "price": "price",
         "size": "size",
         "size_unit": "contracts",
+        "size_rules": [
+          {
+            "prefix": [
+              "XBTM"
+            ],
+            "suffix": [
+              "USDM"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "side": "side",
         "side_map": {
           "buy": "buy",
           "sell": "sell"
         },
         "limit": 100,
-        "note": "size is lots; lot size differs per contract (multiplier); flagged, not converted"
+        "note": "size is lots; lot size differs per contract (multiplier); flagged, not converted. Inverse contracts (XBTUSDM) are 1 USD each"
       },
       "book": {
         "url": "https://api-futures.kucoin.com/api/v1/level2/depth100?symbol={symbol}",
@@ -63,6 +74,18 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "contracts",
+        "size_rules": [
+          {
+            "prefix": [
+              "XBTM"
+            ],
+            "suffix": [
+              "USDM"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "ts": "ts",
         "ts_unit": "ns",
         "limit": 100,
