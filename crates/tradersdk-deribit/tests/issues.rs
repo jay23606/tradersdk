@@ -75,6 +75,18 @@ async fn an_entry_that_needs_leverage_sends_nothing() {
 }
 
 #[tokio::test]
+async fn an_unknown_direction_sends_nothing() {
+    use tradersdk_core::traits::ExchangeTrader;
+    let (server, deribit) = deribit(MarketType::Swap).await;
+    let error = deribit
+        .execute_fast_entry(INVERSE, "foo", 100.0, 1, None, None, None)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("foo"), "{error}");
+    assert!(orders_sent(&server).is_empty());
+}
+
+#[tokio::test]
 async fn positions_with_and_without_leverage_are_read_and_closed() {
     let (server, deribit) = deribit(MarketType::Swap).await;
     let mut option = position("BTC-25DEC26-100000-C", 1.5, 1.5, None);
