@@ -26,7 +26,11 @@ fn subscription(symbols: &[&str]) -> MarketDataSubscription {
 }
 
 fn depth(symbol: &str, kind: &str, first: u64, last: u64) -> Value {
-    let event = if kind == "SNAPSHOT" { "depthSnapshot" } else { "depth" };
+    let event = if kind == "SNAPSHOT" {
+        "depthSnapshot"
+    } else {
+        "depth"
+    };
     json!({
         "e": event, "E": 1798085000000_i64, "s": symbol, "U": first, "u": last,
         "l": 200, "d": kind, "b": [["47000.1", "0.5"]], "a": [["47000.2", "0"]],
@@ -133,7 +137,10 @@ async fn a_missing_update_asks_for_a_new_book() {
             expected,
             got,
             ..
-        }) => assert_eq!((symbol.as_str(), expected, got), ("BTCUSDT", Some(5), Some(7))),
+        }) => assert_eq!(
+            (symbol.as_str(), expected, got),
+            ("BTCUSDT", Some(5), Some(7))
+        ),
         other => panic!("no gap: {other:?}"),
     }
     socket
@@ -149,7 +156,10 @@ async fn a_missing_update_asks_for_a_new_book() {
     socket.push(depth("BTCUSDT", "CHANGED", 9, 11));
     socket.push(depth("BTCUSDT", "SNAPSHOT", 11, 20));
     let again = book(&mut events).await;
-    assert_eq!((again.kind, again.last_seq), (BookUpdateKind::Snapshot, Some(20)));
+    assert_eq!(
+        (again.kind, again.last_seq),
+        (BookUpdateKind::Snapshot, Some(20))
+    );
     assert_eq!(socket.connections().len(), 1);
 }
 

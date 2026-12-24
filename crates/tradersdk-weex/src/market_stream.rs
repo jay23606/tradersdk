@@ -481,7 +481,10 @@ impl Stream {
         warn!("weex: {refused}");
         // Without a topic it is one of the two requests of a repair, and a new
         // connection puts the book right.
-        match (again || id > self.topics.len() as u64, self.output.observed()) {
+        match (
+            again || id > self.topics.len() as u64,
+            self.output.observed(),
+        ) {
             (true, _) => Err(End::Lost(LOOP_ENDED)),
             (false, true) => Ok(()),
             (false, false) => Err(End::Refused(refused)),
@@ -667,7 +670,8 @@ mod tests {
     #[tokio::test]
     async fn a_silent_connection_is_left() {
         let socket = MockWs::start(|frame| vec![json!({"result": true, "id": frame["id"]})]).await;
-        let mut service = MarketStreamService::new(false, MarketType::Swap).with_ws_url(socket.url());
+        let mut service =
+            MarketStreamService::new(false, MarketType::Swap).with_ws_url(socket.url());
         service.silence = Duration::from_millis(300);
         let subscription = MarketDataSubscription::trades_and_book(&["BTC/USDT"]);
         let (mut events, task) = service.subscribe(subscription, 8).await.unwrap();

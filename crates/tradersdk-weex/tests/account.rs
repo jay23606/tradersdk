@@ -61,7 +61,11 @@ async fn orders_and_fills_of_contracts_arrive_as_events() {
     let (_server, socket, weex) = stream(MarketType::Swap, "").await;
     let mut events = weex.account_events(16).await.unwrap();
     assert_eq!(socket.connections(), ["/v3/ws/private"]);
-    let asked: Vec<Value> = socket.frames().iter().map(|f| f["params"].clone()).collect();
+    let asked: Vec<Value> = socket
+        .frames()
+        .iter()
+        .map(|f| f["params"].clone())
+        .collect();
     assert_eq!(asked, [json!(["orders"]), json!(["fill"])]);
 
     socket.push(json!({"type": "ping", "time": "1"}));
@@ -80,9 +84,15 @@ async fn orders_and_fills_of_contracts_arrive_as_events() {
     let Some(AccountEvent::Order(order)) = events.recv().await else {
         panic!("no order")
     };
-    assert_eq!((order.order_id.as_str(), order.symbol.as_str()), ("7", SWAP));
+    assert_eq!(
+        (order.order_id.as_str(), order.symbol.as_str()),
+        ("7", SWAP)
+    );
     assert_eq!(order.client_order_id.as_deref(), Some("mine"));
-    assert_eq!((order.status, order.quantity), (OrderStatus::New, Some(d("0.1"))));
+    assert_eq!(
+        (order.status, order.quantity),
+        (OrderStatus::New, Some(d("0.1")))
+    );
     assert_eq!(order.price, None);
     assert_eq!(order.updated_us, Some(1_747_203_188_149_000));
     let Some(AccountEvent::Order(waiting)) = events.recv().await else {
@@ -142,9 +152,16 @@ async fn a_spot_market_buy_is_counted_in_money() {
         panic!("no order")
     };
     assert_eq!(order.symbol, SPOT);
-    assert_eq!((order.quantity, order.quote_quantity), (None, Some(d("100"))));
+    assert_eq!(
+        (order.quantity, order.quote_quantity),
+        (None, Some(d("100")))
+    );
     assert_eq!(order.avg_price, Some(d("105008")));
-    assert_eq!(order.fee.unwrap().asset, "BTC", "a buy pays in what it buys");
+    assert_eq!(
+        order.fee.unwrap().asset,
+        "BTC",
+        "a buy pays in what it buys"
+    );
 }
 
 #[tokio::test]
@@ -236,7 +253,11 @@ async fn balances_are_read_for_both_markets() {
 
     let (server, spot) = weex(MarketType::Spot).await;
     let row = json!({"asset": "BTC", "free": "0.4", "locked": "0.1"});
-    server.on("GET", "/api/v3/account", Answer::json(json!({"balances": [row]})));
+    server.on(
+        "GET",
+        "/api/v3/account",
+        Answer::json(json!({"balances": [row]})),
+    );
     let balances = spot.balances().await.unwrap();
     let btc = &balances.assets[0];
     assert_eq!((btc.total, btc.available), (d("0.5"), d("0.4")));
@@ -251,14 +272,21 @@ async fn balances_are_read_for_both_markets() {
 /// The newest of `times` within the asked stretch, as page `page` of the exchange.
 fn page_of(request: &Request, times: &[(usize, i64)]) -> Vec<(usize, i64)> {
     let limit = number(request, "limit") as usize;
-    let page = request.field("page").map_or(0, |page| page.parse().unwrap());
+    let page = request
+        .field("page")
+        .map_or(0, |page| page.parse().unwrap());
     let span = match request.field("startTime") {
         Some(_) => number(request, "startTime")..=number(request, "endTime"),
         None => 0..=i64::MAX,
     };
     let mut found: Vec<_> = times.iter().filter(|(_, t)| span.contains(t)).collect();
     found.sort_by_key(|(_, time)| -time);
-    found.into_iter().skip(page * limit).take(limit).copied().collect()
+    found
+        .into_iter()
+        .skip(page * limit)
+        .take(limit)
+        .copied()
+        .collect()
 }
 
 /// An entry every hour for 300 hours, and `burst` more within one instant.
@@ -307,10 +335,7 @@ async fn the_order_history_of_contracts_is_read_over_many_pages() {
     all.sort();
     assert_eq!(got, all);
 
-    let first = weex
-        .order_history(None, Some(since), 50)
-        .await
-        .unwrap();
+    let first = weex.order_history(None, Some(since), 50).await.unwrap();
     let got: Vec<_> = first.iter().map(|o| o.order_id.clone()).collect();
     assert_eq!(got, ids(&times)[..50]);
 }

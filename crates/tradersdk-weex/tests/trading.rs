@@ -66,8 +66,8 @@ async fn a_lost_answer_sends_the_order_once() {
     ] {
         let (server, trader) = weex(market).await;
         server.on("POST", path, Answer::Drop);
-        let order = OrderRequest::market(symbol, OrderSide::Buy, base("0.01"))
-            .client_order_id("mine-1");
+        let order =
+            OrderRequest::market(symbol, OrderSide::Buy, base("0.01")).client_order_id("mine-1");
         let error = trader.place_order(&order).await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::OutcomeUnknown, "{error}");
         assert_eq!(error.client_order_id(), Some("mine-1"));
@@ -212,7 +212,11 @@ async fn no_entry_without_its_leverage() {
     let (server, swap) = weex(MarketType::Swap).await;
     settings(&server);
     server.on("POST", ORDER, answered("7310042"));
-    server.on("POST", LEVERAGE, refused(-3007, "leverage is above the limit"));
+    server.on(
+        "POST",
+        LEVERAGE,
+        refused(-3007, "leverage is above the limit"),
+    );
     let mut entry = EntryRequest::new(SWAP, PositionSide::Long, d("100"), 10);
     entry.reference_price = Some(d("47000"));
     assert!(swap.open_position(&entry).await.is_err());
@@ -248,9 +252,11 @@ async fn a_cancel_takes_any_spelling_of_the_symbol() {
     let (server, swap) = weex(MarketType::Swap).await;
     server.on("DELETE", ORDER, answered("7310042"));
     for symbol in [SWAP, "BTCUSDT", "BTC/USDT", "btc-usdt"] {
-        assert!(tradersdk_core::traits::ExchangeTrader::cancel_order(&swap, symbol, "7310042")
-            .await
-            .unwrap());
+        assert!(
+            tradersdk_core::traits::ExchangeTrader::cancel_order(&swap, symbol, "7310042")
+                .await
+                .unwrap()
+        );
     }
     assert_eq!(server.requests_to("DELETE", ORDER).len(), 4);
 }
@@ -340,7 +346,10 @@ fn holding(server: &MockHttp, rows: Value) {
 async fn a_position_is_closed_on_its_side() {
     let (server, swap) = weex(MarketType::Swap).await;
     server.on("POST", ORDER, answered("7310042"));
-    holding(&server, json!([held("LONG", "0.01"), held("SHORT", "0.02")]));
+    holding(
+        &server,
+        json!([held("LONG", "0.01"), held("SHORT", "0.02")]),
+    );
     let closed = swap.close_position(SWAP, None).await.unwrap();
     assert_eq!(closed.len(), 2);
     let sent: Vec<Value> = server
@@ -379,8 +388,13 @@ async fn a_close_that_fails_in_part_is_a_failure() {
             Answer::json(not_done("FAILED_PRECONDITION", "busy")),
         ],
     );
-    holding(&server, json!([held("LONG", "0.01"), held("SHORT", "0.02")]));
-    let result = tradersdk_core::traits::ExchangeTrader::close_position(&swap, SWAP).await.unwrap();
+    holding(
+        &server,
+        json!([held("LONG", "0.01"), held("SHORT", "0.02")]),
+    );
+    let result = tradersdk_core::traits::ExchangeTrader::close_position(&swap, SWAP)
+        .await
+        .unwrap();
     assert!(!result.success);
     let error = result.error.unwrap();
     assert!(error.contains("0.02 is still open"), "{error}");
@@ -428,7 +442,10 @@ async fn a_server_that_is_down_fails_every_call_and_takes_no_order() {
         assert_eq!(failed, [true; 12], "{market:?}");
         let error = trader.place_order(&order).await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::OutcomeUnknown, "{error}");
-        assert_eq!(server.requests_to("POST", &format!("{prefix}/order")).len(), 1);
+        assert_eq!(
+            server.requests_to("POST", &format!("{prefix}/order")).len(),
+            1
+        );
     }
 }
 

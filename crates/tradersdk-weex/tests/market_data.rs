@@ -129,8 +129,18 @@ async fn trades_are_oldest_first_and_name_the_taker() {
 #[tokio::test]
 async fn recorded_candles_are_oldest_first() {
     for (market, symbol, path, name) in [
-        (MarketType::Swap, SWAP, "/capi/v3/market/klines", "klines_swap"),
-        (MarketType::Spot, SPOT, "/api/v3/market/klines", "klines_spot"),
+        (
+            MarketType::Swap,
+            SWAP,
+            "/capi/v3/market/klines",
+            "klines_swap",
+        ),
+        (
+            MarketType::Spot,
+            SPOT,
+            "/api/v3/market/klines",
+            "klines_spot",
+        ),
     ] {
         let (server, trader) = weex(market).await;
         server.on("GET", path, answer(name));
@@ -160,7 +170,18 @@ fn minutes(request: &Request) -> Answer {
         .map(|back| now - back * MINUTE_MS)
         .filter(|time| (start..=end).contains(time))
         .take(limit)
-        .map(|time| json!([time, "1", "2", "0.5", "1.5", "10", time + MINUTE_MS - 1, "15"]))
+        .map(|time| {
+            json!([
+                time,
+                "1",
+                "2",
+                "0.5",
+                "1.5",
+                "10",
+                time + MINUTE_MS - 1,
+                "15"
+            ])
+        })
         .collect();
     Answer::json(Value::Array(rows))
 }
@@ -210,7 +231,9 @@ async fn funding_history_is_read_over_several_weeks() {
         rates.iter().map(|rate| rate.rate.to_string()).collect()
     };
     let newest = swap.funding_history(SWAP, None, 3).await.unwrap();
-    assert!(newest.iter().all(|rate| rate.funding_us <= now_ms() * 1_000));
+    assert!(newest
+        .iter()
+        .all(|rate| rate.funding_us <= now_ms() * 1_000));
     assert_eq!(numbers(newest.clone()), ["2", "1", "0"]);
     // Sixty rates take three windows of a week.
     let step_us = 8 * 3_600_000_000_i64;
