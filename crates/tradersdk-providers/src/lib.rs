@@ -462,6 +462,8 @@ mod tests {
         assert!(create("binance").is_ok());
         #[cfg(feature = "bitget")]
         assert!(create("bitget").is_ok());
+        #[cfg(feature = "phemex")]
+        assert!(create("phemex").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");

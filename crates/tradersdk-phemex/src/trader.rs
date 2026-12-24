@@ -261,9 +261,7 @@ impl PhemexTrader {
     async fn position_rows(&self, instrument: &Instrument) -> ExchangeResult<Vec<Value>> {
         let coin = instrument.settle.as_deref().unwrap_or_default();
         let linear = kind_of(instrument) == Kind::Linear;
-        let account = self
-            .account(coin, linear, Some(&instrument.native))
-            .await?;
+        let account = self.account(coin, linear, Some(&instrument.native)).await?;
         let all = account["positions"]
             .as_array()
             .ok_or_else(|| wire::unreadable("an account without positions"))?;
@@ -387,10 +385,7 @@ impl PhemexTrader {
     ) -> ExchangeResult<(&'static str, Value)> {
         let instrument = &order.instrument;
         let invalid = |message: &str| ExchangeError::invalid_order(NAME, message);
-        for exit in [&order.take_profit, &order.stop_loss]
-            .into_iter()
-            .flatten()
-        {
+        for exit in [&order.take_profit, &order.stop_loss].into_iter().flatten() {
             if exit.order_price.is_some() {
                 return Err(invalid("an exit of an order has a trigger price only"));
             }
@@ -428,9 +423,10 @@ impl PhemexTrader {
         }
         let path = match kind_of(instrument) {
             Kind::Linear => {
-                body["orderQtyRq"] = json!(plain(order.quantity().ok_or_else(|| {
-                    invalid("the size of a contract is in coins")
-                })?));
+                body["orderQtyRq"] =
+                    json!(plain(order.quantity().ok_or_else(|| {
+                        invalid("the size of a contract is in coins")
+                    })?));
                 body["posSide"] = json!(match order.position_side {
                     None => "Merged",
                     Some(PositionSide::Long) => "Long",
@@ -870,7 +866,10 @@ impl Exchange for PhemexTrader {
                 let instrument = self.instrument(symbol).await?;
                 let coin = instrument.settle.clone().unwrap_or_default();
                 let linear = kind_of(&instrument) == Kind::Linear;
-                accounts.push(self.account(&coin, linear, Some(&instrument.native)).await?);
+                accounts.push(
+                    self.account(&coin, linear, Some(&instrument.native))
+                        .await?,
+                );
                 wanted = Some(instrument.native.clone());
             }
             None => {
@@ -979,10 +978,7 @@ impl Exchange for PhemexTrader {
         if let Some(side) = body["posSide"].as_str() {
             self.remember_side(&order.client_order_id, side);
         }
-        let data = self
-            .api
-            .change(Method::Post, path, "", Some(&body))
-            .await?;
+        let data = self.api.change(Method::Post, path, "", Some(&body)).await?;
         taken(&data)?;
         let row = Row(&data);
         let Some(id) = wire::order_id(row) else {

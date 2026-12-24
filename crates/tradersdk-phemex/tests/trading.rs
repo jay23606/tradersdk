@@ -45,7 +45,10 @@ async fn an_error_code_fails_closing_and_balances() {
             (ErrorKind::Authentication, Some("401"))
         );
     }
-    assert!(server.requests().iter().all(|request| request.method == "GET"));
+    assert!(server
+        .requests()
+        .iter()
+        .all(|request| request.method == "GET"));
 }
 
 /// Both positions of a hedged account are closed, each by its exact size and
@@ -63,7 +66,10 @@ async fn both_positions_are_closed_by_their_size_and_side() {
     taken(&server, "POST", "/g-orders");
 
     let closed = phemex.close_position(SWAP, None).await.unwrap();
-    assert!(closed.iter().all(|order| order.result.is_ok()), "{closed:?}");
+    assert!(
+        closed.iter().all(|order| order.result.is_ok()),
+        "{closed:?}"
+    );
 
     let read = server.requests_to("GET", "/g-accounts/accountPositions");
     assert_eq!(read[0].query, "currency=USDT&symbol=BTCUSDT");
@@ -208,6 +214,35 @@ async fn a_lost_answer_is_an_unknown_outcome_with_your_id() {
     let error = phemex.place_order(&request).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
     assert_eq!(error.client_order_id(), Some("entry-42"));
+    assert_eq!(server.requests_to("POST", "/g-orders").len(), 1);
+}
+
+/// Phemex names the wait in a header of its own, one for each group of limits.
+#[tokio::test]
+async fn a_rate_limit_says_how_long_to_wait() {
+    let (server, phemex) = phemex(MarketType::Swap).await;
+    let limited = Answer::text(429, "").with_header("x-ratelimit-retry-after-contract", "7");
+    server.on("POST", "/g-orders", limited);
+    let request = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(d("0.01")));
+    let error = phemex.place_order(&request).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::RateLimited);
+    assert_eq!(error.retry_after(), Some(std::time::Duration::from_secs(7)));
+    assert_eq!(server.requests_to("POST", "/g-orders").len(), 1);
+}
+
+/// An order without an answer in ten seconds may have reached the exchange.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_order_without_an_answer_is_not_sent_again() {
+    let (server, phemex) = phemex(MarketType::Swap).await;
+    server.on_fn("POST", "/g-orders", |_| {
+        std::thread::sleep(std::time::Duration::from_secs(11));
+        ok(json!({}))
+    });
+    let request = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(d("0.01")))
+        .client_order_id("entry-43");
+    let error = phemex.place_order(&request).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+    assert_eq!(error.client_order_id(), Some("entry-43"));
     assert_eq!(server.requests_to("POST", "/g-orders").len(), 1);
 }
 

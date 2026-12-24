@@ -107,19 +107,33 @@ async fn usdt_contracts_report_orders_and_fills() {
     assert!(expiry > timestamp_secs() && expiry <= timestamp_secs() + 120);
     let text = format!("{}{expiry}", keys.api_key.expose());
     let signature = hmac_sign(keys.api_secret.expose(), &text);
-    assert_eq!(*auth, json!(["API", keys.api_key.expose(), signature, expiry]));
+    assert_eq!(
+        *auth,
+        json!(["API", keys.api_key.expose(), signature, expiry])
+    );
 
     // What was there before the subscription is not news.
     let old = json!({"type": "snapshot", "orders_p": [linear_row("Filled", "MakerFill")]});
     server.socket.push(old);
-    let rows = json!([linear_row("New", "New"), linear_row("PartiallyFilled", "TakerFill")]);
-    server.socket.push(json!({"type": "incremental", "orders_p": rows}));
+    let rows = json!([
+        linear_row("New", "New"),
+        linear_row("PartiallyFilled", "TakerFill")
+    ]);
+    server
+        .socket
+        .push(json!({"type": "incremental", "orders_p": rows}));
 
     let first = order(&mut events).await;
-    assert_eq!((first.symbol.as_str(), first.status), (SWAP, OrderStatus::New));
+    assert_eq!(
+        (first.symbol.as_str(), first.status),
+        (SWAP, OrderStatus::New)
+    );
     let second = order(&mut events).await;
     assert_eq!(second.status, OrderStatus::PartiallyFilled);
-    assert_eq!((second.quantity, second.filled), (Some(d("0.02")), d("0.01")));
+    assert_eq!(
+        (second.quantity, second.filled),
+        (Some(d("0.02")), d("0.01"))
+    );
     assert_eq!(second.avg_price, Some(d("46900")));
     let trade = fill(&mut events).await;
     assert_eq!((trade.price, trade.quantity), (d("46900"), d("0.01")));
@@ -141,7 +155,9 @@ async fn inverse_contracts_report_orders_and_fills() {
         "side": "Buy", "symbol": "BTCUSD", "tradeType": "Trade",
         "timeInForce": "GoodTillCancel", "transactTimeNs": 1_573_717_286_765_896_560_i64,
     });
-    server.socket.push(json!({"type": "incremental", "orders": [row]}));
+    server
+        .socket
+        .push(json!({"type": "incremental", "orders": [row]}));
     let filled = order(&mut events).await;
     assert_eq!(filled.symbol, INVERSE);
     assert_eq!(filled.status, OrderStatus::Filled);
@@ -170,11 +186,19 @@ async fn spot_reports_orders_and_fills() {
         "transactTimeNs": 1_587_463_924_964_876_798_i64,
     });
     let orders = json!({"closed": [closed], "fills": [trade], "open": []});
-    server.socket.push(json!({"type": "incremental", "orders": orders, "wallets": []}));
+    server
+        .socket
+        .push(json!({"type": "incremental", "orders": orders, "wallets": []}));
 
     let filled = order(&mut events).await;
-    assert_eq!((filled.symbol.as_str(), filled.status), (SPOT, OrderStatus::Filled));
-    assert_eq!((filled.quantity, filled.filled), (Some(d("0.0001")), d("0.0001")));
+    assert_eq!(
+        (filled.symbol.as_str(), filled.status),
+        (SPOT, OrderStatus::Filled)
+    );
+    assert_eq!(
+        (filled.quantity, filled.filled),
+        (Some(d("0.0001")), d("0.0001"))
+    );
     let trade = fill(&mut events).await;
     assert_eq!((trade.price, trade.quantity), (d("6690"), d("0.0001")));
     let fee = trade.fee.unwrap();
@@ -187,8 +211,13 @@ async fn spot_reports_orders_and_fills() {
 async fn an_unreadable_row_is_reported() {
     let server = server(MarketType::Swap, "").await;
     let mut events = server.trader.account_events(16).await.unwrap();
-    server.socket.push(json!({"orders_p": [{"symbol": "BTCUSDT"}]}));
-    assert!(matches!(next(&mut events).await, AccountEvent::Unreadable(_)));
+    server
+        .socket
+        .push(json!({"orders_p": [{"symbol": "BTCUSDT"}]}));
+    assert!(matches!(
+        next(&mut events).await,
+        AccountEvent::Unreadable(_)
+    ));
 }
 
 #[tokio::test]
@@ -198,7 +227,9 @@ async fn a_refused_sign_in_or_subscription_is_an_error() {
         ("aop_p.subscribe", None),
     ] {
         let server = server(MarketType::Swap, method).await;
-        let error = server.trader.account_events(16).await.err().expect(method);
+        let Err(error) = server.trader.account_events(16).await else {
+            panic!("{method} was not refused")
+        };
         if let Some(kind) = kind {
             assert_eq!(error.kind(), kind, "{error}");
         }
@@ -225,6 +256,9 @@ async fn a_silent_connection_is_replaced() {
     let mut events = server.trader.account_events(16).await.unwrap();
     server.silent.store(true, Ordering::SeqCst);
     let event = tokio::time::timeout(Duration::from_secs(40), events.recv()).await;
-    assert!(matches!(event, Ok(Some(AccountEvent::Reconnected))), "{event:?}");
+    assert!(
+        matches!(event, Ok(Some(AccountEvent::Reconnected))),
+        "{event:?}"
+    );
     assert_eq!(server.socket.connections().len(), 2);
 }

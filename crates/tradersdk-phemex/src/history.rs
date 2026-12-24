@@ -133,7 +133,8 @@ impl PhemexTrader {
             let floor = listed - 7 * 86_400_000;
             let mut from = first_candle((since / 1_000).max(floor), interval);
             while found.len() < limit && from <= now {
-                let to = from + span - 1;
+                // Phemex refuses a window that ends in the future.
+                let to = (from + span - 1).min(now);
                 let window = self.candle_window(instrument, meta, interval, from, to);
                 found.extend(window.await?);
                 from = to + 1;

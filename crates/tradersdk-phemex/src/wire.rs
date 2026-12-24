@@ -409,11 +409,7 @@ pub(crate) fn client_id(row: Row<'_>) -> Option<&str> {
 }
 
 /// An order of any market, from any list.
-pub(crate) fn order(
-    row: Row<'_>,
-    instrument: &Instrument,
-    meta: &Meta,
-) -> ExchangeResult<Order> {
+pub(crate) fn order(row: Row<'_>, instrument: &Instrument, meta: &Meta) -> ExchangeResult<Order> {
     let raw = row.need_text(&["ordStatus"])?;
     let mut order = Order::new(
         row.need_text(&ORDER_ID)?,
@@ -445,7 +441,9 @@ pub(crate) fn order(
             order.price = positive(row.scaled(&["priceEp"], meta.price_scale)?);
             order.trigger_price = positive(row.scaled(&["stopPxEp"], meta.price_scale)?);
             let coins = |names: &[&str]| -> ExchangeResult<Option<Decimal>> {
-                Ok(row.dec(names)?.map(|count| instrument.from_contracts(count)))
+                Ok(row
+                    .dec(names)?
+                    .map(|count| instrument.from_contracts(count)))
             };
             order.quantity = positive(coins(&["orderQty"])?);
             order.filled = coins(&["cumQty"])?.unwrap_or_default();
@@ -471,10 +469,7 @@ pub(crate) fn order(
                 .unwrap_or_default();
             order.avg_price = positive(row.scaled(&["avgPriceEp"], meta.price_scale)?);
             if order.avg_price.is_none() && !order.filled.is_zero() {
-                let value = row.scaled(
-                    &["cumQuoteQtyEv", "cumQuoteValueEv"],
-                    meta.quote_scale,
-                )?;
+                let value = row.scaled(&["cumQuoteQtyEv", "cumQuoteValueEv"], meta.quote_scale)?;
                 order.avg_price = positive(value.and_then(|value| value.checked_div(order.filled)));
             }
             if let (Some(amount), Some(asset)) = (

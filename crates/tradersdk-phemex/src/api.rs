@@ -92,7 +92,7 @@ impl Api {
             _ => Mode::Write,
         };
         let request = || {
-            let mut request = ApiRequest::new(method.clone(), url.clone());
+            let mut request = ApiRequest::new(method, url.clone());
             if let Some(body) = &body {
                 request = request.json(body.clone());
             }
@@ -184,9 +184,17 @@ fn kind(code: i64) -> ErrorKind {
         403 | 11022 => ErrorKind::PermissionDenied,
         429 => ErrorKind::RateLimited,
         10002 => ErrorKind::OrderNotFound,
-        11001 | 11003 | 11005 | 11010 | 11095..=11097 | 11100 | 11101 | 11105 | 11106 | 116 | 117 => {
-            ErrorKind::InsufficientFunds
-        }
+        11001
+        | 11003
+        | 11005
+        | 11010
+        | 11095..=11097
+        | 11100
+        | 11101
+        | 11105
+        | 11106
+        | 116
+        | 117 => ErrorKind::InsufficientFunds,
         11027 | 11028 => ErrorKind::SymbolNotFound,
         11053..=11058 | 11111 | 11114 | 11115 => ErrorKind::InvalidOrder,
         _ => ErrorKind::OrderRejected,
@@ -202,19 +210,43 @@ mod tests {
     #[test]
     fn signs_the_requests_of_the_documentation() {
         assert_eq!(
-            sign("test-secret", "/accounts/accountPositions", "currency=BTC", 1575735514, ""),
+            sign(
+                "test-secret",
+                "/accounts/accountPositions",
+                "currency=BTC",
+                1575735514,
+                ""
+            ),
             "67d89b9219c70d257edbb084c147b965e3bf6b420c19a5a9366b50a05f6ca196"
         );
         assert_eq!(
-            sign("test-secret", "/orders/activeList", "ordStatus=New&ordStatus=PartiallyFilled&ordStatus=Untriggered&symbol=BTCUSD", 1575735951, ""),
+            sign(
+                "test-secret",
+                "/orders/activeList",
+                "ordStatus=New&ordStatus=PartiallyFilled&ordStatus=Untriggered&symbol=BTCUSD",
+                1575735951,
+                ""
+            ),
             "efc5ec6ed8efd6c858528330c46179aab784422fb4b02e81c154d704f1517e8a"
         );
         assert_eq!(
-            sign("test-secret", "/orders", "", 1575735514, r#"{"symbol":"BTCUSD","clOrdID":"uuid-1573058952273","side":"Sell","priceEp":93185000,"orderQty":7,"ordType":"Limit","reduceOnly":false,"timeInForce":"GoodTillCancel","takeProfitEp":0,"stopLossEp":0}"#),
+            sign(
+                "test-secret",
+                "/orders",
+                "",
+                1575735514,
+                r#"{"symbol":"BTCUSD","clOrdID":"uuid-1573058952273","side":"Sell","priceEp":93185000,"orderQty":7,"ordType":"Limit","reduceOnly":false,"timeInForce":"GoodTillCancel","takeProfitEp":0,"stopLossEp":0}"#
+            ),
             "71efd44b2b6147f75af8a5199f5dcecdc3f6a39bd1b4ac8442e5b0f0e8ce0171"
         );
         assert_eq!(
-            sign("test-secret", "/g-orders/cancel", "symbol=BTCUSDT&orderID=7310042&posSide=Merged", 1575735514, ""),
+            sign(
+                "test-secret",
+                "/g-orders/cancel",
+                "symbol=BTCUSDT&orderID=7310042&posSide=Merged",
+                1575735514,
+                ""
+            ),
             "81c9e27239172e9712f7354101abb77e2c0d8e5411d4480cbe2ee23e256d96c3"
         );
     }

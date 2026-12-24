@@ -84,7 +84,11 @@ fn read_spot(request: &Request) -> Result<WireOrder, String> {
         Some("ByQuote") => WireAmount::Quote(scaled("quoteQtyEv").ok_or("no quoteQtyEv")?),
         other => return Err(format!("qtyType is {other:?}")),
     };
-    read(&body, amount, scaled("priceEp").map(|price| price.to_string()))
+    read(
+        &body,
+        amount,
+        scaled("priceEp").map(|price| price.to_string()),
+    )
 }
 
 fn row(status: &str) -> Value {

@@ -40,7 +40,11 @@ pub fn rows(rows: Value) -> Answer {
 
 /// What the adapter reads before it can place an order.
 pub fn mount(server: &MockHttp) {
-    server.on("GET", "/public/products", Answer::json(recorded("products")));
+    server.on(
+        "GET",
+        "/public/products",
+        Answer::json(recorded("products")),
+    );
     for (path, name) in [
         ("/md/spot/ticker/24hr", "spot_ticker"),
         ("/md/v3/ticker/24hr", "linear_ticker"),
@@ -78,10 +82,7 @@ pub fn signature(request: &Request, credentials: &Credentials) -> Signature {
     if expiry.parse::<i64>().is_err() {
         return Signature::Wrong("no expiry".into());
     }
-    let text = format!(
-        "{}{}{expiry}{}",
-        request.path, request.query, request.body
-    );
+    let text = format!("{}{}{expiry}{}", request.path, request.query, request.body);
     match signature == hmac_sign(credentials.api_secret.expose(), &text) {
         true => Signature::Valid,
         false => Signature::Wrong(format!("not the signature of {text}")),

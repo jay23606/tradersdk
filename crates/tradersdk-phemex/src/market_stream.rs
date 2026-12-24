@@ -370,7 +370,8 @@ impl Stream {
             if let Some(trades) = trades.as_array() {
                 // The first message lists trades of the past.
                 if message["type"] != "snapshot" {
-                    self.trades(symbol, unit, &message, trades, local_ns).await?;
+                    self.trades(symbol, unit, &message, trades, local_ns)
+                        .await?;
                 }
                 continue;
             }

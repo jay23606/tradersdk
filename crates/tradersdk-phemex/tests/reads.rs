@@ -46,7 +46,10 @@ async fn symbols_resolve_to_the_names_of_the_exchange() {
         assert_eq!(found.native, native, "{symbol}");
     }
     let (_server, spot) = phemex(MarketType::Spot).await;
-    assert_eq!(spot.instrument("BTC/USDT").await.unwrap().native, "sBTCUSDT");
+    assert_eq!(
+        spot.instrument("BTC/USDT").await.unwrap().native,
+        "sBTCUSDT"
+    );
 }
 
 #[tokio::test]
@@ -78,7 +81,10 @@ async fn the_book_and_the_funding_rate_are_read_from_their_recordings() {
     let (server, phemex) = phemex(MarketType::Swap).await;
     public(&server);
     let book = phemex.order_book(SWAP, 5).await.unwrap();
-    assert_eq!((book.asks[0].price, book.asks[0].quantity), (d("49472.1"), d("1.866")));
+    assert_eq!(
+        (book.asks[0].price, book.asks[0].quantity),
+        (d("49472.1"), d("1.866"))
+    );
     assert_eq!(book.bids[0].price, d("49472"));
 
     let rate = phemex.funding_rate(SWAP).await.unwrap();
@@ -195,8 +201,16 @@ async fn spot_balances_are_scaled_by_their_coin() {
 #[tokio::test]
 async fn a_connection_test_signs_a_read() {
     let (server, phemex) = phemex(MarketType::Spot).await;
-    server.on("GET", "/public/time", ok(json!({"serverTime": 1_798_127_996_244_i64})));
-    server.on("GET", "/spot/wallets", refused(401, "401 Request unauthorized"));
+    server.on(
+        "GET",
+        "/public/time",
+        ok(json!({"serverTime": 1_798_127_996_244_i64})),
+    );
+    server.on(
+        "GET",
+        "/spot/wallets",
+        refused(401, "401 Request unauthorized"),
+    );
     let trader: &dyn tradersdk_core::ExchangeTrader = &phemex;
     assert!(trader.test_connection().await.is_err());
     let read = &server.requests_to("GET", "/spot/wallets")[0];
@@ -240,7 +254,11 @@ async fn an_order_is_read_from_a_bare_list() {
 #[tokio::test]
 async fn an_ended_spot_order_is_found_by_its_id() {
     let (server, phemex) = phemex(MarketType::Spot).await;
-    server.on("GET", "/spot/orders/active", refused(10002, "OM_ORDER_NOT_FOUND"));
+    server.on(
+        "GET",
+        "/spot/orders/active",
+        refused(10002, "OM_ORDER_NOT_FOUND"),
+    );
     let ended = json!([{
         "orderID": "a1", "ordStatus": "Filled", "side": "Buy", "ordType": "Market",
         "qtyType": "ByQuote", "quoteQtyEv": 10_000_000_000_i64,
@@ -294,11 +312,17 @@ async fn fills_are_read_over_more_than_one_page() {
     let since = (now - 10 * HOUR_MS) * 1_000;
     let all = phemex.fills(Some(SWAP), Some(since), 1_000).await.unwrap();
     assert_eq!(all.len(), 450);
-    assert_eq!((all[0].fill_id.as_str(), all[449].fill_id.as_str()), ("f449", "f0"));
+    assert_eq!(
+        (all[0].fill_id.as_str(), all[449].fill_id.as_str()),
+        ("f449", "f0")
+    );
 
     let last = phemex.fills(Some(SWAP), None, 300).await.unwrap();
     assert_eq!(last.len(), 300);
-    assert_eq!((last[0].fill_id.as_str(), last[299].fill_id.as_str()), ("f299", "f0"));
+    assert_eq!(
+        (last[0].fill_id.as_str(), last[299].fill_id.as_str()),
+        ("f299", "f0")
+    );
 
     let first = phemex.fills(Some(SWAP), Some(since), 5).await.unwrap();
     assert_eq!(first[0].fill_id, "f449");
@@ -311,6 +335,10 @@ async fn candles_are_read_in_more_than_one_request() {
     let path = "/exchange/public/md/v2/kline/list";
     server.on_fn("GET", path, |request| {
         let (from, to) = (number(&request.query, "from"), number(&request.query, "to"));
+        // As the exchange does, refuse a window that ends in the future.
+        if to > timestamp_ms() / 1_000 + 60 {
+            return refused(30000, "Please double check input arguments");
+        }
         let first = from + (60 - from % 60) % 60;
         let found: Vec<Value> = (first..=to)
             .step_by(60)
@@ -320,9 +348,14 @@ async fn candles_are_read_in_more_than_one_request() {
     });
     let now = timestamp_ms() / 1_000;
     for since in [Some((now - 200_000) * 1_000_000), None] {
-        let found = phemex.candles(SWAP, Interval::M1, since, 2_500).await.unwrap();
+        let found = phemex
+            .candles(SWAP, Interval::M1, since, 2_500)
+            .await
+            .unwrap();
         assert_eq!(found.len(), 2_500);
-        let steps = found.windows(2).all(|two| two[1].open_us - two[0].open_us == 60_000_000);
+        let steps = found
+            .windows(2)
+            .all(|two| two[1].open_us - two[0].open_us == 60_000_000);
         assert!(steps, "a candle is missing or twice");
     }
     assert!(server.requests_to("GET", path).len() >= 6);
@@ -367,5 +400,9 @@ async fn funding_history_is_read_over_more_than_one_page() {
         assert!(steps, "a rate is missing or twice");
     }
     let asked = &server.requests_to("GET", path)[0];
-    assert!(asked.query.starts_with("symbol=.BTCUSDTFR8H&limit=100"), "{}", asked.query);
+    assert!(
+        asked.query.starts_with("symbol=.BTCUSDTFR8H&limit=100"),
+        "{}",
+        asked.query
+    );
 }

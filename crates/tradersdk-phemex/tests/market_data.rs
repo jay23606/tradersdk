@@ -103,25 +103,37 @@ async fn each_market_asks_for_its_own_channels() {
             MarketType::Swap,
             SWAP,
             None,
-            [("trade_p", json!(["BTCUSDT"])), ("orderbook_p", json!(["BTCUSDT", true]))],
+            [
+                ("trade_p", json!(["BTCUSDT"])),
+                ("orderbook_p", json!(["BTCUSDT", true])),
+            ],
         ),
         (
             MarketType::Swap,
             SWAP,
             Some(7),
-            [("trade_p", json!(["BTCUSDT"])), ("orderbook_p", json!(["BTCUSDT", false, 10]))],
+            [
+                ("trade_p", json!(["BTCUSDT"])),
+                ("orderbook_p", json!(["BTCUSDT", false, 10])),
+            ],
         ),
         (
             MarketType::Swap,
             INVERSE,
             None,
-            [("trade", json!(["BTCUSD"])), ("orderbook", json!(["BTCUSD", false, 30]))],
+            [
+                ("trade", json!(["BTCUSD"])),
+                ("orderbook", json!(["BTCUSD", false, 30])),
+            ],
         ),
         (
             MarketType::Spot,
             SPOT,
             Some(500),
-            [("trade", json!(["sBTCUSDT"])), ("orderbook", json!(["sBTCUSDT", false, 30]))],
+            [
+                ("trade", json!(["sBTCUSDT"])),
+                ("orderbook", json!(["sBTCUSDT", false, 30])),
+            ],
         ),
     ] {
         let server = server("").await;
@@ -144,12 +156,18 @@ async fn a_book_is_a_snapshot_and_its_updates() {
     server.1.push(linear("incremental", 110, "", "102"));
 
     let first = book(&mut events).await;
-    assert_eq!((first.kind, first.last_seq), (BookUpdateKind::Snapshot, Some(100)));
+    assert_eq!(
+        (first.kind, first.last_seq),
+        (BookUpdateKind::Snapshot, Some(100))
+    );
     assert_eq!((first.bids[0].price, first.bids[0].quantity), (99.0, 1.5));
     assert_eq!(first.ts_exchange_ms, 1_700_000_000_000);
     assert!(first.ts_local_ns > 0);
     let second = book(&mut events).await;
-    assert_eq!((second.kind, second.prev_seq, second.last_seq), (BookUpdateKind::Delta, Some(100), Some(105)));
+    assert_eq!(
+        (second.kind, second.prev_seq, second.last_seq),
+        (BookUpdateKind::Delta, Some(100), Some(105))
+    );
     let third = book(&mut events).await;
     assert_eq!((third.prev_seq, third.last_seq), (Some(105), Some(110)));
 }
@@ -176,13 +194,19 @@ async fn a_broken_book_is_asked_for_again() {
             .until("a new subscription", |socket| requests(socket).len() == 4)
             .await;
         let asked = requests(&server.1);
-        assert_eq!(asked[2], ("orderbook_p.unsubscribe".to_owned(), json!(["BTCUSDT"])));
+        assert_eq!(
+            asked[2],
+            ("orderbook_p.unsubscribe".to_owned(), json!(["BTCUSDT"]))
+        );
         assert_eq!(asked[3], asked[1]);
         // Updates of the old subscription are dropped until the snapshot.
         server.1.push(linear("incremental", 130, "99", ""));
         server.1.push(linear("snapshot", 140, "99", "101"));
         let fresh = book(&mut events).await;
-        assert_eq!((fresh.kind, fresh.last_seq), (BookUpdateKind::Snapshot, Some(140)));
+        assert_eq!(
+            (fresh.kind, fresh.last_seq),
+            (BookUpdateKind::Snapshot, Some(140))
+        );
     }
 }
 
@@ -193,7 +217,10 @@ async fn a_lost_connection_is_told_and_made_again() {
     server.1.push(linear("snapshot", 100, "99", "101"));
     book(&mut events).await;
     server.1.disconnect();
-    assert!(matches!(next(&mut events).await, MarketDataEvent::Reconnected { .. }));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Reconnected { .. }
+    ));
     server
         .1
         .until("both again", |socket| requests(socket).len() == 4)
@@ -211,14 +238,22 @@ async fn a_lost_connection_is_told_and_made_again() {
 async fn trades_come_oldest_first_and_without_history() {
     let server = server("").await;
     let mut events = subscribed(&server, MarketType::Spot, SPOT, None).await;
-    let message = |kind: &str, rows: Value| {
-        json!({"symbol": "sBTCUSDT", "type": kind, "sequence": 7, "trades": rows})
-    };
+    let message = |kind: &str, rows: Value| json!({"symbol": "sBTCUSDT", "type": kind, "sequence": 7, "trades": rows});
     let old = json!([[1_000_000, "Buy", 4_900_000_000_000_i64, 1]]);
     server.1.push(message("snapshot", old));
     let new = json!([
-        [1_700_000_000_002_000_000_i64, "Sell", 4_950_000_000_000_i64, 200_000],
-        [1_700_000_000_001_000_000_i64, "Buy", 4_940_000_000_000_i64, 100_000],
+        [
+            1_700_000_000_002_000_000_i64,
+            "Sell",
+            4_950_000_000_000_i64,
+            200_000
+        ],
+        [
+            1_700_000_000_001_000_000_i64,
+            "Buy",
+            4_940_000_000_000_i64,
+            100_000
+        ],
     ]);
     server.1.push(message("incremental", new));
     let first = trade(&mut events).await;
