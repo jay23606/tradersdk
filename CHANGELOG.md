@@ -3,6 +3,24 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+Crate versions: bitget 0.2.0.
+### Added
+- `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
+- Bitget: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 500 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#85)
+- Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
+### Changed
+- Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
+- Bitget: an entry is not sent when the leverage cannot be set. (#29)
+- Bitget: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#29)
+### Removed
+- `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
+### Fixed
+- Bitget: orders, cancellations and closing. Bitget refused all of them, because they were sent in the format of another exchange. (#29)
+- Bitget: reduce-only and the side of a hedged account are sent, so a closing order cannot open a position. (#29)
+- Bitget: a spot market buy is sent in the quote currency, as Bitget reads it. (#29)
+- Bitget: order updates have the size, the price and the fill. Before, they were zero. (#29)
+- Bitget: the total and the free balance were swapped, and an error was read as zero. (#30)
+- Bitget: the sign-in message with the key and the passphrase no longer goes to the debug log. (#31)
 
 ## [0.9.1] - 2026-12-24
 ### Fixed
