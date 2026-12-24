@@ -3,15 +3,14 @@
 mod common;
 
 use common::{credentials, futures_order, mount, ok, refused, signature, spot_order};
-use serde_json::json;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
 use tradersdk_core::utils::hmac_sign_base64;
 use tradersdk_core::Credentials;
 use tradersdk_kucoin::KucoinTrader;
 use tradersdk_testkit::{
-    check, EditSubject, Heard, Request, SocketSubject, Subject, WireAmount, WireOrder,
+    check, EditSubject, Heard, HedgeSubject, Request, SocketSubject, Subject, WireAmount, WireOrder,
 };
 
 /// An order as the documentation of both order calls reads it.
@@ -220,6 +219,10 @@ fn swap() -> Subject {
             ("done", OrderStatus::Filled),
             ("teleported", OrderStatus::Unknown),
         ],
+        hedged: Some(HedgeSubject {
+            mount: |server| common::position_mode(server, 1),
+            named: true,
+        }),
         signature,
         socket: Some(SOCKET),
     }
@@ -280,6 +283,7 @@ fn spot() -> Subject {
             ("TRIGGERED", OrderStatus::New),
             ("TELEPORTED", OrderStatus::Unknown),
         ],
+        hedged: None,
         ..swap()
     }
 }

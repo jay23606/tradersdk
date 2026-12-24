@@ -1,6 +1,6 @@
 //! How an adapter is set up: market, credentials, test environment, hosts.
 
-use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
+use crate::error::{ExchangeError, ExchangeResult};
 use crate::models::MarketType;
 use crate::secret::Credentials;
 
@@ -89,15 +89,10 @@ impl ExchangeConfig {
         replace_host(url, self.ws_host.as_deref())
     }
 
-    /// The credentials, or an [`ErrorKind::Authentication`] error.
+    /// The credentials, or an [`ErrorKind::Authentication`](crate::error::ErrorKind::Authentication) error.
     pub fn require_credentials(&self, exchange: &'static str) -> ExchangeResult<&Credentials> {
-        self.credentials.as_ref().ok_or_else(|| {
-            ExchangeError::new(
-                ErrorKind::Authentication,
-                exchange,
-                "this call needs an API key",
-            )
-        })
+        let missing = || ExchangeError::no_credentials(exchange);
+        self.credentials.as_ref().ok_or_else(missing)
     }
 }
 
@@ -113,6 +108,7 @@ fn replace_host(url: &str, host: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorKind;
 
     #[test]
     fn replacement_host_keeps_the_path() {

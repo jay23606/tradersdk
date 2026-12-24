@@ -292,9 +292,7 @@ async fn refusals_are_typed_errors() {
             refused(status, label),
         );
         let error = gate.position_mode(SWAP).await.unwrap_err();
-        // The core reads a 429 itself and keeps the status as the code.
-        let code = if status == 429 { "429" } else { label };
-        assert_eq!((error.kind(), error.code()), (kind, Some(code)));
+        assert_eq!((error.kind(), error.code()), (kind, Some(label)));
     }
 }
 

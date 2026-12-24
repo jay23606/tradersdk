@@ -326,41 +326,47 @@ async fn read(okx: &OkxTrader, call: usize) -> Result<(), tradersdk_core::Exchan
 
 #[tokio::test]
 async fn every_call_reports_a_refusal() {
-    for (answer, kind, code) in [
+    for (answer, kind, code, wait) in [
         (
             refused("50113", "Invalid Sign").with_status(401),
             ErrorKind::Authentication,
             "50113",
+            None,
         ),
         (
-            // The core answers HTTP 429 itself: the status is the code.
+            // The core answers HTTP 429 itself and keeps the code of OKX.
             refused("50011", "Too Many Requests")
                 .with_status(429)
                 .with_header("retry-after", "7"),
             ErrorKind::RateLimited,
-            "429",
+            "50011",
+            Some(Duration::from_secs(7)),
         ),
         (
             refused("50011", "Too Many Requests"),
             ErrorKind::RateLimited,
             "50011",
+            None,
         ),
         (
             refused("51001", "Instrument ID does not exist"),
             ErrorKind::SymbolNotFound,
             "51001",
+            None,
         ),
     ] {
         for call in 0..16 {
             // A fresh trader: a rate limit would hold back the next call.
             let (server, okx) = okx(MarketType::Swap).await;
             okx.instruments().await.unwrap();
+            // The open orders are two requests at once: only one of them fails.
+            server.on("GET", "/api/v5/trade/*", ok(json!([])));
             server.fail_next(answer.clone());
             let error = read(&okx, call).await.unwrap_err();
             assert_eq!(error.kind(), kind, "call {call}: {error}");
             assert_eq!(error.code(), Some(code), "call {call}");
-            if code == "429" {
-                assert_eq!(error.retry_after(), Some(Duration::from_secs(7)));
+            if wait.is_some() {
+                assert_eq!(error.retry_after(), wait, "call {call}");
             }
         }
     }

@@ -100,6 +100,7 @@ struct Inner {
     message: String,
     retry_after: Option<Duration>,
     client_order_id: Option<String>,
+    no_credentials: bool,
 }
 
 impl ExchangeError {
@@ -112,7 +113,17 @@ impl ExchangeError {
             message: message.into(),
             retry_after: None,
             client_order_id: None,
+            no_credentials: false,
         }))
+    }
+
+    /// The call needs an account and the client has no API key. Nothing was
+    /// sent.
+    pub fn no_credentials(exchange: &'static str) -> Self {
+        let message = "this call needs an API key";
+        let mut error = Self::new(ErrorKind::Authentication, exchange, message);
+        error.0.no_credentials = true;
+        error
     }
 
     /// The adapter or the exchange cannot do `what`.
@@ -203,6 +214,12 @@ impl ExchangeError {
     /// [`ErrorKind::OutcomeUnknown`].
     pub fn client_order_id(&self) -> Option<&str> {
         self.0.client_order_id.as_deref()
+    }
+
+    /// Whether the client has no API key at all. A key the exchange refuses is
+    /// [`ErrorKind::Authentication`] too, and not this.
+    pub fn is_no_credentials(&self) -> bool {
+        self.0.no_credentials
     }
 
     /// Whether the same request can be sent again without a risk.

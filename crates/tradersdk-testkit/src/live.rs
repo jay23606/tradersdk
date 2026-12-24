@@ -129,9 +129,13 @@ pub async fn check_public(exchange: &dyn Exchange, symbol: &str) -> String {
                 (ticker.volume_24h, ticker.turnover_24h, ticker.last)
             {
                 // Contracts or a mixed-up pair of fields show here.
-                let ratio = turnover / (volume * last).max(Decimal::new(1, 9));
+                let worth = instrument.notional(volume, last);
+                let ratio = turnover / worth.max(Decimal::new(1, 9));
                 let fits = ratio > Decimal::new(7, 1) && ratio < Decimal::new(14, 1);
-                report.expect(fits, format!("turnover is {ratio} of volume × price"));
+                report.expect(
+                    fits,
+                    format!("turnover is {ratio} of the value of the volume"),
+                );
             }
             report.recent("ticker", ticker.ts_us, now, 10 * MINUTE);
         }
@@ -203,11 +207,12 @@ pub async fn check_public(exchange: &dyn Exchange, symbol: &str) -> String {
             report.line(format!("{open:?}"));
             report.expect(open.quantity > Decimal::ZERO, "no open interest");
             if let (Some(value), Some(price)) = (open.value, price) {
-                let ratio = value / (open.quantity * price).max(Decimal::new(1, 9));
+                let worth = instrument.notional(open.quantity, price);
+                let ratio = value / worth.max(Decimal::new(1, 9));
                 let fits = ratio > Decimal::new(9, 1) && ratio < Decimal::new(11, 1);
                 report.expect(
                     fits,
-                    format!("open interest value is {ratio} of size × price"),
+                    format!("open interest value is {ratio} of the value of its size"),
                 );
             }
         }

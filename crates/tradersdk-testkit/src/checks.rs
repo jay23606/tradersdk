@@ -1,7 +1,7 @@
 //! The checks every adapter must pass.
 
 use crate::bridge::Bridge;
-use crate::subject::{Signature, SocketSubject, Subject, WireAmount, WireOrder};
+use crate::subject::{HedgeSubject, Signature, SocketSubject, Subject, WireAmount, WireOrder};
 use crate::{Answer, Logs, MockHttp, MockWs, Request};
 use rust_decimal::Decimal;
 use std::future::Future;
@@ -25,12 +25,21 @@ struct Case<'a> {
     socket: Option<&'a SocketSubject>,
     /// The order WebSocket refuses every sign-in.
     refusing: bool,
+    /// The account holds a long and a short at once.
+    hedged: Option<&'a HedgeSubject>,
 }
 
 impl Case<'_> {
     fn refusing(self) -> Self {
         Self {
             refusing: true,
+            ..self
+        }
+    }
+
+    fn hedged(self) -> Self {
+        Self {
+            hedged: self.subject.hedged.as_ref(),
             ..self
         }
     }
@@ -75,6 +84,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         subject,
         socket: None,
         refusing: false,
+        hedged: None,
     };
     run! { http "":
         capabilities_are_honest
@@ -104,6 +114,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         subject,
         socket: Some(socket),
         refusing: false,
+        hedged: None,
     };
     run! { socket " over WebSocket":
         market_orders_arrive_as_asked
@@ -160,6 +171,9 @@ impl<'a> Stand<'a> {
     ) -> Result<Stand<'a>, String> {
         let server = MockHttp::start().await;
         (subject.mount)(&server);
+        if let Some(hedged) = subject.hedged {
+            (hedged.mount)(&server);
+        }
         let (method, path) = subject.order;
         server.on_fn(method, path, subject.accepted);
         let bridge = match subject.socket {
@@ -527,12 +541,18 @@ async fn reducing_orders_say_so(subject: Case<'_>) -> Outcome {
 }
 
 async fn both_sides_of_a_hedged_account_are_named(subject: Case<'_>) -> Outcome {
+    let case = subject.hedged();
+    let stand = Stand::unopened(case).await?;
+    let sides = stand.exchange.order_rules().position_side;
+    ensure(sides == case.hedged.is_some(), || {
+        format!("position_side is {sides} in the order rules, Subject::hedged says otherwise")
+    })?;
+    let Some(hedged) = case.hedged else {
+        return Ok(());
+    };
     for position in [PositionSide::Long, PositionSide::Short] {
         for closing in [false, true] {
-            let stand = Stand::new(subject).await?;
-            if !stand.exchange.order_rules().position_side {
-                return Ok(());
-            }
+            let stand = Stand::new(case).await?;
             let side = match (position, closing) {
                 (PositionSide::Long, false) | (PositionSide::Short, true) => OrderSide::Buy,
                 _ => OrderSide::Sell,
@@ -544,11 +564,11 @@ async fn both_sides_of_a_hedged_account_are_named(subject: Case<'_>) -> Outcome 
             let (wire, _) = stand.place(&request).await?;
             let what = format!("{position} with closing={closing}: ");
             same(&format!("{what}the side"), wire.side, side)?;
-            same(
-                &format!("{what}the position"),
-                wire.position,
-                Some(position),
-            )?;
+            let named = hedged.named.then_some(position);
+            same(&format!("{what}the position"), wire.position, named)?;
+            if !hedged.named {
+                same(&format!("{what}reduce only"), wire.reduce_only, closing)?;
+            }
         }
     }
     Ok(())

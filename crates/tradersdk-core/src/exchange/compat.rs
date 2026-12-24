@@ -42,6 +42,14 @@ impl<T: Exchange + 'static> ExchangeTrader for T {
 
     async fn test_connection(&self) -> Result<bool> {
         self.server_time_us().await?;
+        if Exchange::capabilities(self).has(Capability::Balances) {
+            // Only a signed call shows that the key works.
+            if let Err(error) = self.balances().await {
+                if !error.is_no_credentials() {
+                    return Err(error.into());
+                }
+            }
+        }
         Ok(true)
     }
 

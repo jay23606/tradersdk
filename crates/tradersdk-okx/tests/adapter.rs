@@ -10,7 +10,8 @@ use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 use tradersdk_core::Credentials;
 use tradersdk_okx::OkxTrader;
 use tradersdk_testkit::{
-    check, credentials, EditSubject, Heard, Request, SocketSubject, Subject, WireAmount, WireOrder,
+    check, credentials, EditSubject, Heard, HedgeSubject, Request, SocketSubject, Subject,
+    WireAmount, WireOrder,
 };
 
 const CREATE: (&str, &str) = ("POST", ORDER);
@@ -233,6 +234,13 @@ fn swap() -> Subject {
             server.on("GET", ORDER, ok(json!([order("7310042", state)])));
         },
         statuses: STATUSES,
+        hedged: Some(HedgeSubject {
+            mount: |server| {
+                let config = ok(common::account_config("long_short_mode"));
+                server.on("GET", "/api/v5/account/config", config);
+            },
+            named: true,
+        }),
         signature,
         socket: Some(SOCKET),
     }
@@ -250,6 +258,7 @@ fn spot() -> Subject {
             row["instType"] = json!("SPOT");
             server.on("GET", ORDER, ok(json!([row])));
         },
+        hedged: None,
         ..swap()
     }
 }

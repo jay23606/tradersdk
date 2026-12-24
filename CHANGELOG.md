@@ -8,6 +8,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Binance, Bitget, Bybit, Gate, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
+- `ExchangeError::is_no_credentials` tells a client without an API key from one whose key the exchange refuses. (#121)
+- For authors of adapters: `Subject::hedged` in the test kit describes an account with a long and a short at once, and the live check knows contracts whose size is in the quote currency. (#120)
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
 - Bitget: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 500 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#85)
 - Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
@@ -19,6 +21,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - OKX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#84)
 ### Changed
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
+- `test_connection` of the exchanges behind the new `Exchange` trait tries the API key with one signed read. Before, it asked for the time only, so a wrong key passed. Without a key it still checks the connection alone. (#121)
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
 - Bitget: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#29)
@@ -47,6 +50,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 ### Fixed
 - A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
 - `LocalBook` takes the updates of an exchange that names the update before each one and leaves holes between the numbers, as Bitget does. Before, it refused all of them, and the book stayed as it was in its first snapshot. (#123)
+- A rate limit keeps the code and the message of the exchange, and the longer of the two times to wait. Before, only the HTTP status was left. (#121)
 - Bitget: orders, cancellations and closing. Bitget refused all of them, because they were sent in the format of another exchange. (#29)
 - Bitget: reduce-only and the side of a hedged account are sent, so a closing order cannot open a position. (#29)
 - Bitget: a spot market buy is sent in the quote currency, as Bitget reads it. (#29)

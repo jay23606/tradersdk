@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus};
 use tradersdk_gate::GateTrader;
 use tradersdk_testkit::{
-    check, credentials, failures, Answer, EditSubject, Request, Subject, WireAmount, WireOrder,
+    check, credentials, Answer, EditSubject, HedgeSubject, Request, Subject, WireAmount, WireOrder,
 };
 
 /// `open`, every `finish_as` of a contract order and one that Gate does not have
@@ -157,6 +157,15 @@ fn swap() -> Subject {
             server.on("GET", &path("/futures/usdt/orders/7310042"), answer);
         },
         statuses: STATUSES,
+        // An order takes no side of a position: the sign of its size and
+        // `reduce_only` choose it.
+        hedged: Some(HedgeSubject {
+            mount: |server| {
+                let account = Answer::json(common::account(true));
+                server.on("GET", &path("/futures/usdt/accounts"), account);
+            },
+            named: false,
+        }),
         signature,
         socket: Some(SOCKET),
     }
@@ -193,21 +202,14 @@ fn spot() -> Subject {
             server.on("GET", &path("/spot/orders/7310042"), Answer::json(row));
         },
         statuses: SPOT_STATUSES,
+        hedged: None,
         ..swap()
     }
 }
 
-/// Gate takes no side of a position with an order: in hedge mode the sign of the
-/// size and `reduce_only` choose it, which `a_hedged_account_is_named_by_the_sign`
-/// in `trading.rs` checks. The testkit expects the side in the request.
 #[tokio::test]
 async fn perpetuals_pass() {
-    let found = failures(&swap()).await;
-    let left: Vec<_> = found
-        .iter()
-        .filter(|failure| !failure.starts_with("both_sides_of_a_hedged_account_are_named"))
-        .collect();
-    assert!(left.is_empty(), "{left:#?}");
+    check(&swap()).await;
 }
 
 #[tokio::test]
