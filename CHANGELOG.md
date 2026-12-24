@@ -23,6 +23,7 @@ Crate versions: bitget 0.2.0, kucoin 0.2.0.
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
 ### Fixed
+- A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
 - Bitget: orders, cancellations and closing. Bitget refused all of them, because they were sent in the format of another exchange. (#29)
 - Bitget: reduce-only and the side of a hedged account are sent, so a closing order cannot open a position. (#29)
 - Bitget: a spot market buy is sent in the quote currency, as Bitget reads it. (#29)

@@ -21,6 +21,8 @@ struct Fake {
     market: MarketType,
     rules: OrderRules,
     cache: InstrumentCache,
+    /// Whether the instrument trades normally.
+    active: bool,
     positions: Vec<Position>,
     leverage: ExchangeResult<()>,
     /// `None`: this exchange does not tell its mode.
@@ -48,6 +50,7 @@ impl Fake {
                 ..OrderRules::BASIC
             },
             cache: InstrumentCache::new(),
+            active: true,
             positions: Vec::new(),
             leverage: Ok(()),
             mode: None,
@@ -144,7 +147,7 @@ impl Exchange for Fake {
     }
 
     async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>> {
-        Ok(vec![match self.market {
+        let mut instrument = match self.market {
             MarketType::Spot => Instrument::spot("BTCUSDT", "BTC", "USDT")
                 .with_sizes(d("0.1"), Some(d("0.1")), None)
                 .with_tick(d("0.5")),
@@ -152,7 +155,9 @@ impl Exchange for Fake {
                 .with_contract_size(d("0.01"))
                 .with_lots(d("1"), Some(d("1")), Some(d("1000")))
                 .with_tick(d("0.5")),
-        }])
+        };
+        instrument.active = self.active;
+        Ok(vec![instrument])
     }
 
     async fn server_time_us(&self) -> ExchangeResult<i64> {
@@ -451,6 +456,37 @@ async fn closing_covers_both_sides_and_the_largest_order() {
 
     let error = Exchange::close_position(&Fake::swap(), "BTCUSDT", None).await;
     assert_eq!(error.unwrap_err().kind(), ErrorKind::PositionNotFound);
+}
+
+#[tokio::test]
+async fn a_contract_before_its_delisting_can_only_be_closed() {
+    for hedged in [false, true] {
+        let mut fake = Fake::swap().position(PositionSide::Long, "2", hedged);
+        fake.active = false;
+        let closed = Exchange::close_position(&fake, "BTCUSDT", None)
+            .await
+            .unwrap();
+        assert!(closed.iter().all(|order| order.result.is_ok()));
+        assert_eq!(fake.sent().len(), 1, "hedged: {hedged}");
+    }
+
+    let mut fake = Fake::swap();
+    fake.active = false;
+    let order = |side| OrderRequest::market("BTCUSDT", side, Amount::Base(d("1")));
+    let long = |side| order(side).position_side(PositionSide::Long);
+    // The side of the position already says that this order closes.
+    fake.place_order(&long(OrderSide::Sell)).await.unwrap();
+    assert_eq!(fake.sent().len(), 1);
+
+    for opens in [
+        order(OrderSide::Buy),
+        order(OrderSide::Sell),
+        long(OrderSide::Buy),
+    ] {
+        let error = fake.place_order(&opens).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+    }
+    assert_eq!(fake.sent().len(), 1, "nothing else is sent");
 }
 
 #[tokio::test]

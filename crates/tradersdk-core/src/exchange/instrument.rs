@@ -165,7 +165,8 @@ pub struct Instrument {
     pub min_notional: Option<Decimal>,
     /// Highest leverage.
     pub max_leverage: Option<u32>,
-    /// Whether the instrument trades now.
+    /// Whether the instrument trades normally. When it does not, only orders
+    /// that reduce a position are sent.
     pub active: bool,
 }
 

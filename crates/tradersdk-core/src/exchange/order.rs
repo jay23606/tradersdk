@@ -605,7 +605,12 @@ pub(super) fn prepare(
     let order_type = request.order_type;
     let is_swap = instrument.kind != InstrumentKind::Spot;
 
-    if !instrument.active {
+    let closes_named_side = matches!(
+        (request.position_side, request.side),
+        (Some(PositionSide::Long), OrderSide::Sell) | (Some(PositionSide::Short), OrderSide::Buy)
+    );
+    // Before a delisting exchanges take orders that reduce a position.
+    if !instrument.active && !request.reduce_only && !closes_named_side {
         return Err(invalid(format!("{symbol} does not trade now")));
     }
     if !rules.accepts(order_type) {
