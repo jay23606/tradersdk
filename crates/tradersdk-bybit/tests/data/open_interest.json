@@ -1,0 +1,23 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "symbol": "BTCUSDT",
+    "category": "linear",
+    "list": [
+      {
+        "openInterest": "67174.96799999",
+        "singleOpenInterest": "33587.484",
+        "timestamp": "1798084800000"
+      },
+      {
+        "openInterest": "67435.55700000",
+        "singleOpenInterest": "33717.779",
+        "timestamp": "1798081200000"
+      }
+    ],
+    "nextPageCursor": "lastid%3D37709248%26lasttime%3D1798081200"
+  },
+  "retExtInfo": {},
+  "time": 1798085402382
+}

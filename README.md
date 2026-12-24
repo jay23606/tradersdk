@@ -110,11 +110,16 @@ three separate orders.
 
 ## The new trait: `Exchange`
 
-`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. No adapter has moved yet.
+`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Bybit has moved. For the others `create_exchange` returns `Unsupported`.
 
 ```rust
-use tradersdk::exchange::{Amount, Exchange, ExitTrigger, OrderRequest};
-use tradersdk::{ErrorKind, ExchangeResult, OrderSide};
+use tradersdk::exchange::{Amount, Exchange, ExchangeConfig, ExitTrigger, OrderRequest};
+use tradersdk::{create_exchange, Credentials, ErrorKind, ExchangeResult, MarketType, OrderSide};
+
+fn connect(key: &str, secret: &str) -> ExchangeResult<std::sync::Arc<dyn Exchange>> {
+    let config = ExchangeConfig::new(MarketType::Swap).credentials(Credentials::new(key, secret));
+    create_exchange("bybit", config)
+}
 
 async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
     let size = Amount::Base("0.01".parse().expect("a number"));
@@ -144,7 +149,7 @@ or pick individual crates to keep your build lean.
 | Crate | Purpose |
 |---|---|
 | `tradersdk-core` | The `Exchange` and `ExchangeTrader` traits, instruments and order checks, shared models, the HTTP and WebSocket clients of the adapters |
-| `tradersdk-providers` | Exchange registry and the `create_trader` factory |
+| `tradersdk-providers` | Exchange registry and the factories `create_exchange` and `create_trader` |
 | `tradersdk-<exchange>` | One crate per exchange adapter (19 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
 | `tradersdk-proxy` | Proxy rotation with cooldown, request scheduling |
@@ -232,6 +237,8 @@ for change in detector.detect_changes(fetch_markets().await?) {
 `tradersdk-testkit` runs one list of checks against every adapter that implements `Exchange`: side, size and price of an order as the exchange reads them, contracts against coins, reduce-only and hedge mode, a refused order, a lost answer, a rate limit, an unknown status, signatures, and no secrets in logs and errors. The adapter talks to a local server, so no key and no network are needed.
 
 A test describes the exchange in a `Subject`, written from its documentation, and calls `check(&subject).await`. [`crates/tradersdk-testkit/tests/toy.rs`](crates/tradersdk-testkit/tests/toy.rs) is a complete small example. `live::check_public` reads the public endpoints of the real exchange; run such tests by hand with `cargo test -p <crate> -- --ignored --nocapture`.
+
+[docs/ADAPTERS.md](docs/ADAPTERS.md) says how an adapter is written; `crates/tradersdk-bybit` is the reference.
 
 ## Adapter test server
 

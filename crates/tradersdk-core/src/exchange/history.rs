@@ -147,7 +147,11 @@ mod tests {
         let entries = [5, 350_000_000, 999_000_000];
         let (found, asked) = read(&entries, 10, 0, 10).await;
         assert_eq!(found, entries);
-        assert_eq!(asked.len(), 11, "1000 s in windows of 100 s and the last moment");
+        assert_eq!(
+            asked.len(),
+            11,
+            "1000 s in windows of 100 s and the last moment"
+        );
         assert!(asked
             .windows(2)
             .all(|pair| pair[1].start_us == pair[0].end_us + 1));

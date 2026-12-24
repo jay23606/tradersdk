@@ -2,7 +2,8 @@
 //!
 //! Single import point for all exchange adapters. Provides:
 //! - `ExchangeCredentials` for API authentication
-//! - `create_trader()` factory function
+//! - `create_exchange()`, the factory for the [`Exchange`](exchange::Exchange) interface
+//! - `create_trader()`, the factory for the old `ExchangeTrader` interface
 //! - `supported_exchanges()` to list available exchanges
 //! - Feature-gated re-exports of individual exchange crates
 
@@ -72,6 +73,7 @@ pub use tradersdk_ourbit as ourbit;
 
 use anyhow::Result;
 use std::sync::Arc;
+use tradersdk_core::exchange::{Exchange, ExchangeConfig};
 use tradersdk_core::models::MarketType;
 
 /// Exchange credentials for API authentication. `Debug` hides the key, the
@@ -119,6 +121,33 @@ impl ExchangeCredentials {
     pub fn with_testnet(mut self, testnet: bool) -> Self {
         self.testnet = testnet;
         self
+    }
+}
+
+/// Connect to an exchange through the [`Exchange`] interface. Public calls need no
+/// credentials.
+///
+/// Adapters move to this interface one at a time. Bybit has moved.
+///
+/// # Errors
+///
+/// [`ErrorKind::Unsupported`] for an unknown name, for an adapter that has only
+/// the old interface so far (use [`create_trader`]), and for a test account where
+/// the exchange has no test environment.
+pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>> {
+    let name = name.to_lowercase();
+    match name.as_str() {
+        #[cfg(feature = "bybit")]
+        "bybit" => Ok(Arc::new(bybit::BybitTrader::with_config(config)?)),
+
+        name => {
+            let market = config.market_type;
+            let message = match supported_exchanges().contains(&name) {
+                true => format!("{name} {market} has only the old interface, see create_trader"),
+                false => format!("no exchange with the name {name:?}"),
+            };
+            Err(ExchangeError::unsupported("tradersdk", message))
+        }
     }
 }
 
@@ -394,6 +423,25 @@ mod tests {
         for secret in ["AAAA", "BBBB", "CCCC"] {
             assert!(!text.contains(secret), "{text}");
         }
+    }
+
+    #[test]
+    fn exchanges_are_created_by_name() {
+        let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
+        for name in supported_exchanges() {
+            match create(name) {
+                Ok(exchange) => assert_eq!(exchange.name(), name),
+                Err(error) => {
+                    assert_eq!(error.kind(), ErrorKind::Unsupported);
+                    assert!(error.message().contains("create_trader"), "{error}");
+                }
+            }
+        }
+        #[cfg(feature = "bybit")]
+        assert!(create("Bybit").is_ok());
+        let error = create("nowhere").err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        assert!(error.message().contains("nowhere"), "{error}");
     }
 
     #[test]

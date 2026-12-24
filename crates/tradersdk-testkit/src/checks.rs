@@ -508,13 +508,17 @@ async fn cancels_name_the_order(subject: &Subject) -> Outcome {
         };
         same("the error", error.kind(), ErrorKind::OrderNotFound)?;
         let requests = stand.server.requests_to(method, path);
-        let [request] = requests.as_slice() else {
-            return Err(format!("{} cancel requests instead of one", requests.len()));
-        };
-        let sent = [&request.query, &request.body].map(|part| part.contains(id.as_str()));
-        ensure(sent.contains(&true), || {
-            format!("{id:?} is not in the request {request:?}")
-        })?;
+        same(
+            "the cancel requests",
+            requests.len(),
+            subject.cancel_requests,
+        )?;
+        for request in requests {
+            let sent = [&request.query, &request.body].map(|part| part.contains(id.as_str()));
+            ensure(sent.contains(&true), || {
+                format!("{id:?} is not in the request {request:?}")
+            })?;
+        }
     }
     Ok(())
 }

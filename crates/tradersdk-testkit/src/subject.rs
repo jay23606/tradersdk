@@ -48,6 +48,9 @@ pub struct Subject {
     pub cancel: (&'static str, &'static str),
     /// The answer to the cancel of an order that does not exist.
     pub cancel_unknown: fn() -> Answer,
+    /// How many requests that cancel takes: 1, or more on an exchange that looks
+    /// for an order among one kind of orders at a time.
+    pub cancel_requests: usize,
     /// Mount an order with a given status for `Exchange::order`.
     pub mount_order: fn(&MockHttp, &str),
     /// Every status in the documentation and its meaning, and one the exchange

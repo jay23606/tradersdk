@@ -1,15 +1,16 @@
-//! Bybit exchange adapter.
+//! Bybit adapter for tradersdk: the unified account over the v5 API, spot and
+//! USDT or USDC perpetuals.
+//!
+//! [`BybitTrader`] implements [`Exchange`](tradersdk_core::exchange::Exchange),
+//! [`MarketStreamService`] streams public trades and order books.
 
-pub mod config;
-pub mod helpers;
-// The historical private implementation is retained for its internal tests;
-// the public adapter is `trader::BybitTrader` below.
-#[allow(dead_code)]
-mod client;
-pub mod models;
-pub mod services;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
 mod trader;
+mod wire;
 
-pub use models::*;
-pub use services::{MarketStreamService, RestService, UserDataService, WsTradingService};
+pub use market_stream::MarketStreamService;
 pub use trader::BybitTrader;
