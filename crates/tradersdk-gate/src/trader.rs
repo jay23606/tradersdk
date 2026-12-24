@@ -37,6 +37,7 @@ const SPOT: Capabilities = Capabilities::of(&[
     Capability::OrderHistory,
     Capability::Fills,
     Capability::AccountEvents,
+    Capability::ConnectOrders,
 ]);
 
 const SWAP: Capabilities = SPOT.with(&[
@@ -112,6 +113,11 @@ struct OpenPair {
 /// - Sizes of inverse contracts are US dollars.
 /// - The margin mode and leverage belong to a contract, the position mode to all
 ///   contracts of a settlement coin.
+/// - Orders are placed, changed and cancelled by id over the order WebSocket
+///   when it is open, and over HTTP when it is not. `connect_orders` opens that
+///   of the spot market or of the USDT contracts. Contracts of another coin have
+///   their own, which opens with their first order: that order goes over HTTP.
+///   `cancel_all_orders`, leverage and all reading stay on HTTP.
 #[derive(Clone)]
 pub struct GateTrader {
     api: Api,
@@ -348,6 +354,12 @@ impl GateTrader {
         one_done(self.api.send(&call).await?).map(drop)
     }
 
+    /// The settlement coin whose order WebSocket takes orders of the instrument:
+    /// `None` on the spot market.
+    fn socket_settle(&self, instrument: &Instrument) -> Option<String> {
+        self.swap().then(|| settle_of(instrument))
+    }
+
     async fn delete_one(&self, instrument: &Instrument, id: &str) -> ExchangeResult<()> {
         let id = percent_encode(id);
         let call = match self.market_type() {
@@ -575,6 +587,13 @@ fn contract_change(size: Option<Value>, price: Option<Decimal>) -> Value {
         change["price"] = json!(plain(price));
     }
     change
+}
+
+/// What the order WebSocket is asked about one order: it names the order in the
+/// request, where the HTTP API has it in the path or calls it `id`.
+fn by_order_id(mut param: Value, id: &str) -> Value {
+    param["order_id"] = json!(id);
+    param
 }
 
 /// A spot order to cancel. A contract order is named by its id alone.
@@ -899,26 +918,29 @@ impl Exchange for GateTrader {
         let unreadable = |error: ExchangeError| {
             ExchangeError::new(ErrorKind::OutcomeUnknown, NAME, error.to_string())
         };
-        let (mut ack, answer) = match self.market_type() {
-            MarketType::Spot => {
-                let call = Call::post("/spot/orders").body(spot_order(order));
-                let row: Value = self.api.send(&call).await?;
-                let placed =
-                    Placed::deserialize(&row).map_err(|error| unreadable(invalid_answer(error)))?;
-                let read = SpotOrder::deserialize(row).ok();
-                let ack = OrderAck::new(order, placed.id);
-                (ack, read.and_then(|row| row.order(names).ok()))
-            }
-            MarketType::Swap => {
-                let path = format!("/futures/{}/orders", settle_of(&order.instrument));
-                let call = Call::post(path).body(contract_order(order)?);
-                let row: Value = self.api.send(&call).await?;
-                let placed =
-                    Placed::deserialize(&row).map_err(|error| unreadable(invalid_answer(error)))?;
-                let read = ContractOrder::deserialize(row).ok();
-                let ack = OrderAck::new(order, placed.id);
-                (ack, read.and_then(|row| row.order(names).ok()))
-            }
+        let settle = self.socket_settle(&order.instrument);
+        let (body, path) = match &settle {
+            None => (spot_order(order), "/spot/orders".to_owned()),
+            Some(settle) => (contract_order(order)?, format!("/futures/{settle}/orders")),
+        };
+        let over_socket = self
+            .api
+            .over_socket(settle.as_deref(), "order_place", &body)
+            .await;
+        let row: Value = match over_socket {
+            Some(answer) => answer?,
+            None => self.api.send(&Call::post(path).body(body)).await?,
+        };
+        let placed =
+            Placed::deserialize(&row).map_err(|error| unreadable(invalid_answer(error)))?;
+        let mut ack = OrderAck::new(order, placed.id);
+        let answer = match self.market_type() {
+            MarketType::Spot => SpotOrder::deserialize(row)
+                .ok()
+                .and_then(|row| row.order(names).ok()),
+            MarketType::Swap => ContractOrder::deserialize(row)
+                .ok()
+                .and_then(|row| row.order(names).ok()),
         };
         if let Some(answer) = answer {
             ack.status = answer.status;
@@ -961,8 +983,15 @@ impl Exchange for GateTrader {
                 return refuse("Gate changes the size or the price of a spot order".to_owned());
             }
             let change = spot_change(&instrument, &value, size, price);
-            let call = Call::post("/spot/amend_batch_orders").body(json!([change]));
-            return one_done(self.api.send(&call).await?)?.ack(&asked);
+            let over_socket = self.api.over_socket(None, "order_amend", &change).await;
+            let changed: Changed = match over_socket {
+                Some(answer) => answer?,
+                None => {
+                    let call = Call::post("/spot/amend_batch_orders").body(json!([change]));
+                    one_done(self.api.send(&call).await?)?
+                }
+            };
+            return changed.ack(&asked);
         }
         let size = match size {
             // The new size needs the sign of the order.
@@ -977,18 +1006,40 @@ impl Exchange for GateTrader {
             None => None,
         };
         let body = contract_change(size, price);
-        let path = format!(
-            "/futures/{}/orders/{}",
-            settle_of(&instrument),
-            percent_encode(&value)
-        );
-        let changed: Changed = self.api.send(&Call::put(path).body(body)).await?;
+        let settle = settle_of(&instrument);
+        let named = by_order_id(body.clone(), &value);
+        let over_socket = self
+            .api
+            .over_socket(Some(&settle), "order_amend", &named)
+            .await;
+        let changed: Changed = match over_socket {
+            Some(answer) => answer?,
+            None => {
+                let id = percent_encode(&value);
+                let path = format!("/futures/{settle}/orders/{id}");
+                self.api.send(&Call::put(path).body(body)).await?
+            }
+        };
         changed.ack(&asked)
     }
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
         let instrument = self.instrument(symbol).await?;
         let value = sent_id(id);
+        let settle = self.socket_settle(&instrument);
+        let param = match &settle {
+            None => json!({ "currency_pair": instrument.native }),
+            Some(_) => json!({}),
+        };
+        let param = by_order_id(param, &value);
+        // The single cancel of the socket takes your id as well as that of Gate.
+        let over_socket = self
+            .api
+            .over_socket::<Value>(settle.as_deref(), "order_cancel", &param)
+            .await;
+        if let Some(answer) = over_socket {
+            return answer.map(drop);
+        }
         let listed = self.cancel_listed(&instrument, &value).await;
         let refused = match (&listed, id) {
             (Err(error), OrderId::Client(_)) => {
@@ -1011,6 +1062,10 @@ impl Exchange for GateTrader {
             }
             other => other,
         }
+    }
+
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        self.api.connect_orders().await
     }
 
     async fn cancel_all_orders(&self, symbol: Option<&str>) -> ExchangeResult<()> {
