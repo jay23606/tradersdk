@@ -1,10 +1,12 @@
-//! KuCoin exchange adapter.
-//!
-//! This module provides trading functionality for the KuCoin exchange.
-//! Supports both Spot and Futures (USDT-M perpetual) markets.
-//!
-//! KuCoin API requires passphrase in addition to API key and secret for authentication.
+//! KuCoin adapter: spot and perpetual futures.
 
-mod client;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
+mod trader;
+mod wire;
 
-pub use client::KucoinTrader;
+pub use market_stream::MarketStreamService;
+pub use trader::KucoinTrader;

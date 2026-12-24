@@ -3,17 +3,25 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: bitget 0.2.0.
+Crate versions: bitget 0.2.0, kucoin 0.2.0.
 ### Added
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
 - Bitget: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 500 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#85)
 - Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
+- `create_exchange("kucoin", ..)`: spot pairs and perpetual futures in USDT, USDC and coins, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits on spot, leverage, margin mode, position mode and an account stream with orders and fills. Not run on a real account yet: #118. (#32, #33)
+- KuCoin: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. Without keys a spot book starts from the best 100 levels, because KuCoin gives the full one to signed requests only. (#86)
 ### Changed
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
 - Bitget: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#29)
+- KuCoin: a take profit and a stop loss travel with the futures entry. Before, both were ignored. (#32)
+- KuCoin: an entry is not sent when the leverage cannot be applied. (#32)
+- KuCoin: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#32)
+- KuCoin: a cancellation that failed is an error. Before, it was `Ok(false)`. (#32)
+- KuCoin: requests are signed for API keys of version 3. For an older key use `KucoinTrader::with_key_version("2")`. (#34)
 ### Removed
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
+- `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
 ### Fixed
 - Bitget: orders, cancellations and closing. Bitget refused all of them, because they were sent in the format of another exchange. (#29)
 - Bitget: reduce-only and the side of a hedged account are sent, so a closing order cannot open a position. (#29)
@@ -21,6 +29,13 @@ Crate versions: bitget 0.2.0.
 - Bitget: order updates have the size, the price and the fill. Before, they were zero. (#29)
 - Bitget: the total and the free balance were swapped, and an error was read as zero. (#30)
 - Bitget: the sign-in message with the key and the passphrase no longer goes to the debug log. (#31)
+- KuCoin: a futures size in coins is converted to contracts. Before, 1000 DOGE was sent as 1000 contracts, which is 100,000 DOGE. (#32)
+- KuCoin: `testnet: true` no longer sends orders to the real market. KuCoin has no test environment, so every call is refused. (#32)
+- KuCoin: `set_leverage` sets the leverage. Before, it changed the risk limit. (#32)
+- KuCoin: open, cancelled and partly filled futures orders are no longer reported as filled, neither by `get_order_status` nor by the order stream. (#32, #34)
+- KuCoin: Bitcoin futures are found as `XBTUSDTM`, and coins that end with M, such as ATOM, are read correctly. (#33)
+- KuCoin: a missing price is an error. Before, it was zero, and an entry was sized with it. (#33)
+- KuCoin: the futures ticker has the right time and the statistics of the day. (#33)
 
 ## [0.9.1] - 2026-12-24
 ### Fixed
