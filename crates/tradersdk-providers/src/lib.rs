@@ -128,7 +128,7 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// Hyperliquid, KuCoin, MEXC and OKX have moved.
+/// Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
 ///
 /// # Errors
 ///
@@ -161,6 +161,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "mexc")]
         "mexc" => Ok(Arc::new(mexc::MexcTrader::with_config(config)?)),
+
+        #[cfg(feature = "phemex")]
+        "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
 
         name => {
             let market = config.market_type;
@@ -467,6 +470,8 @@ mod tests {
         assert!(create("binance").is_ok());
         #[cfg(feature = "bitget")]
         assert!(create("bitget").is_ok());
+        #[cfg(feature = "phemex")]
+        assert!(create("phemex").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");

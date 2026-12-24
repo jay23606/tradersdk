@@ -1,6 +1,12 @@
-//! Phemex exchange adapter.
+//! Phemex: spot, USDT and USDC perpetuals, and inverse perpetuals.
 
-mod client;
-pub mod models;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
+mod trader;
+mod wire;
 
-pub use client::PhemexTrader;
+pub use market_stream::MarketStreamService;
+pub use trader::PhemexTrader;
