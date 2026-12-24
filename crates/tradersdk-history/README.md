@@ -18,9 +18,10 @@ Bybit, Gate, MEXC, KuCoin and HTX have no public trade history over REST, so the
 
 ## How it reads
 
-- Requests are paced per venue (Binance, OKX, Bitget 120 ms; Kraken 1.1 s; Bitfinex 2.1 s) and retried after a rate limit, a 5xx or a network error (2 s, 5 s, 15 s). An HTTP 418 from Binance stops the run.
+- Requests are paced per venue (Binance, OKX, Bitget 120 ms; Kraken 1.1 s; Bitfinex 2.1 s) and retried after a rate limit, a 5xx or a network error (2 s, 5 s, 15 s). A longer `Retry-After` from the venue is respected, by later calls too; when it is over 2 minutes, calls return a rate limit error at once instead of waiting. An HTTP 418 from Binance stops the run.
 - A window older than the venue keeps is refused without a request (`out_of_range`).
-- Busy OKX and Bitget markets are read in 10 s and 30 s chunks, oldest first. When the request cap (`--max-requests`, default 60) runs out, the partial chunk is dropped: the tape is gap-free from the start of the window up to `complete_to_us`, and `truncated` is set.
+- OKX and Bitget windows are read in chunks, oldest first. A chunk is as long as about three pages of trades; a quiet market takes one request (Bitget: one per 7 days, the longest range it accepts). When the request cap (`--max-requests`, default 60) runs out, the partial chunk is dropped: the tape is gap-free from the start of the window up to `complete_to_us`, and `truncated` is set.
+- A trade that cannot be read is a `decode` error, not a silent gap in the tape.
 - Each venue's market list is read once per run; a base the venue does not list is answered `no_symbol` without a trades request. Delisted markets that still serve trades stay in these lists (Binance keeps them, OKX and Bitget drop both). `TRADERSDK_HISTORY_MARKET_LISTS=0` turns the lists off. A market a venue does not have is remembered for the rest of the run.
 - Kraken gets a new connection per request with 500-trade pages (about 9 KB gzip): some networks freeze a TLS connection to api.kraken.com after about 20 KB.
 
@@ -41,7 +42,7 @@ tradersdk-history batch --out-dir DIR [--max-requests N] < jobs.ndjson
 {"id":"123","found":true,"venue":"binance_spot","symbol":"ETHUSDT","count":812,"truncated":false,"file":"DIR/123.ndjson","final_miss":false,"attempts":[...]}
 ```
 
-`final_miss` is true when every venue answered no market, no trades, no trades near the moments or out of reach: a retry will not change it. Errors are not final. Exit code 2 means a venue banned the client.
+`final_miss` is true when every venue answered no market, no trades, no trades near the moments or out of reach: a retry will not change it. Errors are not final. An attempt with the status `truncated` is not final either: the request cap ended the read before one of the moments. Retry it with a larger `--max-requests` or a shorter window. Exit code 2 means a venue banned the client.
 
 `TRADERSDK_HISTORY_DEBUG=1` prints each request URL on stderr.
 
