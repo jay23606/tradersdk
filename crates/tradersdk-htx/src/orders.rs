@@ -65,6 +65,10 @@ impl OrderProtocol for Protocol {
 
 /// The answer to a ping of HTX, when the message is one.
 pub(crate) fn pong(venue: Venue, message: &Value) -> Option<String> {
+    // The sockets of public data write it the shortest way.
+    if let Some(time) = message.get("ping") {
+        return Some(json!({ "pong": time }).to_string());
+    }
     match venue {
         Venue::Spot if message["action"] == "ping" => {
             Some(json!({ "action": "pong", "data": { "ts": message["data"]["ts"] } }).to_string())
