@@ -64,3 +64,20 @@ pub(crate) fn inst_type(market: MarketType, settle: Option<&str>) -> &'static st
         MarketType::Swap => product(settle.unwrap_or("USDT")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_trading_has_web_socket_hosts_of_its_own() {
+        assert_eq!(
+            private_ws(),
+            (
+                "wss://ws.bitget.com/v2/ws/private",
+                "wss://wspap.bitget.com/v2/ws/private"
+            )
+        );
+        assert_eq!(public_ws(true), "wss://wspap.bitget.com/v2/ws/public");
+    }
+}

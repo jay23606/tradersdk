@@ -464,3 +464,131 @@ async fn demo_trading_is_named_on_every_request() {
         assert_eq!(request.header("paptrading"), Some("1"), "{}", request.path);
     }
 }
+
+#[tokio::test]
+async fn all_contract_orders_are_cancelled_a_kind_at_a_time() {
+    let (server, bitget) = bitget(MarketType::Swap).await;
+    let all = "/api/v2/mix/order/cancel-all-orders";
+    let batch = "/api/v2/mix/order/batch-cancel-orders";
+    let done = ok(json!({"successList": [], "failureList": []}));
+    for path in [all, batch, CANCEL_PLAN] {
+        server.on("POST", path, done.clone());
+    }
+    bitget.cancel_all_orders(None).await.unwrap();
+    let coins: Vec<_> = sent(&server, all)
+        .iter()
+        .map(|body| body["marginCoin"].clone())
+        .collect();
+    assert_eq!(coins, [json!("USDT"), json!("USDC")]);
+    assert!(sent(&server, CANCEL_PLAN).is_empty());
+
+    server.on_fn("GET", PLANS, |request| {
+        let rows = match request.field("planType").as_deref() {
+            Some("normal_plan") if request.field("idLessThan").is_none() => {
+                let mut row = order("5", "live");
+                row["planType"] = json!("normal_plan");
+                json!([row])
+            }
+            _ => Value::Null,
+        };
+        ok(json!({"entrustedList": rows, "endId": "5"}))
+    });
+    bitget.cancel_all_orders(Some(SWAP)).await.unwrap();
+    assert_eq!(sent(&server, batch)[0]["symbol"], "BTCUSDT");
+    assert_eq!(sent(&server, CANCEL_PLAN)[0]["planType"], "normal_plan");
+
+    // One that could not be cancelled is not a success.
+    let failure = json!({"orderId": "5", "errorCode": "40768", "errorMsg": "Order does not exist"});
+    server.on(
+        "POST",
+        batch,
+        ok(json!({"successList": [], "failureList": [failure]})),
+    );
+    let error = bitget.cancel_all_orders(Some(SWAP)).await.unwrap_err();
+    assert_eq!(error.code(), Some("40768"));
+}
+
+#[tokio::test]
+async fn an_order_is_changed() {
+    let (server, bitget) = bitget(MarketType::Swap).await;
+    let path = "/api/v2/mix/order/modify-order";
+    server.on("GET", ORDER_DETAIL, ok(order("77", "live")));
+    server.on("POST", path, ok(json!({"orderId": "77", "clientOid": "n"})));
+    let id = OrderId::Exchange("77".into());
+    let (size, price) = (Some(d("0.02199")), Some(d("47000.04")));
+    bitget.edit_order(SWAP, &id, size, price).await.unwrap();
+    let body = &sent(&server, path)[0];
+    assert_eq!(
+        (&body["orderId"], &body["newSize"], &body["newPrice"]),
+        (&json!("77"), &json!("0.0219"), &json!("47000"))
+    );
+    assert!(body["newClientOid"].is_string());
+    let error = bitget.edit_order(SWAP, &id, None, None).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+}
+
+#[tokio::test]
+async fn the_modes_are_read_and_changed_only_when_they_differ() {
+    let (server, bitget) = bitget(MarketType::Swap).await;
+    let margin = "/api/v2/mix/account/set-margin-mode";
+    let position = "/api/v2/mix/account/set-position-mode";
+    server.on("POST", margin, ok(json!({})));
+    server.on("POST", position, ok(json!({})));
+    assert_eq!(
+        bitget.position_mode(SWAP).await.unwrap(),
+        PositionMode::OneWay
+    );
+    bitget
+        .set_margin_mode(SWAP, MarginMode::Cross)
+        .await
+        .unwrap();
+    bitget
+        .set_position_mode(SWAP, PositionMode::OneWay)
+        .await
+        .unwrap();
+    assert!(sent(&server, margin).is_empty() && sent(&server, position).is_empty());
+    bitget
+        .set_margin_mode(SWAP, MarginMode::Isolated)
+        .await
+        .unwrap();
+    assert_eq!(sent(&server, margin)[0]["marginMode"], "isolated");
+    bitget
+        .set_position_mode(SWAP, PositionMode::Hedge)
+        .await
+        .unwrap();
+    assert_eq!(
+        sent(&server, position)[0],
+        json!({"productType": "USDT-FUTURES", "posMode": "hedge_mode"})
+    );
+}
+
+#[tokio::test]
+async fn a_leverage_refused_for_the_second_side_is_an_error() {
+    let (server, bitget) = bitget(MarketType::Swap).await;
+    server.on("GET", SETTINGS, settings("isolated", "hedge_mode"));
+    let path = "/api/v2/mix/account/set-leverage";
+    server.on_fn("POST", path, |request| {
+        match request.json()["holdSide"].as_str() {
+            Some("short") => refused("40797", "Exceeded the maximum settable leverage"),
+            _ => ok(json!({})),
+        }
+    });
+    let error = bitget.set_leverage(SWAP, 200).await.unwrap_err();
+    assert_eq!(error.code(), Some("40797"));
+    assert_eq!(sent(&server, path).len(), 2);
+}
+
+#[tokio::test]
+async fn only_what_bitget_offers_is_claimed() {
+    let (_server, spot) = bitget(MarketType::Spot).await;
+    let (_server, swap) = bitget(MarketType::Swap).await;
+    for capability in [
+        Capability::Positions,
+        Capability::SetLeverage,
+        Capability::FundingRate,
+    ] {
+        assert!(swap.capabilities().has(capability), "{capability:?}");
+        assert!(!spot.capabilities().has(capability), "{capability:?}");
+    }
+    assert!(!swap.capabilities().has(Capability::OpenInterestHistory));
+}
