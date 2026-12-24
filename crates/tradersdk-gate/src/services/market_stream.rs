@@ -1051,10 +1051,14 @@ mod tests {
             let Ok((mut stream, _)) = listener.accept().await else {
                 return;
             };
+            let mut request = vec![0_u8; 2048];
+            let _ = stream.read(&mut request).await;
+            // Another program on the machine may knock on this port: skip it.
+            if !request.starts_with(b"GET ") {
+                continue;
+            }
             let id = ids.next().unwrap_or(202);
             tokio::spawn(async move {
-                let mut request = vec![0_u8; 2048];
-                let _ = stream.read(&mut request).await;
                 // Keep the WS notification in the pre-snapshot buffer, as it
                 // can arrive while the REST request is being served in prod.
                 tokio::time::sleep(Duration::from_millis(80)).await;
