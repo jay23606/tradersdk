@@ -10,6 +10,7 @@
 mod account;
 mod api;
 mod config;
+mod held;
 mod history;
 mod market_stream;
 mod orders;
