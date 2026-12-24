@@ -128,7 +128,7 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// HTX, Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
+/// HTX, Hyperliquid, KuCoin, MEXC, OKX, Phemex and WEEX have moved.
 ///
 /// # Errors
 ///
@@ -167,6 +167,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
 
+        #[cfg(feature = "weex")]
+        "weex" => Ok(Arc::new(weex::WeexTrader::with_config(config)?)),
+
         name => {
             let market = config.market_type;
             let message = match supported_exchanges().contains(&name) {
@@ -184,7 +187,7 @@ fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
         "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex" => {
             true
         }
-        "bingx" | "kraken" => market_type == MarketType::Swap,
+        "bingx" | "kraken" | "weex" => market_type == MarketType::Swap,
         _ => false,
     }
 }
@@ -474,6 +477,8 @@ mod tests {
         assert!(create("bitget").is_ok());
         #[cfg(feature = "phemex")]
         assert!(create("phemex").is_ok());
+        #[cfg(feature = "weex")]
+        assert!(create("weex").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
