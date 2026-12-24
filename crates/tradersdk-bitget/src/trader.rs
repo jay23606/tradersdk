@@ -1,4 +1,4 @@
-//! The exchange interface over the HTTP API.
+//! The exchange interface over the HTTP API and the order WebSocket.
 
 use std::sync::Arc;
 
@@ -77,6 +77,13 @@ const SWAP: Capabilities = SPOT.with(&[
 /// - [`set_position_mode`](Exchange::set_position_mode) changes all contracts
 ///   settled in the same coin.
 /// - There is no history of open interest.
+/// - Regular orders of spot and of USDT perpetuals are placed and cancelled over
+///   a WebSocket once it is open, see
+///   [`connect_orders`](Exchange::connect_orders). Over HTTP stay, also then:
+///   orders with a trigger, [`edit_order`](Exchange::edit_order),
+///   [`cancel_all_orders`](Exchange::cancel_all_orders), everything of USDC
+///   perpetuals, a spot order with a take profit or a stop loss, and an order
+///   whose exit has a price of its own. Demo trading has no such socket.
 #[derive(Clone)]
 pub struct BitgetTrader {
     api: Api,
@@ -681,9 +688,21 @@ impl Exchange for BitgetTrader {
     }
 
     fn capabilities(&self) -> Capabilities {
-        match self.market_type() {
+        let listed = match self.market_type() {
             MarketType::Spot => SPOT,
             MarketType::Swap => SWAP,
+        };
+        // Demo trading has no order WebSocket.
+        match self.api.config().testnet {
+            true => listed,
+            false => listed.with(&[Capability::ConnectOrders]),
+        }
+    }
+
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        match self.api.config().testnet {
+            true => Err(self.unsupported("connect_orders")),
+            false => self.api.orders().open().await,
         }
     }
 
@@ -1011,7 +1030,7 @@ impl Exchange for BitgetTrader {
             true => self.submit_contract(order).await?,
             false => self.submit_spot(order).await?,
         };
-        let answer = self.api.post::<Ids>(path, &body).await?;
+        let answer = self.api.order::<Ids>(path, &body).await?;
         // A one-way order that only reduces can be taken without an id.
         let mut ack = OrderAck::new(order, answer.data.order_id.unwrap_or_default());
         ack.ts_us = answer.time_us;
@@ -1136,7 +1155,7 @@ impl Exchange for BitgetTrader {
         } else {
             "/api/v2/spot/trade/cancel-order"
         };
-        let missed = match self.api.post::<Value>(path, &body).await {
+        let missed = match self.api.order::<Value>(path, &body).await {
             Ok(_) => return Ok(()),
             Err(error) if error.kind() == ErrorKind::OrderNotFound => error,
             Err(error) => return Err(error),
