@@ -31,6 +31,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Phemex: `MarketStreamService` is a `MarketDataStream` with live trades and order books. Books of spot pairs and of inverse perpetuals have 30 levels at most. A book out of order gives a `Gap` and then a new book. (#89)
 ### Changed
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
+- `ExitTrigger::trigger_by` and `OrderRequest::trigger_by` are an `Option`. `None`, the default, takes the price the exchange watches first: the last price, on Hyperliquid the mark price. A price you name and the exchange does not have is still refused. In code that sets the field, write `Some(TriggerBy::Mark)`. (#148)
+- For authors of adapters: the exits in `PreparedOrder` are `PreparedExit`, which always names its trigger price. (#148)
 - `test_connection` of the exchanges behind the new `Exchange` trait tries the API key with one signed read. Before, it asked for the time only, so a wrong key passed. Without a key it still checks the connection alone. (#121)
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
@@ -49,7 +51,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - HTX: the order history and the fills need a symbol, because HTX lists them by symbol. (#40)
 - Hyperliquid: the crate no longer depends on `ethers`, and signing is always built in. The `signing` feature is still there and does nothing. (#44)
 - Hyperliquid: `api_key` is the address of the account, and `api_secret` is the private key of the account or of an API wallet. (#44)
-- Hyperliquid: a trigger follows the mark price, and `TriggerBy::Mark` has to be named. An entry with a take profit or a stop loss in percent is refused until #148 is done. Before, both were ignored. (#44)
+- Hyperliquid: a take profit and a stop loss are sent together with the entry and follow the mark price, the only one Hyperliquid has. Before, both were ignored. (#44, #148)
 - Hyperliquid: an entry is not sent when the leverage cannot be set. (#44)
 - Hyperliquid: an order that was changed has a new id, which `edit_order` returns. (#44)
 - KuCoin: a take profit and a stop loss travel with the futures entry. Before, both were ignored. (#32)
