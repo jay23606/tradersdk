@@ -124,8 +124,6 @@ struct Margin {
 ///   [`connect_orders`](Exchange::connect_orders). These stay on REST: trigger
 ///   orders, entries with a take profit or a stop loss, changes of an order,
 ///   cancelling all, and the cancel of a spot trigger order.
-/// - While the WebSocket is open, an order that it refuses for its margin mode
-///   is not sent again. The next one uses the new mode.
 #[derive(Clone)]
 pub struct KucoinTrader {
     api: Api,
@@ -361,21 +359,14 @@ impl KucoinTrader {
         let plain_order = path == "/api/v1/orders" && order.trigger_price.is_none();
         loop {
             self.set_margin_fields(&mut body, &native, mode, order.reduce_only);
-            if plain_order {
-                let sent = self
-                    .api
-                    .over_socket::<Created>("futures.order", &body)
-                    .await;
-                if let Some(sent) = sent {
-                    // What went over the socket is not sent again, but the
-                    // next order has to read the mode anew.
-                    if matches!(&sent, Err(error) if error.code() == Some(WRONG_MARGIN_MODE)) {
-                        self.known_margin().modes.remove(&native);
-                    }
-                    return sent;
-                }
-            }
-            let sent = self.api.post(Host::Futures, path, &body).await;
+            let answer = match plain_order {
+                true => self.api.over_socket("futures.order", &body).await,
+                false => None,
+            };
+            let sent = match answer {
+                Some(sent) => sent,
+                None => self.api.post(Host::Futures, path, &body).await,
+            };
             match sent {
                 // Refused, so nothing was placed: the mode was changed elsewhere.
                 Err(error) if error.code() == Some(WRONG_MARGIN_MODE) && !checked => {

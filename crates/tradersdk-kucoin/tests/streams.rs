@@ -239,7 +239,11 @@ async fn a_snapshot_older_than_the_changes_is_asked_again() {
     server.on_fn("GET", "/api/v1/level2/snapshot", move |_| {
         let sequence = match asked.fetch_add(1, Ordering::SeqCst) {
             0 => {
-                early.push(change(105, "48002,sell,3000"));
+                // From another thread: sent from this one, the change would wait
+                // on it until the sleep is over.
+                std::thread::scope(|threads| {
+                    threads.spawn(|| early.push(change(105, "48002,sell,3000")));
+                });
                 std::thread::sleep(Duration::from_millis(200));
                 90
             }

@@ -220,19 +220,31 @@ async fn a_cancel_of_nothing_is_an_error() {
 }
 
 #[tokio::test]
-async fn an_order_refused_for_its_margin_mode_is_not_sent_again() {
+async fn an_order_refused_for_its_margin_mode_goes_once_more_with_the_right_one() {
     let refusal = json!({ "code": "330005", "msg": "The order margin mode does not match." });
     let ws = socket(refusal).await;
     let (server, trader) = with_socket(MarketType::Swap, &ws).await;
-    let read = "/api/v2/position/getMarginMode";
+    server.on_each(
+        "GET",
+        "/api/v2/position/getMarginMode",
+        vec![
+            ok(json!({ "marginMode": "CROSS" })),
+            ok(json!({ "marginMode": "ISOLATED" })),
+        ],
+    );
     let error = trader.place_order(&buy(SWAP)).await.unwrap_err();
     assert_eq!(error.code(), Some("330005"), "{error}");
-    assert_eq!(operations(&ws), ["futures.order"]);
+    // Refused twice: it is not tried a third time, and not over HTTP.
+    assert_eq!(operations(&ws), ["futures.order", "futures.order"]);
     assert!(server.requests_to("POST", "/api/v1/orders").is_empty());
-    // The next order does not trust the mode that was refused.
-    let reads = server.requests_to("GET", read).len();
-    trader.place_order(&buy(SWAP)).await.unwrap_err();
-    assert_eq!(server.requests_to("GET", read).len(), reads + 1);
+    let frames = ws.frames();
+    let sent: Vec<&Value> = frames.iter().map(|frame| &frame["args"]).collect();
+    let [.., first, second] = sent.as_slice() else {
+        panic!("two orders")
+    };
+    assert_eq!(first["marginMode"], "CROSS");
+    assert_eq!(second["marginMode"], "ISOLATED");
+    assert_eq!(first["clientOid"], second["clientOid"]);
 }
 
 #[tokio::test]
