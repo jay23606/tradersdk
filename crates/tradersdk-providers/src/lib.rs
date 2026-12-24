@@ -127,7 +127,7 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Binance and Bybit have moved.
+/// Adapters move to this interface one at a time. Binance, Bitget and Bybit have moved.
 ///
 /// # Errors
 ///
@@ -143,6 +143,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "binance")]
         "binance" => Ok(Arc::new(binance::BinanceTrader::with_config(config)?)),
 
+        #[cfg(feature = "bitget")]
+        "bitget" => Ok(Arc::new(bitget::BitgetTrader::with_config(config)?)),
+
         name => {
             let market = config.market_type;
             let message = match supported_exchanges().contains(&name) {
@@ -157,7 +160,7 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 /// Whether the adapter sends its requests to a test environment when asked to.
 fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
     match exchange {
-        "binance" | "bybit" | "okx" | "deribit" | "hyperliquid" | "phemex" => true,
+        "binance" | "bitget" | "bybit" | "okx" | "deribit" | "hyperliquid" | "phemex" => true,
         "bingx" | "kraken" => market_type == MarketType::Swap,
         _ => false,
     }
@@ -444,6 +447,8 @@ mod tests {
         assert!(create("Bybit").is_ok());
         #[cfg(feature = "binance")]
         assert!(create("binance").is_ok());
+        #[cfg(feature = "bitget")]
+        assert!(create("bitget").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
@@ -465,7 +470,7 @@ mod tests {
                 refused.push((name, market));
             }
         }
-        for name in ["gate", "kucoin", "mexc", "htx", "lbank", "xt", "bitget"] {
+        for name in ["gate", "kucoin", "mexc", "htx", "lbank", "xt"] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
             }
