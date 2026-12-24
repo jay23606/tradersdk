@@ -128,8 +128,8 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, BingX, Bitfinex,
-/// Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin, MEXC, OKX and
-/// Phemex have moved.
+/// Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin, LBank, MEXC,
+/// OKX and Phemex have moved.
 ///
 /// # Errors
 ///
@@ -179,6 +179,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "deribit")]
         "deribit" => Ok(Arc::new(deribit::DeribitTrader::with_config(config)?)),
+
+        #[cfg(feature = "lbank")]
+        "lbank" => Ok(Arc::new(lbank::LbankTrader::with_config(config)?)),
 
         name => {
             let market = config.market_type;
@@ -469,7 +472,7 @@ mod tests {
 
     /// The adapters with only the old interface. One that moves leaves this
     /// list, and the test below then asks for its line in `create_exchange`.
-    const NOT_MOVED: [&str; 5] = ["bitmart", "lbank", "ourbit", "weex", "xt"];
+    const NOT_MOVED: [&str; 4] = ["bitmart", "ourbit", "weex", "xt"];
 
     #[test]
     fn exchanges_are_created_by_name() {

@@ -3,7 +3,7 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
 ### Added
 - Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
@@ -35,6 +35,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - Kraken: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update or a wrong checksum gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#49)
 - `create_exchange("kucoin", ..)`: spot pairs and perpetual futures in USDT, USDC and coins, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits on spot, leverage, margin mode, position mode and an account stream with orders and fills. Not run on a real account yet: #118. (#32, #33)
 - KuCoin: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. Without keys a spot book starts from the best 100 levels, because KuCoin gives the full one to signed requests only. (#86)
+- `create_exchange("lbank", ..)`: spot pairs and perpetuals in USDT, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders on perpetuals, order edits, funding, open interest, leverage, margin mode, position mode and an account stream with orders and fills. Orders go over REST, because LBank takes none over a WebSocket. LBank calls orders over its V3 API a beta and may refuse an account without access. Not run on a real account yet: #172. (#62, #63, #64)
+- LBank: `MarketStreamService` is a `MarketDataStream` with live trades and order books, and an unknown symbol ends the stream. (#64)
 - `create_exchange("mexc", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits on perpetuals, funding, open interest, leverage, position mode and an account stream with orders and fills. Orders go over REST, because MEXC takes none over a WebSocket. Not run on a real account yet: #144. (#35, #36, #37)
 - MEXC: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#87)
 - `create_exchange("okx", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. The account stream has no trigger orders. Not run on a real account yet: #130. (#23, #24, #25)
@@ -93,6 +95,12 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - KuCoin: a cancellation that failed is an error. Before, it was `Ok(false)`. (#32)
 - KuCoin: trigger orders, entries with a take profit or a stop loss, changes of an order and `cancel_all_orders` go over REST, because KuCoin does not document them for the WebSocket. An order to cancel that the WebSocket does not find is looked for over REST as well, because it may be a trigger order. (#119)
 - KuCoin: requests are signed for API keys of version 3. For an older key use `KucoinTrader::with_key_version("2")`. (#34)
+- LBank: the adapter uses the V3 API and needs a key made for it. LBank switches the V2 API off on January 1, 2027, so tradersdk 0.9.1 and older stop working there on that day. (#62)
+- LBank: `MarketType::Swap` trades perpetuals. Before, such orders went to the spot market, with the leverage multiplied into the size. (#62)
+- LBank: `testnet: true` is refused, because LBank has no test network. (#62)
+- LBank: a take profit and a stop loss travel with the entry on perpetuals. They belong to the whole position. Before, both were ignored. On spot an entry with one of them is refused. (#62)
+- LBank: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. Before, any word but `long` sold. (#62)
+- LBank: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#62)
 - MEXC: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. (#35)
 - MEXC: an entry is not sent when the leverage cannot be set. (#35)
 - MEXC: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#36)
@@ -217,6 +225,14 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - KuCoin: Bitcoin futures are found as `XBTUSDTM`, and coins that end with M, such as ATOM, are read correctly. (#33)
 - KuCoin: a missing price is an error. Before, it was zero, and an entry was sized with it. (#33)
 - KuCoin: the futures ticker has the right time and the statistics of the day. (#33)
+- LBank: requests are signed as LBank asks. Before, LBank refused the private ones. (#62)
+- LBank: an order has its id, and its real side, type, status and filled size. Before, an accepted order looked refused. (#62)
+- LBank: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#62)
+- LBank: the price, the ticker and the order book are read. Before, the price was always zero and the book empty. (#63)
+- LBank: the balance has every coin with its total and free amount, and symbols with other quotes than USDT are read correctly. (#63)
+- LBank: errors are errors. Before, they were read as a zero price or an empty book. (#63)
+- LBank: order updates arrive, and the stream comes back by itself after a lost connection. Before, it never got past the sign-in. (#64)
+- LBank: refusals and rate limits are typed, and requests have a time limit. (#64)
 - MEXC: orders on perpetuals. Before, MEXC refused them, because they were sent in a wrong format, and the codes for opening and closing were mixed up. (#35)
 - MEXC: a size in coins is converted to contracts. (#35)
 - MEXC: a cancellation that MEXC refused is an error. Before, it was reported as done. (#35)

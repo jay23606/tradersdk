@@ -1,0 +1,30 @@
+{
+ "code": 200,
+ "message": "Success",
+ "data": {
+  "list": [
+   {
+    "symbol": "btc_usdt",
+    "indexPrice": "",
+    "markPrice": "",
+    "fundingRate": "",
+    "lastPrice": "48362.50",
+    "highestPrice24": "49960.92",
+    "lowestPrice24": "46856.34",
+    "volume24": "4047.3744",
+    "turnover24": "195385948.2100",
+    "openPrice24": "47104.63",
+    "openInterest": "",
+    "bid1Price": "48362.49",
+    "bid1Size": "9.20022",
+    "ask1Price": "48362.5",
+    "ask1Size": "1.68709",
+    "ts": "1798141428692",
+    "fundingRateInterval": 0,
+    "nextFundingRateTime": "0",
+    "price24hPcnt": "0.0267"
+   }
+  ]
+ },
+ "extras": null
+}
