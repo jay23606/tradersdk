@@ -376,6 +376,11 @@ fn refuse(order: &PreparedOrder) -> ExchangeResult<()> {
     let triggered = order.trigger_price.is_some();
     let exits = order.take_profit.is_some() || order.stop_loss.is_some();
     let quote = matches!(order.amount, Amount::Quote(_));
+    // What the core fills in for an order that named no time in force.
+    let lifetime = match market {
+        true => TimeInForce::IOC,
+        false => TimeInForce::GTC,
+    };
     let reason = if quote && !spot {
         "a contract order is not sized in the quote currency"
     } else if exits && triggered {
@@ -386,7 +391,9 @@ fn refuse(order: &PreparedOrder) -> ExchangeResult<()> {
         "a spot market sell with exits has to be sized in the base coin"
     } else if triggered && quote && !(market && order.side == OrderSide::Buy) {
         "of orders with a trigger only a market buy is sized in the quote currency"
-    } else if triggered && order.time_in_force != TimeInForce::GTC {
+    } else if market && order.time_in_force != lifetime {
+        "a market order takes no time in force"
+    } else if triggered && order.time_in_force != lifetime {
         "an order with a trigger takes no time in force"
     } else {
         return Ok(());
