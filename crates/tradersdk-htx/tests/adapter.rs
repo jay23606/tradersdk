@@ -126,7 +126,7 @@ fn sign_in(sent: &Value, key: &str, accepted: Value, refused: Value) -> Result<H
     let named = sent["AccessKeyId"]
         .as_str()
         .or_else(|| sent["accessKey"].as_str());
-    if named != Some(key) || signature.map_or(true, str::is_empty) {
+    if named != Some(key) || signature.is_none_or(str::is_empty) {
         return Err("the sign-in does not name the key and a signature".into());
     }
     Ok(Heard::SignIn { accepted, refused })
@@ -165,7 +165,7 @@ fn read_message(message: &Value, credentials: &Credentials) -> Result<Heard, Str
         "cancel" => SPOT_CANCEL,
         other => return Err(format!("the operation is {other:?}")),
     };
-    if message["cid"].as_str().map_or(true, str::is_empty) {
+    if message["cid"].as_str().is_none_or(str::is_empty) {
         return Err("no id of the request".into());
     }
     Ok(Heard::Order(Request::from_socket(method, path, data)))

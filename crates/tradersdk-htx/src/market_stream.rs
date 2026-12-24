@@ -341,6 +341,9 @@ enum Book {
     Live(u64),
 }
 
+/// Bids and asks as HTX writes them.
+type Sides<'a> = (&'a [(Decimal, Decimal)], &'a [(Decimal, Decimal)]);
+
 #[derive(Deserialize)]
 struct SpotTick {
     #[serde(rename = "seqNum")]
@@ -729,7 +732,7 @@ impl Stream {
         &self,
         instrument: &Instrument,
         kind: BookUpdateKind,
-        (bids, asks): (&[(Decimal, Decimal)], &[(Decimal, Decimal)]),
+        (bids, asks): Sides<'_>,
         seq: u64,
         prev_seq: Option<u64>,
         ts_ms: i64,
