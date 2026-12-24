@@ -570,7 +570,7 @@ fn capabilities<T: Exchange>(exchange: &T) -> ExchangeCapabilities {
         ws_orders: has(Capability::AccountEvents),
         ws_positions: no,
         ws_balance: no,
-        execute_fast_entry: when(places && (!swap || calls.has(Capability::SetLeverage))),
+        execute_fast_entry: when(places),
         format_symbol: CapabilityStatus::Supported,
         withdraw: no,
         get_deposit_address: no,

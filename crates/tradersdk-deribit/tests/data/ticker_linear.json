@@ -1,0 +1,41 @@
+{
+ "jsonrpc": "2.0",
+ "result": {
+  "timestamp": 1798139312688,
+  "state": "open",
+  "stats": {
+   "high": 49936.6,
+   "low": 46800.3,
+   "volume": 45279.5065,
+   "price_change": 3.0434,
+   "volume_delayed": 0,
+   "volume_realtime": 45279.5065,
+   "volume_delayed_usd": 0,
+   "volume_realtime_usd": 2180008976.31,
+   "volume_usd": 2180008976.31,
+   "volume_delayed_notional": 0,
+   "volume_notional": 2180319527.08191,
+   "volume_realtime_notional": 2180319527.08191
+  },
+  "index_price": 48423.94,
+  "instrument_name": "BTC_USDC-PERPETUAL",
+  "last_price": 48437.5,
+  "settlement_price": 47781.08,
+  "min_price": 47701,
+  "max_price": 49154,
+  "open_interest": 2145.2275,
+  "mark_price": 48427.51,
+  "interest_value": 14169843.876030032,
+  "best_ask_price": 48443.2,
+  "best_bid_price": 48443.1,
+  "current_funding": 0,
+  "estimated_delivery_price": 48423.94,
+  "funding_8h": 0.0000102,
+  "best_ask_amount": 0.4465,
+  "best_bid_amount": 1.7766
+ },
+ "usIn": 1798139312764676,
+ "usOut": 1798139312764927,
+ "usDiff": 251,
+ "testnet": false
+}

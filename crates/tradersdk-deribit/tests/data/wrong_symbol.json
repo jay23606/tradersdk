@@ -1,0 +1,15 @@
+{
+ "jsonrpc": "2.0",
+ "error": {
+  "code": -32602,
+  "data": {
+   "reason": "wrong format",
+   "param": "instrument_name"
+  },
+  "message": "Invalid params"
+ },
+ "testnet": false,
+ "usIn": 1798139329144364,
+ "usOut": 1798139329144475,
+ "usDiff": 111
+}
