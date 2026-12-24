@@ -200,6 +200,14 @@ async fn a_book_starts_again_after_a_gap_and_after_a_lost_connection() {
     let ws = MockWs::start(market).await;
     let mut events = subscribe(&ws).await;
     assert_eq!(kind_of(next(&mut events).await), ("snapshot", Some(10)));
+    let frames = ws.frames();
+    let asked_for = frames
+        .iter()
+        .find(|frame| frame["method"] == "public/subscribe");
+    assert_eq!(
+        asked_for.unwrap()["params"]["channels"],
+        json!(["trades.BTC-PERPETUAL.100ms", "book.BTC-PERPETUAL.100ms"])
+    );
     ws.push(book("change", 11, Some(10), 50.0));
     let Some(MarketDataEvent::Book(update)) = next(&mut events).await else {
         panic!("not a book");
