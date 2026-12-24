@@ -13,10 +13,11 @@ use tokio_tungstenite::tungstenite::handshake::server::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
-/// What the server does after a frame.
-pub(crate) enum Say {
+/// What the server does after a frame, for [`MockWs::saying`].
+pub enum Say {
+    /// Send this.
     Frame(Value),
-    /// Close the connection. What follows is not sent.
+    /// Close the connection that sent the frame. What follows is not sent.
     Close,
 }
 
@@ -61,8 +62,9 @@ impl MockWs {
         Self::saying(Some(greeting), reply).await
     }
 
-    /// Start a server that can also close a connection.
-    pub(crate) async fn saying(
+    /// Start a server whose reply can also close the connection, as an exchange
+    /// does that refuses a sign-in. It speaks first when there is a `greeting`.
+    pub async fn saying(
         greeting: Option<Value>,
         reply: impl Fn(&Value) -> Vec<Say> + Send + Sync + 'static,
     ) -> Self {
@@ -114,8 +116,16 @@ impl MockWs {
 
     /// Close all connections. Clients may connect again.
     pub fn disconnect(&self) {
-        self.send("", &Message::Close(None));
-        lock(&self.state).clients.clear();
+        self.disconnect_from("");
+    }
+
+    /// Close the connections whose path begins with `path`; the others stay
+    /// open. An adapter that holds several connections must bring every book
+    /// again after one of them is lost.
+    pub fn disconnect_from(&self, path: &str) {
+        self.send(path, &Message::Close(None));
+        let clients = &mut lock(&self.state).clients;
+        clients.retain(|(target, _)| !target.starts_with(path));
     }
 
     /// Wait until something has happened on the server.
@@ -259,6 +269,29 @@ mod tests {
         assert_eq!(connection.next().await.unwrap(), Frame::Binary(vec![8, 1]));
         server.disconnect();
         assert!(connection.next().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn it_can_close_one_connection_of_several() {
+        let reply = |frame: &Value| match frame.as_str() {
+            Some("bad key") => vec![Say::Frame(json!("refused")), Say::Close],
+            _ => vec![Say::Frame(json!("pong"))],
+        };
+        let server = MockWs::saying(None, reply).await;
+        let connect = |path: &str| {
+            WsConnection::connect(WsConfig::new("test", format!("{}{path}", server.url())))
+        };
+        let mut public = connect("/public").await.unwrap();
+        let mut private = connect("/private").await.unwrap();
+        private.send("bad key").await.unwrap();
+        assert_eq!(text(&mut private).await, "refused");
+        assert!(private.next().await.is_err());
+
+        let mut private = connect("/private").await.unwrap();
+        server.disconnect_from("/private");
+        assert!(private.next().await.is_err());
+        public.send("ping").await.unwrap();
+        assert_eq!(text(&mut public).await, "pong");
     }
 
     #[tokio::test]
