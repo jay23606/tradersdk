@@ -128,7 +128,7 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// KuCoin and OKX have moved.
+/// Hyperliquid, KuCoin, MEXC and OKX have moved.
 ///
 /// # Errors
 ///
@@ -158,6 +158,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         "hyperliquid" => Ok(Arc::new(hyperliquid::HyperliquidTrader::with_config(
             config,
         )?)),
+
+        #[cfg(feature = "mexc")]
+        "mexc" => Ok(Arc::new(mexc::MexcTrader::with_config(config)?)),
 
         name => {
             let market = config.market_type;
