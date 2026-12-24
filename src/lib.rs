@@ -148,21 +148,29 @@ pub use tradersdk_monitoring as monitoring;
 /// Proxy rotation with pauses, and requests on a schedule. Feature `proxy`.
 ///
 /// ```
+/// use std::time::Duration;
 /// use tradersdk::proxy::ProxyManager;
 ///
 /// let pool = ["http:10.0.0.1:8080:user:pass:enabled", "http:10.0.0.2:8080:user:pass:enabled"];
-/// let mut proxies = ProxyManager::new(pool.map(String::from).to_vec(), 5_000, false);
+/// let mut proxies = ProxyManager::new(pool.map(String::from).to_vec(), Duration::from_secs(5), false);
 /// // The first one rests for 5 seconds, so the second request goes through the other.
 /// assert_ne!(proxies.get_next_proxy(), proxies.get_next_proxy());
 /// ```
 #[cfg(feature = "proxy")]
 pub use tradersdk_proxy as proxy;
 
-/// Keeps connections to exchanges warm. Feature `warming`.
+/// Keeps the connections of adapters open. Feature `warming`.
 ///
 /// ```
-/// let warmer = tradersdk::warming::ServerTimeWarmer::new(5_000);
-/// # drop(warmer);
+/// use std::{sync::Arc, time::Duration};
+/// use tradersdk::exchange::Exchange;
+/// use tradersdk::warming::{Warmer, KEEP_ALIVE};
+///
+/// # fn keep(exchange: Arc<dyn Exchange>) {
+/// let warmer = Warmer::new(Duration::from_secs(5)).exchange("bybit", exchange);
+/// // The pings stop when this value is dropped.
+/// let _warm = warmer.keep_alive(KEEP_ALIVE);
+/// # }
 /// ```
 #[cfg(feature = "warming")]
 pub use tradersdk_warming as warming;

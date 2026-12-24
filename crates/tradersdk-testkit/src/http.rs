@@ -20,6 +20,9 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     /// Body as text.
     pub body: String,
+    /// Number of the connection. Two requests with one number came over one
+    /// connection, see [`MockHttp::keep_alive`].
+    pub connection: usize,
 }
 
 impl Request {
@@ -83,6 +86,7 @@ impl Request {
                 .map(|(name, value)| (name.trim().to_lowercase(), value.trim().to_string()))
                 .collect(),
             body: body.to_string(),
+            connection: 0,
         })
     }
 }
@@ -172,6 +176,7 @@ struct State {
     faults: VecDeque<Answer>,
     requests: Vec<Request>,
     unexpected: Vec<Request>,
+    keep_alive: bool,
 }
 
 impl State {
@@ -220,11 +225,20 @@ impl MockHttp {
         let state = Arc::new(Mutex::new(State::default()));
         let shared = state.clone();
         tokio::spawn(async move {
+            let mut connection = 0;
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(serve(stream, shared.clone()));
+                connection += 1;
+                tokio::spawn(serve(stream, connection, shared.clone()));
             }
         });
         Self { host, state }
+    }
+
+    /// Leave connections open after an answer, as exchanges do. Without this
+    /// every request comes over a new connection.
+    pub fn keep_alive(self) -> Self {
+        lock(&self.state).keep_alive = true;
+        self
     }
 
     /// Address for `ExchangeConfig::http_host`.
@@ -294,39 +308,46 @@ impl MockHttp {
     }
 }
 
-async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
-    let Some(request) = receive(&mut stream).await else {
-        return;
-    };
-    // Some desktop tools ask every open local port who it is. No exchange uses
-    // this method, so such a request is not from the adapter.
-    if request.method == "OPTIONS" {
-        return;
+async fn serve(mut stream: TcpStream, connection: usize, state: Arc<Mutex<State>>) {
+    while let Some(mut request) = receive(&mut stream).await {
+        // Some desktop tools ask every open local port who it is. No exchange
+        // uses this method, so such a request is not from the adapter.
+        if request.method == "OPTIONS" {
+            return;
+        }
+        request.connection = connection;
+        let (answer, keep_alive) = {
+            let mut state = lock(&state);
+            (state.answer(request), state.keep_alive)
+        };
+        let Answer::Reply {
+            status,
+            headers,
+            body,
+        } = answer
+        else {
+            return;
+        };
+        let after = if keep_alive { "keep-alive" } else { "close" };
+        let mut head = format!(
+            "HTTP/1.1 {status} X\r\nconnection: {after}\r\ncontent-length: {}\r\n",
+            body.len()
+        );
+        if body.starts_with(['{', '[']) {
+            head.push_str("content-type: application/json\r\n");
+        }
+        for (name, value) in headers {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        let sent = stream
+            .write_all(format!("{head}\r\n{body}").as_bytes())
+            .await;
+        // The client may have gone away: that is its business.
+        if sent.is_err() || !keep_alive {
+            let _ = stream.shutdown().await;
+            return;
+        }
     }
-    let answer = lock(&state).answer(request);
-    let Answer::Reply {
-        status,
-        headers,
-        body,
-    } = answer
-    else {
-        return;
-    };
-    let mut head = format!(
-        "HTTP/1.1 {status} X\r\nconnection: close\r\ncontent-length: {}\r\n",
-        body.len()
-    );
-    if body.starts_with(['{', '[']) {
-        head.push_str("content-type: application/json\r\n");
-    }
-    for (name, value) in headers {
-        head.push_str(&format!("{name}: {value}\r\n"));
-    }
-    // The client may have gone away: that is its business.
-    let _ = stream
-        .write_all(format!("{head}\r\n{body}").as_bytes())
-        .await;
-    let _ = stream.shutdown().await;
 }
 
 async fn receive(stream: &mut TcpStream) -> Option<Request> {

@@ -26,7 +26,8 @@ pub struct MarketChange {
     pub market: String,
     /// Human-readable asset name, when the exchange provides one.
     pub display_name: String,
-    pub timestamp_ms: i64,
+    /// When the change was found, in epoch microseconds.
+    pub timestamp_us: i64,
 }
 
 /// A tradable market as reported by an exchange.

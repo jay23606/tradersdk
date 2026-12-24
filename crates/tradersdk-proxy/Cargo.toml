@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-proxy"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Proxy rotation with cooldown and parallel request scheduling"
 
@@ -8,7 +8,7 @@ description = "Proxy rotation with cooldown and parallel request scheduling"
 serde = { version = "1.0", features = ["derive"] }
 tracing = "0.1"
 rand = "0.8"
-tokio = { version = "1.35", features = ["time", "sync", "rt"] }
+tokio = { version = "1.35", features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
-tokio = { version = "1.35", features = ["full"] }
+tokio = { version = "1.35", features = ["test-util"] }

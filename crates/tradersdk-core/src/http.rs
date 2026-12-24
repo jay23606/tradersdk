@@ -217,6 +217,9 @@ impl RateLimit {
     }
 }
 
+/// How long an unused connection of [`HttpClient`] stays open. The next request
+/// after a longer pause waits for a new connection.
+pub const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(600)];
@@ -327,7 +330,7 @@ impl HttpClient {
             // A redirect would send the signed request and the key elsewhere.
             .redirect(reqwest::redirect::Policy::none())
             .tcp_nodelay(true)
-            .pool_idle_timeout(Duration::from_secs(60))
+            .pool_idle_timeout(POOL_IDLE_TIMEOUT)
             .build()
             .map_err(|error| {
                 ExchangeError::new(

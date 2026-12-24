@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-monitoring"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Detects markets added to or removed from an exchange by diffing snapshots"
 

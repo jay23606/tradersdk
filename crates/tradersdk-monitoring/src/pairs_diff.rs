@@ -11,70 +11,84 @@ use crate::types::{MarketChange, MarketChangeType, MarketInfo};
 ///    reports the entire market list as new.
 /// 3. Subsequent calls compare the new snapshot against the baseline and return
 ///    added and removed markets.
+///
+/// A snapshot without markets is a failed answer of the exchange, not a change:
+/// it is ignored and the baseline stays.
 pub struct MarketDiffDetector {
-    current: HashMap<String, MarketInfo>,
+    /// `None` until the first snapshot.
+    baseline: Option<HashMap<String, MarketInfo>>,
+}
+
+/// Markets by name. `None` for a snapshot without markets.
+fn by_name(markets: Vec<MarketInfo>) -> Option<HashMap<String, MarketInfo>> {
+    if markets.is_empty() {
+        tracing::warn!("A snapshot without markets is ignored");
+        return None;
+    }
+    let by_name = markets.into_iter().map(|m| (m.market.clone(), m));
+    Some(by_name.collect())
 }
 
 impl MarketDiffDetector {
     pub fn new() -> Self {
-        Self {
-            current: HashMap::new(),
-        }
+        Self { baseline: None }
     }
 
     /// Load the baseline explicitly (first API response, no changes reported).
     pub fn load_initial(&mut self, markets: Vec<MarketInfo>) {
-        self.current = markets.into_iter().map(|m| (m.market.clone(), m)).collect();
-        tracing::info!(count = self.current.len(), "Initial markets loaded");
+        if let Some(markets) = by_name(markets) {
+            tracing::info!(count = markets.len(), "Initial markets loaded");
+            self.baseline = Some(markets);
+        }
     }
 
     /// Compare a new snapshot against the baseline and return the changes.
     ///
     /// Returns an empty `Vec` on the first call, when no baseline exists yet.
     pub fn detect_changes(&mut self, markets: Vec<MarketInfo>) -> Vec<MarketChange> {
-        let timestamp_ms = chrono::Utc::now().timestamp_millis();
+        let timestamp_us = chrono::Utc::now().timestamp_micros();
 
-        let new_map: HashMap<String, MarketInfo> =
-            markets.into_iter().map(|m| (m.market.clone(), m)).collect();
-
-        // First run: establish the baseline, report nothing.
-        if self.current.is_empty() {
-            tracing::info!(count = new_map.len(), "Initial snapshot cached");
-            self.current = new_map;
+        let Some(new_map) = by_name(markets) else {
             return Vec::new();
-        }
+        };
+        // First run: establish the baseline, report nothing.
+        let Some(baseline) = &self.baseline else {
+            tracing::info!(count = new_map.len(), "Initial snapshot cached");
+            self.baseline = Some(new_map);
+            return Vec::new();
+        };
 
         let mut changes = Vec::new();
 
         // Added: present in the new snapshot but absent from the baseline.
         for (market, info) in &new_map {
-            if !self.current.contains_key(market) {
+            if !baseline.contains_key(market) {
                 tracing::info!(market = %market, name = %info.display_name, "Market added");
                 changes.push(MarketChange {
                     change_type: MarketChangeType::Added,
                     market: info.market.clone(),
                     display_name: info.display_name.clone(),
-                    timestamp_ms,
+                    timestamp_us,
                 });
             }
         }
 
         // Removed: present in the baseline but absent from the new snapshot.
-        for (market, info) in &self.current {
+        for (market, info) in baseline {
             if !new_map.contains_key(market) {
                 tracing::info!(market = %market, name = %info.display_name, "Market removed");
                 changes.push(MarketChange {
                     change_type: MarketChangeType::Removed,
                     market: info.market.clone(),
                     display_name: info.display_name.clone(),
-                    timestamp_ms,
+                    timestamp_us,
                 });
             }
         }
 
         // Advance the baseline only when something actually changed.
         if !changes.is_empty() {
-            self.current = new_map;
+            self.baseline = Some(new_map);
         }
 
         changes
@@ -82,12 +96,12 @@ impl MarketDiffDetector {
 
     /// Number of markets currently cached.
     pub fn market_count(&self) -> usize {
-        self.current.len()
+        self.baseline.as_ref().map_or(0, HashMap::len)
     }
 
     /// Whether a baseline has been established.
     pub fn is_initialized(&self) -> bool {
-        !self.current.is_empty()
+        self.baseline.is_some()
     }
 }
 
@@ -198,6 +212,24 @@ mod tests {
         let changes = detector.detect_changes(base_markets());
         assert!(changes.is_empty());
         assert_eq!(detector.market_count(), 3);
+    }
+
+    #[test]
+    fn a_snapshot_without_markets_is_not_a_change() {
+        let mut detector = MarketDiffDetector::new();
+        assert!(detector.detect_changes(Vec::new()).is_empty());
+        assert!(!detector.is_initialized(), "there is still no baseline");
+
+        assert!(detector.detect_changes(base_markets()).is_empty());
+        assert!(detector.detect_changes(Vec::new()).is_empty());
+        detector.load_initial(Vec::new());
+        assert_eq!(detector.market_count(), 3);
+        assert!(detector.detect_changes(base_markets()).is_empty());
+
+        let mut more = base_markets();
+        more.push(MarketInfo::new("USDT-SOL", "Solana"));
+        detector.detect_changes(Vec::new());
+        assert_eq!(detector.detect_changes(more).len(), 1);
     }
 
     #[test]
