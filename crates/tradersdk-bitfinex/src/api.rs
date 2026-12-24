@@ -15,7 +15,8 @@ use crate::config::{NAME, PRIVATE_REST, PUBLIC_REST};
 use crate::orders::{OrderCache, Protocol};
 
 /// Limits are per endpoint, 10 to 90 requests a minute. The weight of a request
-/// is its share of the loosest one.
+/// is its share of the loosest one. Orders have an endpoint of their own, so
+/// reads do not use up their limit.
 const LIMIT: RateLimit = RateLimit::per_minute(90);
 
 /// An address that broke a limit is blocked for this long.
@@ -23,6 +24,9 @@ const BLOCKED: Duration = Duration::from_secs(60);
 
 /// The largest nonce that Bitfinex takes.
 const MAX_NONCE: i64 = 9_007_199_254_740_991;
+
+/// Bitfinex refuses with this status, the reason is in the body.
+const REFUSED: u16 = 500;
 
 /// The next nonce: microseconds, and always above the one before. One counter
 /// serves the HTTP API and the WebSockets, which share it for a key.
@@ -60,7 +64,11 @@ pub(crate) fn sign(secret: &str, payload: &str) -> String {
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
-    http: HttpClient,
+    /// For orders. The reads have their own clients, so a limit that one of
+    /// them breaks does not hold back an order or a cancellation.
+    writes: HttpClient,
+    reads: HttpClient,
+    open: HttpClient,
     public: String,
     private: String,
     orders: Arc<OrderSocket>,
@@ -72,14 +80,19 @@ impl Api {
         // Paper trading uses the same hosts, see the config module.
         let public = config.choose(NAME, PUBLIC_REST, Some(PUBLIC_REST))?;
         let private = config.choose(NAME, PRIVATE_REST, Some(PRIVATE_REST))?;
-        let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        let client = |credentials, limit| -> ExchangeResult<HttpClient> {
+            Ok(HttpClient::new(NAME, credentials, limit)?.refusing_with(REFUSED))
+        };
+        let writes = client(config.credentials.clone(), None)?;
         let cache = Arc::new(OrderCache::default());
         let protocol = Protocol::new(config.clone(), cache.clone());
         Ok(Self {
-            orders: Arc::new(OrderSocket::new(&http, protocol)),
+            orders: Arc::new(OrderSocket::new(&writes, protocol)),
             public: config.http_url(public),
             private: config.http_url(private),
-            http,
+            writes,
+            reads: client(config.credentials.clone(), Some(LIMIT))?,
+            open: client(None, Some(LIMIT))?,
             config,
             cache,
         })
@@ -103,7 +116,7 @@ impl Api {
     pub async fn get(&self, path: &str, weight: u32) -> ExchangeResult<Value> {
         let url = format!("{}/v2/{path}", self.public);
         let request = || Ok(ApiRequest::new(Method::Get, url.clone()).weight(weight));
-        self.http.send(Mode::Read, request, decode).await
+        self.open.send(Mode::Read, request, decode).await
     }
 
     /// A signed request that only reads.
@@ -139,9 +152,13 @@ impl Api {
                 .header("bfx-signature", signature)
                 .json(body.clone()))
         };
+        let http = match mode {
+            Mode::Read => &self.reads,
+            Mode::Write => &self.writes,
+        };
         let turn = turn(key);
         let _turn = turn.lock().await;
-        self.http.send(mode, request, decode).await
+        http.send(mode, request, decode).await
     }
 }
 
@@ -151,14 +168,25 @@ fn decode(reply: &Reply) -> ExchangeResult<Value> {
     let value: Value = reply.json()?;
     if value[0] == "error" {
         let message = value[2].as_str().unwrap_or_default();
-        return Err(refusal(value[1].as_i64(), message));
+        let error = refusal(value[1].as_i64(), message);
+        return Err(match value[1].as_i64() {
+            // "Unknown error" and "not ready" do not say what became of the
+            // request.
+            Some(10000 | 11000) => error.with_kind(ErrorKind::Unavailable),
+            _ => error,
+        });
     }
     if let Some(message) = value["error"].as_str() {
         return Err(refusal(value["code"].as_i64(), message));
     }
     if !reply.is_success() {
         let message = format!("HTTP {}", reply.status);
-        return Err(ExchangeError::new(ErrorKind::Exchange, NAME, message).with_code(reply.status));
+        let error = ExchangeError::new(ErrorKind::Exchange, NAME, message);
+        return Err(match reply.status {
+            // Not a refusal: the answer names no reason.
+            REFUSED => error,
+            status => error.with_code(status),
+        });
     }
     Ok(value)
 }

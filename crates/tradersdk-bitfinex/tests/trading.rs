@@ -12,7 +12,7 @@ use tradersdk_core::exchange::*;
 use tradersdk_testkit::{credentials, Answer, Logs, MockHttp, MockWs, Request};
 
 const SUBMIT: &str = "/v2/auth/w/order/submit";
-const CANCEL: &str = "/v2/auth/w/order/cancel";
+const UPDATE: &str = "/v2/auth/w/order/update";
 
 fn buy() -> OrderRequest {
     OrderRequest::limit(SWAP, OrderSide::Buy, Amount::Base(d("0.05")), d("47001"))
@@ -290,17 +290,62 @@ async fn a_rate_limit_and_a_refusal_keep_their_kind() {
     server.on("POST", SUBMIT, Answer::text(429, "slow down"));
     let error = trader.place_order(&buy()).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::RateLimited, "{error}");
+}
 
-    // With the status Bitfinex really uses for a refusal the core does not
-    // read the body: the order is reported as unknown, never as done.
+#[tokio::test]
+async fn a_refusal_is_known_and_a_broken_server_is_not() {
     let (server, trader) = bitfinex(MarketType::Swap).await;
-    drop(error);
-    let refusal = common::error(10001, "Invalid order: not enough tradable balance");
-    server.on("POST", SUBMIT, refusal.with_status(500));
-    server.on("POST", CANCEL, common::error(10020, "no").with_status(500));
-    let error = trader.place_order(&buy()).await.unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown, "{error}");
-    assert_eq!(writes(&server).len(), 1);
+    for (answer, kind) in [
+        (
+            error(10001, "Invalid order: not enough tradable balance"),
+            ErrorKind::InsufficientFunds,
+        ),
+        (error(10000, "unknown error"), ErrorKind::OutcomeUnknown),
+        (Answer::text(500, "<html>"), ErrorKind::OutcomeUnknown),
+        (
+            Answer::json(json!({})).with_status(500),
+            ErrorKind::OutcomeUnknown,
+        ),
+    ] {
+        server.on("POST", SUBMIT, answer);
+        let error = trader.place_order(&buy()).await.unwrap_err();
+        assert_eq!(error.kind(), kind, "{error}");
+    }
+    assert_eq!(writes(&server).len(), 4);
+}
+
+#[tokio::test]
+async fn a_limit_on_reads_does_not_hold_back_an_order() {
+    let (server, trader) = bitfinex(MarketType::Swap).await;
+    trader.instrument(SWAP).await.unwrap();
+    let limit = || error(11010, "ratelimit: error");
+    server.on("GET", &format!("/v2/ticker/{SWAP_NATIVE}"), limit());
+    server.on("POST", "/v2/auth/r/wallets", limit());
+    server.on_fn("POST", SUBMIT, accepted);
+    for error in [
+        trader.ticker(SWAP).await.unwrap_err(),
+        trader.balances().await.unwrap_err(),
+    ] {
+        assert_eq!(error.kind(), ErrorKind::RateLimited, "{error}");
+    }
+    trader.place_order(&buy()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_new_price_keeps_the_leverage_of_the_order() {
+    let (server, trader) = bitfinex(MarketType::Swap).await;
+    let mut row = Row::default().json();
+    row[31] = json!({"$F33": 3});
+    let open = format!("/v2/auth/r/orders/{SWAP_NATIVE}");
+    server.on("POST", &open, Answer::json(json!([row])));
+    server.on("POST", UPDATE, Answer::json(note("ou-req", row)));
+    trader.set_leverage(SWAP, 20).await.unwrap();
+    let id = OrderId::Exchange("7310042".into());
+    let price = Some(d("46000"));
+    trader.edit_order(SWAP, &id, None, price).await.unwrap();
+    let sent = writes(&server)[0].json();
+    assert_eq!(sent["price"], "46000");
+    assert_eq!(sent["lev"], 3);
 }
 
 #[tokio::test]

@@ -486,12 +486,13 @@ impl BitfinexTrader {
             body[field] = json!(plain(price));
         }
         if instrument.market_type == MarketType::Swap {
-            // A change of a contract order has to name the leverage.
+            // A change of a contract order has to name the leverage. The order
+            // keeps its own.
             let of_order = known
                 .as_ref()
                 .and_then(|row| int(&row[31]["$F33"]))
                 .and_then(|leverage| u32::try_from(leverage).ok());
-            let leverage = self.leverage_of(&instrument.native).or(of_order);
+            let leverage = of_order.or(self.leverage_of(&instrument.native));
             body["lev"] = json!(leverage.unwrap_or(DEFAULT_LEVERAGE));
         }
         let path = "auth/w/order/update";

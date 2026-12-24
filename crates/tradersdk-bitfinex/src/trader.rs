@@ -59,7 +59,9 @@ const SWAP: Capabilities = SPOT.with(&[
 ///   [`connect_orders`](Exchange::connect_orders).
 /// - Leverage is a field of each order, not a setting:
 ///   [`set_leverage`](Exchange::set_leverage) keeps it here and every contract
-///   order of this trader and its clones carries it.
+///   order of this trader and its clones carries it. It is not known after a
+///   restart: an order without it gets the 10 of Bitfinex. A changed order
+///   keeps its own.
 /// - [`cancel_all_orders`](Exchange::cancel_all_orders) reads the open orders
 ///   of the market and cancels them by id.
 /// - Margin trading on spot pairs is not covered: its orders, fills and
@@ -67,6 +69,11 @@ const SWAP: Capabilities = SPOT.with(&[
 /// - There is no time request, so [`server_time_us`](Exchange::server_time_us)
 ///   is the time of the last perpetual status, up to a few seconds old.
 /// - A client order id is a number, unique for a UTC day.
+/// - An order can carry a stop loss, but not a take profit.
+/// - Closed orders are kept for two weeks. There are no four hour candles, and
+///   the history of the open interest is not offered here.
+/// - Funding rates come from records of every minute. One request holds about
+///   ten rates, so a year of them takes a hundred requests.
 /// - Paper trading has the `TEST` pairs only: with `testnet`, only those are
 ///   listed, and they need the key of a paper sub-account.
 #[derive(Clone)]

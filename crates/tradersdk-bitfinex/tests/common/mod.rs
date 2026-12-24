@@ -139,11 +139,9 @@ pub fn failure(kind: &str, data: Value, code: i64, message: &str) -> Value {
     json!([NOW_MS, kind, null, null, data, code, "ERROR", message])
 }
 
-/// A refusal of a request. Bitfinex sends it with status 500, which the core
-/// takes for a lost answer before the adapter sees it, so most tests send the
-/// body with status 200.
+/// A refusal of a request. Bitfinex sends it with status 500.
 pub fn error(code: i64, message: &str) -> Answer {
-    Answer::json(json!(["error", code, message]))
+    Answer::json(json!(["error", code, message])).with_status(500)
 }
 
 pub fn hmac384(secret: &str, payload: &str) -> String {

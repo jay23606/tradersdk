@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::time::Instant;
 use tradersdk_bitfinex::{BitfinexTrader, MarketStreamService};
-use tradersdk_core::exchange::{ExchangeConfig, MarketType};
+use tradersdk_core::exchange::{Exchange, ExchangeConfig, Interval, MarketType};
 use tradersdk_core::models::{BookUpdateKind, LocalBook, MarketDataEvent, MarketDataSubscription};
 use tradersdk_core::traits::MarketDataStream;
 use tradersdk_testkit::live::check_public;
@@ -24,6 +24,31 @@ async fn public_data_is_readable() {
     read(MarketType::Spot, "BTC/USDT").await;
     read(MarketType::Swap, "BTC/USDT:USDT").await;
     read(MarketType::Swap, "DOGE/USDT:USDT").await;
+}
+
+/// A start from long before the first day finds the oldest data there is.
+#[tokio::test]
+#[ignore = "asks the real exchange"]
+async fn history_from_before_the_listing_is_found() {
+    let since = Some(1_230_768_000_000_000);
+    for (market, symbol) in [
+        (MarketType::Spot, "BTC/USD"),
+        (MarketType::Swap, "BTC/USDT:USDT"),
+    ] {
+        let trader = BitfinexTrader::with_config(ExchangeConfig::new(market)).unwrap();
+        for interval in [Interval::M1, Interval::H1, Interval::D1] {
+            let candles = trader.candles(symbol, interval, since, 12_000);
+            let candles = candles.await.unwrap();
+            let first = candles[0].open_us;
+            println!("{symbol} {interval:?}: {} from {first}", candles.len());
+            assert!(candles.windows(2).all(|w| w[0].open_us < w[1].open_us));
+        }
+        if market == MarketType::Swap {
+            // Ten rates take a request, so not more.
+            let rates = trader.funding_history(symbol, since, 30).await.unwrap();
+            println!("funding: {} from {:?}", rates.len(), rates[0]);
+        }
+    }
 }
 
 /// The levels of one book: the price as its bits, which sort like the price.
