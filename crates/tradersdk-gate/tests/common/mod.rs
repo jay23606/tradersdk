@@ -2,6 +2,8 @@
 //! others follow the documentation of its API.
 #![allow(dead_code)]
 
+pub mod socket;
+
 use hmac::{Hmac, Mac};
 use rust_decimal::Decimal;
 use serde_json::{json, Value};

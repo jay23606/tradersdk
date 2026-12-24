@@ -10,6 +10,7 @@ use tradersdk_core::exchange::*;
 use tradersdk_core::num;
 use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 use tradersdk_core::ws::{Frame, Ping, WsConfig, WsConnection};
+use tradersdk_core::{Credentials, Secret};
 
 use crate::config::{inst_type, private_ws, NAME, PING, PONG, PRODUCTS};
 use crate::trader::BitgetTrader;
@@ -129,72 +130,91 @@ impl Feed {
                 .extend(event.unwrap_or_else(|error| Some(AccountEvent::Unreadable(error))));
         }
     }
+}
 
-    /// Send a request and wait until each of its parts is accepted.
-    async fn ask(
-        &mut self,
-        socket: &mut WsConnection,
-        op: &str,
-        args: Vec<Value>,
-        answers: usize,
-    ) -> ExchangeResult<()> {
-        let request = json!({ "op": op, "args": args });
-        socket.send(request.to_string()).await?;
-        let wait = async {
-            let mut missing = answers;
-            while missing > 0 {
-                let Some(message) = read(socket.next().await?)? else {
-                    continue;
-                };
-                match message.event.as_deref() {
-                    Some("error") => return Err(message.refusal(op)),
-                    Some(event) if event == op => {
-                        // A sign-in answers with a code, zero when it is in.
-                        if message.code.as_deref().is_some_and(|code| code != "0") {
-                            return Err(message.refusal(op));
-                        }
-                        missing -= 1;
+/// Send a request and wait until each of its parts is accepted. Rows that come
+/// in between go to `early`.
+async fn ask(
+    socket: &mut WsConnection,
+    op: &str,
+    args: Vec<Value>,
+    answers: usize,
+    early: &mut Vec<Message>,
+) -> ExchangeResult<()> {
+    let request = json!({ "op": op, "args": args });
+    socket.send(request.to_string()).await?;
+    let wait = async {
+        let mut missing = answers;
+        while missing > 0 {
+            let Some(message) = read(socket.next().await?)? else {
+                continue;
+            };
+            match message.event.as_deref() {
+                Some("error") => return Err(message.refusal(op)),
+                Some(event) if event == op => {
+                    // A sign-in answers with a code, zero when it is in.
+                    if message.code.as_deref().is_some_and(|code| code != "0") {
+                        return Err(message.refusal(op));
                     }
-                    Some(_) => {}
-                    None => self.early.push(message),
+                    missing -= 1;
                 }
+                Some(_) => {}
+                None => early.push(message),
             }
-            Ok(())
-        };
-        tokio::time::timeout(ANSWER, wait).await.map_err(|_| {
-            ExchangeError::new(ErrorKind::Timeout, NAME, format!("no answer to {op}"))
-        })?
-    }
+        }
+        Ok(())
+    };
+    tokio::time::timeout(ANSWER, wait)
+        .await
+        .map_err(|_| ExchangeError::new(ErrorKind::Timeout, NAME, format!("no answer to {op}")))?
+}
+
+/// The key, and the passphrase that Bitget wants next to it.
+fn key(config: &ExchangeConfig) -> ExchangeResult<(&Credentials, &Secret)> {
+    let credentials = config.require_credentials(NAME)?;
+    let passphrase = credentials.passphrase.as_ref().ok_or_else(|| {
+        let message = "a passphrase is needed next to the key and the secret";
+        ExchangeError::new(ErrorKind::Authentication, NAME, message)
+    })?;
+    Ok((credentials, passphrase))
+}
+
+/// Connect to a private address and sign in. The account stream and the order
+/// connection share this.
+pub(crate) async fn sign_in(config: &ExchangeConfig, url: &str) -> ExchangeResult<WsConnection> {
+    let (credentials, passphrase) = key(config)?;
+    let settings = WsConfig::new(NAME, config.ws_url(url))
+        .ping(Ping::Text(PING_EVERY, || PING.to_owned()))
+        .idle_timeout(SILENCE);
+    let mut socket = WsConnection::connect(settings).await?;
+    // The stream takes seconds where the HTTP API takes milliseconds.
+    let time = (timestamp_ms() / 1_000).to_string();
+    let login = json!({
+        "apiKey": credentials.api_key.expose(),
+        "passphrase": passphrase.expose(),
+        "timestamp": time,
+        "sign": signature(credentials.api_secret.expose(), &time),
+    });
+    ask(&mut socket, "login", vec![login], 1, &mut Vec::new()).await?;
+    Ok(socket)
+}
+
+/// The signature of a sign-in.
+fn signature(secret: &str, time: &str) -> String {
+    hmac_sign_base64(secret, &format!("{time}{VERIFY}"))
 }
 
 #[async_trait]
 impl AccountFeed for Feed {
     async fn open(&mut self) -> ExchangeResult<WsConnection> {
         let config = self.trader.api().config().clone();
-        let credentials = config.require_credentials(NAME)?.clone();
-        let Some(passphrase) = credentials.passphrase.as_ref() else {
-            let message = "a passphrase is needed next to the key and the secret";
-            return Err(ExchangeError::new(ErrorKind::Authentication, NAME, message));
-        };
         let (live, demo) = private_ws();
-        let url = config.ws_url(config.choose(NAME, live, Some(demo))?);
+        let url = config.choose(NAME, live, Some(demo))?;
+        // Without a key nothing else is asked for.
+        key(&config)?;
         self.book = self.trader.instruments().await?;
         self.early.clear();
-        let settings = WsConfig::new(NAME, url)
-            .ping(Ping::Text(PING_EVERY, || PING.to_owned()))
-            .idle_timeout(SILENCE);
-        let mut socket = WsConnection::connect(settings).await?;
-        // The stream takes seconds where the HTTP API takes milliseconds.
-        let time = (timestamp_ms() / 1_000).to_string();
-        let signature =
-            hmac_sign_base64(credentials.api_secret.expose(), &format!("{time}{VERIFY}"));
-        let login = json!({
-            "apiKey": credentials.api_key.expose(),
-            "passphrase": passphrase.expose(),
-            "timestamp": time,
-            "sign": signature,
-        });
-        self.ask(&mut socket, "login", vec![login], 1).await?;
+        let mut socket = sign_in(&config, url).await?;
         let types: Vec<&str> = match self.trader.swap() {
             true => PRODUCTS.to_vec(),
             false => vec![inst_type(MarketType::Spot, None)],
@@ -208,7 +228,7 @@ impl AccountFeed for Feed {
             })
             .collect();
         let answers = topics.len();
-        self.ask(&mut socket, "subscribe", topics, answers).await?;
+        ask(&mut socket, "subscribe", topics, answers, &mut self.early).await?;
         Ok(socket)
     }
 
@@ -246,6 +266,16 @@ impl AccountFeed for Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The expected value was made with `printf %s 1627366720GET/user/verify |
+    /// openssl dgst -sha256 -hmac testsecret -binary | base64`.
+    #[test]
+    fn the_sign_in_signature_is_the_documented_one() {
+        assert_eq!(
+            signature("testsecret", "1627366720"),
+            "E/C3ddROZvlGArDpaIzPze2ibzCYtGGhmgzA39dZQK0="
+        );
+    }
 
     #[test]
     fn a_sign_in_code_is_read_as_a_number_or_a_text() {

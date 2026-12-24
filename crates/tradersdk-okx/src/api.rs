@@ -3,12 +3,15 @@
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
-use tradersdk_core::exchange::{ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult};
+use tradersdk_core::exchange::{
+    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, Instrument, OrderSocket,
+};
 use tradersdk_core::http::{ApiRequest, HttpClient, Method, Mode, RateLimit, Reply};
 use tradersdk_core::num;
 use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 
 use crate::config::{DEMO_HEADER, HTTP, NAME};
+use crate::orders::{self, Protocol};
 
 /// OKX limits each endpoint on its own, most of them to 10 or more requests a
 /// second.
@@ -53,19 +56,25 @@ impl Outcome {
     }
 }
 
-/// The HTTP API.
+/// The HTTP API, and the connection for orders.
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
     base: String,
+    orders: OrderSocket,
 }
 
 impl Api {
     pub fn new(config: ExchangeConfig) -> ExchangeResult<Self> {
         let base = config.choose(NAME, HTTP, Some(HTTP))?;
+        let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        let protocol = Protocol {
+            config: config.clone(),
+        };
         Ok(Self {
-            http: HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?,
+            orders: OrderSocket::new(&http, protocol),
+            http,
             base: config.http_url(base),
             config,
         })
@@ -73,6 +82,36 @@ impl Api {
 
     pub fn config(&self) -> &ExchangeConfig {
         &self.config
+    }
+
+    /// The connection for orders.
+    pub fn orders(&self) -> &OrderSocket {
+        &self.orders
+    }
+
+    /// Place, change or cancel an ordinary order: over the WebSocket, and over
+    /// HTTP while that is not open. `op` is the operation of the socket and the
+    /// end of the path. Never repeated.
+    pub async fn order<T: DeserializeOwned>(
+        &self,
+        op: &str,
+        instrument: &Instrument,
+        body: &Value,
+    ) -> ExchangeResult<T> {
+        let path = format!("{TRADE}{op}");
+        let code = instrument.native_id.as_deref();
+        // The socket is not documented to take attached exits.
+        let code = code
+            .and_then(|code| code.parse::<u64>().ok())
+            .filter(|_| body.get("attachAlgoOrds").is_none());
+        if let Some(code) = code {
+            let request = |id: &str| Ok(orders::request(id, op, code, body));
+            let decode = |text: &str| orders::decode(text, &path);
+            if let Some(answer) = self.orders.call(request, decode).await {
+                return answer;
+            }
+        }
+        self.post(&path, body).await
     }
 
     /// Read the rows of `path?query`.
@@ -201,12 +240,12 @@ fn rows<T: DeserializeOwned>(data: Vec<Value>) -> ExchangeResult<Vec<T>> {
     data.into_iter().map(read).collect()
 }
 
-fn read<T: DeserializeOwned>(row: Value) -> ExchangeResult<T> {
+pub(crate) fn read<T: DeserializeOwned>(row: Value) -> ExchangeResult<T> {
     serde_json::from_value(row)
         .map_err(|error| ExchangeError::invalid_response(NAME, error.to_string()))
 }
 
-fn first<T>(rows: Vec<T>, path: &str) -> ExchangeResult<T> {
+pub(crate) fn first<T>(rows: Vec<T>, path: &str) -> ExchangeResult<T> {
     rows.into_iter()
         .next()
         .ok_or_else(|| ExchangeError::invalid_response(NAME, format!("{path}: an empty answer")))
@@ -214,7 +253,7 @@ fn first<T>(rows: Vec<T>, path: &str) -> ExchangeResult<T> {
 
 /// Read an answer. OKX refuses with a code in the body, often with status 200.
 /// A request about one order says what is wrong in `sCode` of its row.
-fn decode(reply: &Reply, path: &str, check_rows: bool) -> ExchangeResult<Vec<Value>> {
+pub(crate) fn decode(reply: &Reply, path: &str, check_rows: bool) -> ExchangeResult<Vec<Value>> {
     let envelope: Envelope = reply.json()?;
     let of_row = envelope
         .data
@@ -242,8 +281,8 @@ fn kind(code: &str, path: &str) -> ErrorKind {
     };
     match number {
         // The answer to a request that may have been carried out.
-        50001 | 50004 | 50013 | 50026 | 51412 => ErrorKind::Unavailable,
-        50011 | 50040 | 50061 | 60014 => ErrorKind::RateLimited,
+        50001 | 50004 | 50013 | 50026 | 51412 | 63999 | 64007 => ErrorKind::Unavailable,
+        50011 | 50040 | 50061 | 60014 | 60023 => ErrorKind::RateLimited,
         50101..=50109 | 50111..=50114 | 50119 | 60005..=60009 | 60024 | 60032 => {
             ErrorKind::Authentication
         }

@@ -2,6 +2,7 @@
 
 mod common;
 
+use common::socket::SOCKET;
 use common::{contract_order, mount, path, refused, signature, spot_order};
 use serde_json::json;
 use std::sync::Arc;
@@ -166,7 +167,7 @@ fn swap() -> Subject {
             named: false,
         }),
         signature,
-        socket: None,
+        socket: Some(SOCKET),
     }
 }
 

@@ -2,11 +2,14 @@
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tradersdk_core::exchange::{ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult};
+use tradersdk_core::exchange::{
+    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, OrderSocket,
+};
 use tradersdk_core::http::{ApiRequest, HttpClient, Method, Mode, RateLimit, Reply};
 use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 
 use crate::config::{DEMO_HEADER, HTTP, NAME};
+use crate::orders::{self, Frame, Protocol};
 use crate::wire::{Body, Head};
 
 /// Most endpoints take 10 or 20 requests a second.
@@ -56,19 +59,25 @@ pub(crate) struct Rows<T> {
     pub complete: bool,
 }
 
-/// The HTTP API.
+/// The HTTP API, and the connection for orders.
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
     base: String,
+    orders: OrderSocket,
 }
 
 impl Api {
     pub fn new(config: ExchangeConfig) -> ExchangeResult<Self> {
         let base = config.choose(NAME, HTTP, Some(HTTP))?;
+        let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        let protocol = Protocol {
+            config: config.clone(),
+        };
         Ok(Self {
-            http: HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?,
+            orders: OrderSocket::new(&http, protocol),
+            http,
             base: config.http_url(base),
             config,
         })
@@ -76,6 +85,11 @@ impl Api {
 
     pub fn config(&self) -> &ExchangeConfig {
         &self.config
+    }
+
+    /// The connection for orders.
+    pub fn orders(&self) -> &OrderSocket {
+        &self.orders
     }
 
     /// Read `path?query`.
@@ -115,6 +129,25 @@ impl Api {
         };
         let decode = |reply: &Reply| decode(reply);
         self.http.send(Mode::Write, request, decode).await
+    }
+
+    /// Place or cancel an order: over the WebSocket where it takes this request,
+    /// and over HTTP while that is not open. Never repeated.
+    pub async fn order<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> ExchangeResult<Answer<T>> {
+        // Demo trading has no socket: asking would try to open one.
+        let frame = Frame::new(path, body).filter(|_| !self.config.testnet);
+        if let Some(frame) = frame {
+            let request = |id: &str| Ok(frame.message(id));
+            let decode = |text: &str| orders::decode(text);
+            if let Some(answer) = self.orders.call(request, decode).await {
+                return answer;
+            }
+        }
+        self.post(path, body).await
     }
 
     /// Read a list page by page until there are `wanted` rows. The last page is
@@ -257,9 +290,10 @@ fn kind(code: &str, message: &str) -> ErrorKind {
         return ErrorKind::Exchange;
     };
     match code {
-        429 => ErrorKind::RateLimited,
+        // Those of five digits below 40000 come over the WebSocket.
+        429 | 25004 | 30006 | 30007 => ErrorKind::RateLimited,
         // The answer to a request that may have been carried out.
-        40010 | 40015 | 40200 | 40725 | 40910 => ErrorKind::Unavailable,
+        25000 | 25001 | 40010 | 40015 | 40200 | 40725 | 40910 | 45001 => ErrorKind::Unavailable,
         40001..=40003
         | 40005
         | 40006
@@ -270,17 +304,29 @@ fn kind(code: &str, message: &str) -> ErrorKind {
         | 40036
         | 40037
         | 40041
-        | 30005 => ErrorKind::Authentication,
+        | 30004
+        | 30005
+        | 30011..=30015 => ErrorKind::Authentication,
         40014 | 40018 | 40025 | 40035 | 40038 | 40040 | 40101 | 40103 | 40104 | 40111 | 40301
         | 40081 | 40105 | 40110 => ErrorKind::PermissionDenied,
-        43001 | 43004 | 43025 | 40109 | 40768 | 45057 | 22001 => ErrorKind::OrderNotFound,
-        40102 | 40309 | 42016 => ErrorKind::SymbolNotFound,
+        43001 | 43004 | 43025 | 40109 | 40768 | 45057 | 22001 | 25204 => ErrorKind::OrderNotFound,
+        40102 | 40309 | 42016 | 25100 => ErrorKind::SymbolNotFound,
         // "Parameter {0} does not exist" also names a symbol.
         40034 if message.to_lowercase().contains("symbol") => ErrorKind::SymbolNotFound,
-        40754..=40758 | 40762 | 40798 | 40800 | 43012 | 43132 | 45002..=45006 | 49023 => {
-            ErrorKind::InsufficientFunds
-        }
+        25202
+        | 25203
+        | 40754..=40758
+        | 40762
+        | 40798
+        | 40800
+        | 43012
+        | 43132
+        | 45002..=45006
+        | 49023 => ErrorKind::InsufficientFunds,
         22002
+        | 30002
+        | 30003
+        | 30016
         | 40017
         | 40019
         | 40034
@@ -319,6 +365,12 @@ mod tests {
     fn codes_have_their_kinds() {
         let kinds = [
             ("429", "", ErrorKind::RateLimited),
+            ("30006", "", ErrorKind::RateLimited),
+            ("25001", "", ErrorKind::Unavailable),
+            ("30015", "", ErrorKind::Authentication),
+            ("30016", "", ErrorKind::InvalidOrder),
+            ("25204", "", ErrorKind::OrderNotFound),
+            ("25203", "", ErrorKind::InsufficientFunds),
             ("40009", "", ErrorKind::Authentication),
             ("40014", "", ErrorKind::PermissionDenied),
             ("40015", "", ErrorKind::Unavailable),

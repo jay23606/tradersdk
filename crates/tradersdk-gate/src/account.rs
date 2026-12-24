@@ -17,8 +17,8 @@ use crate::config::{futures_ws, spot_ws, NAME, SETTLES};
 use crate::trader::GateTrader;
 use crate::wire::{ContractOrder, Executed, SpotOrder};
 
-const PING_EVERY: Duration = Duration::from_secs(10);
-const SILENCE: Duration = Duration::from_secs(30);
+pub(crate) const PING_EVERY: Duration = Duration::from_secs(10);
+pub(crate) const SILENCE: Duration = Duration::from_secs(30);
 
 /// How long to wait for the answer to a subscription.
 const ANSWER: Duration = Duration::from_secs(10);
