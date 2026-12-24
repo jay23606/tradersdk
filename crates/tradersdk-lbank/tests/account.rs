@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{config, d, lbank, mount, ok, order, DETAIL, SPOT, SWAP};
+use common::{config, d, lbank, mount, ok, order, position, DETAIL, POSITIONS, SPOT, SWAP};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tradersdk_core::exchange::*;
@@ -71,7 +71,8 @@ async fn signs_in_and_subscribes_to_orders_and_fills() {
     assert_eq!(sent["api_key"], credentials.api_key.expose());
     let time = sent["timestamp"].as_i64().unwrap();
     assert!(time > 1_700_000_000_000, "milliseconds: {time}");
-    // The rule of the documentation, written out here a second time.
+    // A SHA-256 in hex. The rule itself is checked against a fixed value in
+    // the unit tests.
     assert_eq!(sent["sign"].as_str().unwrap().len(), 64);
     assert!(!login.to_string().contains(credentials.api_secret.expose()));
 
@@ -257,7 +258,7 @@ async fn histories_of_orders_and_fills_turn_the_pages() {
             row["createdTime"] = json!((newest - i).to_string());
             row
         });
-        ok(json!({ "itemList": rows, "cursor": "" }))
+        ok(json!({ "itemList": rows, "cursor": "after" }))
     });
     server.on_fn("POST", "/api/v3/order/user/trade-history", move |request| {
         let rows = page(request, 150, |i| {
@@ -269,6 +270,10 @@ async fn histories_of_orders_and_fills_turn_the_pages() {
     assert_eq!(orders.len(), 220);
     assert_eq!(orders.last().unwrap().order_id, "0");
     assert_eq!(orders[0].order_id, "219");
+    // The next page is asked for with the cursor of the one before.
+    let asked = server.requests_to("POST", "/api/v3/order/user/history");
+    assert_eq!(asked.len(), 3);
+    assert_eq!(asked[1].json()["cursor"], "after");
 
     let since = (newest - 149) * 1_000;
     let fills = trader.fills(Some(SPOT), Some(since), 1_000).await.unwrap();
@@ -305,4 +310,20 @@ async fn open_orders_follow_the_cursor() {
         .await
         .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::OrderNotFound);
+}
+
+#[tokio::test]
+async fn positions_follow_the_cursor() {
+    let (server, trader) = lbank(MarketType::Swap).await;
+    server.on_fn("GET", POSITIONS, |request| {
+        let (size, cursor) = match request.query.contains("cursor=next") {
+            false => ("0.01", "next"),
+            true => ("0.02", ""),
+        };
+        let side = if cursor.is_empty() { "SHORT" } else { "LONG" };
+        ok(json!({ "perpetualPositions": [position(1, side, size)], "cursor": cursor }))
+    });
+    let open = trader.positions(None).await.unwrap();
+    let sizes: Vec<_> = open.iter().map(|position| position.quantity).collect();
+    assert_eq!(sizes, [d("0.01"), d("0.02")]);
 }
