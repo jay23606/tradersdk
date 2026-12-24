@@ -200,8 +200,7 @@ impl HtxTrader {
     async fn spot_account(&self) -> ExchangeResult<&str> {
         let read = || async {
             let path = "/v1/account/accounts";
-            let answer: Data<Vec<SpotAccount>> =
-                self.api.get(Access::Signed, path, &[]).await?;
+            let answer: Data<Vec<SpotAccount>> = self.api.get(Access::Signed, path, &[]).await?;
             let spot = answer.data.into_iter().find(|row| row.kind == "spot");
             spot.map(|row| row.id)
                 .ok_or_else(|| ExchangeError::invalid_response(NAME, "no spot account"))
@@ -309,7 +308,9 @@ impl HtxTrader {
             let answer: ExchangeResult<Data<Option<ContractOrder>>> =
                 self.api.get(Access::Signed, path, &params).await;
             match answer {
-                Ok(Data { data: Some(row), .. }) => return Ok(Some(row)),
+                Ok(Data {
+                    data: Some(row), ..
+                }) => return Ok(Some(row)),
                 Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::OrderNotFound => {}
                 Err(error) => return Err(error),
@@ -328,10 +329,8 @@ impl HtxTrader {
         let rows = match venue {
             Venue::Inverse => self.inverse_open_rows(native).await?,
             _ => {
-                let mut params: Params = vec![
-                    ("limit", "100".to_owned()),
-                    ("direct", "prev".to_owned()),
-                ];
+                let mut params: Params =
+                    vec![("limit", "100".to_owned()), ("direct", "prev".to_owned())];
                 params.extend(native.map(|native| ("contract_code", native.to_owned())));
                 let list = List {
                     path: "/v5/trade/order/opens",
@@ -379,10 +378,7 @@ impl HtxTrader {
         native: Option<&str>,
         book: &InstrumentBook,
     ) -> ExchangeResult<Vec<Order>> {
-        let mut params: Params = vec![
-            ("size", "500".to_owned()),
-            ("direct", "next".to_owned()),
-        ];
+        let mut params: Params = vec![("size", "500".to_owned()), ("direct", "next".to_owned())];
         if let Some(native) = native {
             params.push(("account-id", self.spot_account().await?.to_owned()));
             params.push(("symbol", native.to_owned()));
@@ -413,11 +409,7 @@ impl HtxTrader {
         first_failure(&answer.data["failed"])
     }
 
-    async fn cancel_contract(
-        &self,
-        instrument: &Instrument,
-        id: &OrderId,
-    ) -> ExchangeResult<()> {
+    async fn cancel_contract(&self, instrument: &Instrument, id: &OrderId) -> ExchangeResult<()> {
         let body = json!({
             "contract_code": instrument.native,
             contract_field(id): id.as_str(),
@@ -428,7 +420,9 @@ impl HtxTrader {
             return first_failure(&answer.data["errors"]);
         }
         let path = "/v5/trade/cancel_order";
-        let _: Value = self.send(Venue::Linear, "cancel_order", path, &body).await?;
+        let _: Value = self
+            .send(Venue::Linear, "cancel_order", path, &body)
+            .await?;
         Ok(())
     }
 
@@ -899,8 +893,7 @@ impl Exchange for HtxTrader {
             Some(answer.data)
         } else {
             let path = "/v5/market/funding_rate";
-            let answer: Data<Vec<FundingRow>> =
-                self.api.get(Access::Public, path, &params).await?;
+            let answer: Data<Vec<FundingRow>> = self.api.get(Access::Public, path, &params).await?;
             answer.data.into_iter().next()
         };
         let found = row.and_then(|row| {
@@ -978,7 +971,11 @@ impl Exchange for HtxTrader {
         let answer: Data<LinearAccount> = self.api.get(Access::Signed, path, &[]).await?;
         let account = answer.data;
         let mut balances = Balances {
-            assets: account.details.into_iter().filter_map(|f| f.balance()).collect(),
+            assets: account
+                .details
+                .into_iter()
+                .filter_map(|f| f.balance())
+                .collect(),
             equity: account.equity,
             available: account.available_margin,
             currency: Some("USDT".to_owned()),
@@ -1079,9 +1076,7 @@ impl Exchange for HtxTrader {
         if Venue::of(&instrument) == Venue::Inverse {
             return match mode {
                 PositionMode::Hedge => Ok(()),
-                PositionMode::OneWay => {
-                    Err(self.unsupported("one-way mode on a coin contract"))
-                }
+                PositionMode::OneWay => Err(self.unsupported("one-way mode on a coin contract")),
             };
         }
         let wanted = match mode {
@@ -1278,7 +1273,9 @@ impl Exchange for HtxTrader {
 /// Whether the error says that the account has no coin margined contracts.
 fn no_coin_account(error: &ExchangeError) -> bool {
     error.kind() == ErrorKind::PermissionDenied
-        || error.code().is_some_and(|code| NO_COIN_ACCOUNT.contains(&code))
+        || error
+            .code()
+            .is_some_and(|code| NO_COIN_ACCOUNT.contains(&code))
 }
 
 /// One stream of two. It ends when either ends.

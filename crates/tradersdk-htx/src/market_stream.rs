@@ -19,9 +19,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::warn;
-use tradersdk_core::exchange::{
-    Exchange, ExchangeConfig, Instrument, OrderSide,
-};
+use tradersdk_core::exchange::{Exchange, ExchangeConfig, Instrument, OrderSide};
 use tradersdk_core::models::{
     now_ns, BookUpdate, BookUpdateKind, MarketDataEvent, MarketDataSubscription, MarketType,
     ObservedMarketDataEvent, OrderbookLevel, PublicTrade, StreamObservation, TakerSide,
@@ -338,10 +336,7 @@ enum Book {
     /// Contracts: the next snapshot starts it.
     Awaited,
     /// Spot: updates are kept until the asked snapshot says where they start.
-    Asked {
-        kept: Vec<SpotTick>,
-        until: Instant,
-    },
+    Asked { kept: Vec<SpotTick>, until: Instant },
     /// Every update up to this number has been passed on.
     Live(u64),
 }
@@ -571,11 +566,7 @@ impl Stream {
     }
 
     /// Snapshots that did not come are asked for once more.
-    async fn ask_again(
-        &self,
-        socket: &mut WsConnection,
-        session: &mut Session,
-    ) -> Result<(), End> {
+    async fn ask_again(&self, socket: &mut WsConnection, session: &mut Session) -> Result<(), End> {
         let now = Instant::now();
         let late: Vec<String> = session
             .books
@@ -792,8 +783,15 @@ impl Stream {
                     session.books.insert(native.clone(), Book::Live(tick.seq));
                     let sides = (&tick.bids[..], &tick.asks[..]);
                     let kind = BookUpdateKind::Delta;
-                    let event =
-                        self.update(instrument, kind, sides, tick.seq, Some(last), ts_ms, local_ns);
+                    let event = self.update(
+                        instrument,
+                        kind,
+                        sides,
+                        tick.seq,
+                        Some(last),
+                        ts_ms,
+                        local_ns,
+                    );
                     self.output.send(event).await?;
                 } else if tick.seq > last {
                     self.gap(instrument, last, tick.prev).await?;
@@ -838,7 +836,15 @@ impl Stream {
         }
         let sides = (&snapshot.bids[..], &snapshot.asks[..]);
         let kind = BookUpdateKind::Snapshot;
-        let event = self.update(&instrument, kind, sides, snapshot.seq, None, ts_ms, local_ns);
+        let event = self.update(
+            &instrument,
+            kind,
+            sides,
+            snapshot.seq,
+            None,
+            ts_ms,
+            local_ns,
+        );
         self.output.send(event).await?;
         session
             .books

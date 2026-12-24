@@ -90,11 +90,21 @@ pub(crate) async fn sign_in(
     let path = path.find('/').map_or("/", |at| &path[at..]);
     let (names, version) = match venue {
         Venue::Spot => (
-            ["accessKey", "signatureMethod", "signatureVersion", "timestamp"],
+            [
+                "accessKey",
+                "signatureMethod",
+                "signatureVersion",
+                "timestamp",
+            ],
             "2.1",
         ),
         Venue::Linear | Venue::Inverse => (
-            ["AccessKeyId", "SignatureMethod", "SignatureVersion", "Timestamp"],
+            [
+                "AccessKeyId",
+                "SignatureMethod",
+                "SignatureVersion",
+                "Timestamp",
+            ],
             "2",
         ),
     };
@@ -134,7 +144,14 @@ pub(crate) async fn sign_in(
         Venue::Spot => message["ch"] == "auth",
         Venue::Linear | Venue::Inverse => message["op"] == "auth",
     };
-    ask(&mut socket, venue, request, ErrorKind::Authentication, answers).await?;
+    ask(
+        &mut socket,
+        venue,
+        request,
+        ErrorKind::Authentication,
+        answers,
+    )
+    .await?;
     Ok(socket)
 }
 
@@ -243,9 +260,8 @@ impl AccountFeed for Feed {
             Venue::Spot => {
                 for channel in ["orders#*", "trade.clearing#*#0"] {
                     let request = json!({ "action": "sub", "ch": channel });
-                    let answers = |message: &Value| {
-                        message["action"] == "sub" && message["ch"] == channel
-                    };
+                    let answers =
+                        |message: &Value| message["action"] == "sub" && message["ch"] == channel;
                     ask(&mut socket, venue, request, refused, answers).await?;
                 }
             }

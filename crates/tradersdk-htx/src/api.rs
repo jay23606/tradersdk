@@ -247,26 +247,61 @@ pub(crate) fn refusal(code: &str, message: &str) -> ExchangeError {
 fn kind(code: &str, message: &str) -> ErrorKind {
     let lower = message.to_lowercase();
     match code {
-        "403" | "1003" | "2001" | "2002" | "2003" | "api-signature-check-failed"
-        | "api-signature-not-valid" | "login-required" => ErrorKind::Authentication,
+        "403"
+        | "1003"
+        | "2001"
+        | "2002"
+        | "2003"
+        | "api-signature-check-failed"
+        | "api-signature-not-valid"
+        | "login-required" => ErrorKind::Authentication,
         "api-not-support-temp-addr" | "2011" | "1220" => ErrorKind::PermissionDenied,
         "1013" | "1014" | "1066" | "base-symbol-error" | "invalid symbol" | "require-symbol" => {
             ErrorKind::SymbolNotFound
         }
-        "1017" | "1061" | "order-orderstate-error" | "order-queryorder-invalid"
-        | "base-record-invalid" | "base-not-found" => ErrorKind::OrderNotFound,
-        "1047" | "1048" | "account-frozen-balance-insufficient-error"
+        "1017"
+        | "1061"
+        | "order-orderstate-error"
+        | "order-queryorder-invalid"
+        | "base-record-invalid"
+        | "base-not-found" => ErrorKind::OrderNotFound,
+        "1047"
+        | "1048"
+        | "account-frozen-balance-insufficient-error"
         | "dw-insufficient-balance" => ErrorKind::InsufficientFunds,
         "1032" | "2004" | "base-request-exceed-frequency-limit" | "rate-too-many-requests" => {
             ErrorKind::RateLimited
         }
-        "500" | "1000" | "1001" | "1002" | "1004" | "6021" | "system-maintenance"
-        | "gateway-internal-error" | "timeout" | "order-update-error" => ErrorKind::Unavailable,
-        "1034" | "1036" | "1037" | "1038" | "1039" | "1040" | "1041" | "1042" | "1043" | "1044"
-        | "1051" | "1067" | "1094" | "1461" | "14610" | "14620" | "invalid-amount"
-        | "invalid.client.order.id" | "base-symbol-trade-disabled" | "symbol trade not open now" => {
-            ErrorKind::InvalidOrder
-        }
+        "500"
+        | "1000"
+        | "1001"
+        | "1002"
+        | "1004"
+        | "6021"
+        | "system-maintenance"
+        | "gateway-internal-error"
+        | "timeout"
+        | "order-update-error" => ErrorKind::Unavailable,
+        "1034"
+        | "1036"
+        | "1037"
+        | "1038"
+        | "1039"
+        | "1040"
+        | "1041"
+        | "1042"
+        | "1043"
+        | "1044"
+        | "1051"
+        | "1067"
+        | "1094"
+        | "1461"
+        | "14610"
+        | "14620"
+        | "invalid-amount"
+        | "invalid.client.order.id"
+        | "base-symbol-trade-disabled"
+        | "symbol trade not open now" => ErrorKind::InvalidOrder,
         _ if code.starts_with("order-") => ErrorKind::InvalidOrder,
         _ if lower.contains("insufficient") => ErrorKind::InsufficientFunds,
         _ if lower.contains("request limit") || lower.contains("too many requests") => {

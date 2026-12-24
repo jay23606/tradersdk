@@ -106,13 +106,14 @@ pub(crate) struct SpotSymbol {
 
 impl SpotSymbol {
     pub fn instrument(self) -> Instrument {
-        let mut instrument = Instrument::spot(self.symbol, &self.base_currency, &self.quote_currency)
-            .with_tick(step(self.price_precision))
-            .with_sizes(
-                step(self.amount_precision),
-                self.limit_order_min_order_amt.or(self.min_order_amt),
-                self.limit_order_max_order_amt,
-            );
+        let mut instrument =
+            Instrument::spot(self.symbol, &self.base_currency, &self.quote_currency)
+                .with_tick(step(self.price_precision))
+                .with_sizes(
+                    step(self.amount_precision),
+                    self.limit_order_min_order_amt.or(self.min_order_amt),
+                    self.limit_order_max_order_amt,
+                );
         instrument.max_market_qty = set(self.sell_market_max_order_amt);
         instrument.quote_step = step(self.value_precision);
         instrument.min_notional = set(self.min_order_value);
@@ -299,7 +300,12 @@ pub(crate) struct TradeBatch {
 #[derive(Deserialize)]
 pub(crate) struct TradeRow {
     /// Id of a spot trade.
-    #[serde(default, rename = "trade-id", alias = "tradeId", with = "num::text_opt")]
+    #[serde(
+        default,
+        rename = "trade-id",
+        alias = "tradeId",
+        with = "num::text_opt"
+    )]
     trade_id: Option<String>,
     /// Id of a contract trade. On spot it is too long to be read.
     #[serde(default)]
@@ -675,9 +681,19 @@ pub(crate) struct ContractOrder {
     time_in_force: Option<String>,
     #[serde(default, with = "num::text_opt")]
     reduce_only: Option<String>,
-    #[serde(default, alias = "created_at", alias = "create_date", with = "num::ms_opt")]
+    #[serde(
+        default,
+        alias = "created_at",
+        alias = "create_date",
+        with = "num::ms_opt"
+    )]
     created_time: Option<i64>,
-    #[serde(default, alias = "update_time", alias = "canceled_at", with = "num::ms_opt")]
+    #[serde(
+        default,
+        alias = "update_time",
+        alias = "canceled_at",
+        with = "num::ms_opt"
+    )]
     updated_time: Option<i64>,
 }
 
@@ -706,10 +722,7 @@ impl ContractOrder {
             status(raw, filled),
             raw,
         );
-        order.client_order_id = self
-            .client_order_id
-            .clone()
-            .filter(|id| id != "0");
+        order.client_order_id = self.client_order_id.clone().filter(|id| id != "0");
         // `type` on one kind, `order_price_type` on the other.
         let how = self
             .order_price_type
@@ -782,7 +795,12 @@ pub(crate) struct ContractFill {
     trade_fee: Option<Decimal>,
     #[serde(default, alias = "fee_asset", with = "num::text_opt")]
     fee_currency: Option<String>,
-    #[serde(default, alias = "created_at", alias = "create_date", with = "num::ms_opt")]
+    #[serde(
+        default,
+        alias = "created_at",
+        alias = "create_date",
+        with = "num::ms_opt"
+    )]
     created_time: Option<i64>,
 }
 
@@ -809,9 +827,8 @@ impl ContractFill {
     }
 
     pub fn fill(&self, names: Names) -> ExchangeResult<Fill> {
-        let missing = |what: &str| {
-            ExchangeError::invalid_response(NAME, format!("a fill has no {what}"))
-        };
+        let missing =
+            |what: &str| ExchangeError::invalid_response(NAME, format!("a fill has no {what}"));
         let code = &self.contract_code;
         let side = self.side.as_deref().or(self.direction.as_deref());
         Ok(Fill {
@@ -996,9 +1013,11 @@ pub(crate) fn spot_push(
         .map_err(|error| ExchangeError::invalid_response(NAME, format!("order push: {error}")))?;
     let client_id = push.client_order_id.clone().filter(|id| !id.is_empty());
     // A trigger order that never became an order has no id of HTX.
-    let order_id = push.order_id.clone().or_else(|| client_id.clone()).ok_or_else(|| {
-        ExchangeError::invalid_response(NAME, "an order push has no id")
-    })?;
+    let order_id = push
+        .order_id
+        .clone()
+        .or_else(|| client_id.clone())
+        .ok_or_else(|| ExchangeError::invalid_response(NAME, "an order push has no id"))?;
     let side = match (&push.kind, &push.order_side) {
         (Some(kind), _) => spot_kind(kind)?.0,
         (None, Some(text)) => side(text)?,

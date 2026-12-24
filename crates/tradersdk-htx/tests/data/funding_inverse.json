@@ -1,0 +1,13 @@
+{
+ "status": "ok",
+ "data": {
+  "estimated_rate": null,
+  "funding_rate": "0.000100000000000000",
+  "contract_code": "BTC-USD",
+  "symbol": "BTC",
+  "fee_asset": "BTC",
+  "funding_time": "1798128000000",
+  "next_funding_time": null
+ },
+ "ts": 1798126686628
+}

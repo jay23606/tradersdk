@@ -180,7 +180,9 @@ impl HtxTrader {
                     found.retain(|candle| candle.open_us >= first);
                     found.truncate(limit);
                 }
-                None => found.drain(..found.len().saturating_sub(limit)).for_each(drop),
+                None => found
+                    .drain(..found.len().saturating_sub(limit))
+                    .for_each(drop),
             }
             return Ok(found);
         }
@@ -193,11 +195,13 @@ impl HtxTrader {
             let mut to = now;
             while found.len() < limit {
                 let from = to - span(limit - found.len()).max(step - 1);
-                let mut page = read(vec![("from", from.to_string()), ("to", to.to_string())]).await?;
+                let mut page =
+                    read(vec![("from", from.to_string()), ("to", to.to_string())]).await?;
+                page.retain(|candle| (from..=to).contains(&(candle.open_us / 1_000_000)));
+                // Nothing left in this period: there is nothing older.
                 if page.is_empty() {
                     break;
                 }
-                page.retain(|candle| (from..=to).contains(&(candle.open_us / 1_000_000)));
                 page.append(&mut found);
                 found = page;
                 to = from - 1;
@@ -244,8 +248,7 @@ impl HtxTrader {
                 ];
                 let path = "/swap-api/v1/swap_historical_funding_rate";
                 let page: Data<Paged> = self.api().get(Access::Public, path, &params).await?;
-                let rates: Vec<FundingRate> =
-                    page.data.data.into_iter().filter_map(rate).collect();
+                let rates: Vec<FundingRate> = page.data.data.into_iter().filter_map(rate).collect();
                 let done = match since_us {
                     Some(since) => rates.iter().any(|rate| rate.funding_us < since),
                     None => found.len() + rates.len() >= limit_rows,
@@ -262,7 +265,9 @@ impl HtxTrader {
                     found.retain(|rate| rate.funding_us >= since);
                     found.truncate(limit_rows);
                 }
-                None => found.drain(..found.len().saturating_sub(limit_rows)).for_each(drop),
+                None => found
+                    .drain(..found.len().saturating_sub(limit_rows))
+                    .for_each(drop),
             }
             return Ok(found);
         }
@@ -368,7 +373,9 @@ impl HtxTrader {
                 found.retain(|interest| interest.ts_us >= Some(since));
                 found.truncate(limit as usize);
             }
-            None => found.drain(..found.len().saturating_sub(limit as usize)).for_each(drop),
+            None => found
+                .drain(..found.len().saturating_sub(limit as usize))
+                .for_each(drop),
         }
         Ok(found)
     }
