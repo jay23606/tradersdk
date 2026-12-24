@@ -405,18 +405,24 @@ pub(crate) struct FuturesDeal {
 }
 
 impl FuturesDeal {
-    pub fn trade(self, instrument: &Instrument) -> PublicTrade {
-        PublicTrade {
+    pub fn trade(self, instrument: &Instrument) -> ExchangeResult<PublicTrade> {
+        Ok(PublicTrade {
             id: self.i,
             symbol: instrument.symbol.clone(),
             price: self.p,
             quantity: instrument.from_contracts(self.v),
             side: match self.side {
                 1 => OrderSide::Buy,
-                _ => OrderSide::Sell,
+                2 => OrderSide::Sell,
+                other => {
+                    return Err(ExchangeError::invalid_response(
+                        crate::config::NAME,
+                        format!("trade side {other} of {}", instrument.native),
+                    ));
+                }
             },
             ts_us: self.t,
-        }
+        })
     }
 }
 
@@ -540,7 +546,7 @@ impl Funding {
 pub(crate) enum Page<T> {
     Rows(Vec<T>),
     Paged {
-        #[serde(default = "Vec::new", rename = "resultList")]
+        #[serde(rename = "resultList")]
         rows: Vec<T>,
     },
 }
@@ -615,17 +621,21 @@ pub(crate) struct PositionRow {
 }
 
 impl PositionRow {
-    pub fn side(&self) -> PositionSide {
+    fn side(&self) -> ExchangeResult<PositionSide> {
         match self.position_type {
-            2 => PositionSide::Short,
-            _ => PositionSide::Long,
+            1 => Ok(PositionSide::Long),
+            2 => Ok(PositionSide::Short),
+            other => Err(ExchangeError::invalid_response(
+                crate::config::NAME,
+                format!("position type {other} of {}", self.symbol),
+            )),
         }
     }
 
     pub fn position(self, names: &Names, hedged: bool) -> ExchangeResult<Position> {
         Ok(Position {
             symbol: names.symbol(&self.symbol),
-            side: self.side(),
+            side: self.side()?,
             quantity: names.coins(&self.symbol, self.hold_vol)?,
             entry_price: positive(self.hold_avg_price),
             mark_price: None,
@@ -958,5 +968,33 @@ impl FuturesFill {
             is_maker: self.taker.map(|taker| !taker),
             ts_us: self.timestamp,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_page_without_rows_is_not_an_empty_list() {
+        let page = |value| serde_json::from_value::<Page<i64>>(value).map(Page::rows);
+        assert_eq!(page(json!([1, 2])).unwrap(), [1, 2]);
+        assert_eq!(page(json!({"resultList": [3]})).unwrap(), [3]);
+        assert!(page(json!({"totalCount": 0})).is_err());
+    }
+
+    #[test]
+    fn an_unknown_position_type_is_an_error() {
+        let side = |kind: i64| {
+            let row = json!({
+                "positionId": 1, "symbol": "BTC_USDT", "holdVol": 5,
+                "positionType": kind, "openType": 1
+            });
+            serde_json::from_value::<PositionRow>(row).unwrap().side()
+        };
+        assert_eq!(side(1).unwrap(), PositionSide::Long);
+        assert_eq!(side(2).unwrap(), PositionSide::Short);
+        assert!(side(3).is_err());
     }
 }

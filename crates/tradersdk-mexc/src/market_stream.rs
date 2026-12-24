@@ -355,7 +355,12 @@ impl Stream {
             deals.sort_by_key(|deal| deal.time);
             for deal in deals {
                 let parsed = parse_decimal(&deal.price).zip(parse_decimal(&deal.quantity));
-                let Some((price, quantity)) = parsed else {
+                let side = match deal.side {
+                    1 => Some(TakerSide::Buy),
+                    2 => Some(TakerSide::Sell),
+                    _ => None,
+                };
+                let Some(((price, quantity), taker_side)) = parsed.zip(side) else {
                     warn!("mexc: unreadable trade of {native}");
                     continue;
                 };
@@ -365,10 +370,7 @@ impl Stream {
                     trade_id: deal.id,
                     price: decimal_to_f64(price),
                     quantity: decimal_to_f64(quantity),
-                    taker_side: match deal.side {
-                        1 => TakerSide::Buy,
-                        _ => TakerSide::Sell,
-                    },
+                    taker_side,
                     ts_exchange_ms: deal.time,
                     ts_local_ns: local_ns,
                 });
@@ -459,7 +461,10 @@ impl Stream {
                     continue;
                 };
                 let ts_exchange_ms = deal.t / 1_000;
-                let trade = deal.trade(instrument);
+                let Ok(trade) = deal.trade(instrument) else {
+                    warn!("mexc: unreadable trade of {}", instrument.native);
+                    continue;
+                };
                 let event = MarketDataEvent::Trade(PublicTrade {
                     exchange: NAME.into(),
                     symbol: instrument.native.clone(),

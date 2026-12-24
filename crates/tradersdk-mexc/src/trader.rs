@@ -609,7 +609,9 @@ impl Exchange for MexcTrader {
             let path = format!("/api/v1/contract/deals/{}", instrument.native);
             let params = [("limit", limit.clamp(1, 100).to_string())];
             let rows: Vec<FuturesDeal> = self.api.get(Access::Public, &path, &params).await?;
-            rows.into_iter().map(|row| row.trade(&instrument)).collect()
+            rows.into_iter()
+                .map(|row| row.trade(&instrument))
+                .collect::<ExchangeResult<Vec<_>>>()?
         };
         trades.sort_by_key(|trade| trade.ts_us);
         history::newest(&mut trades, limit);
