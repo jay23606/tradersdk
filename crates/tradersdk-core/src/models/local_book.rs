@@ -140,11 +140,12 @@ impl LocalBook {
 
     /// Validate whether an update is contiguous with the current book.
     ///
-    /// A snapshot always establishes a new sequence baseline.  For deltas,
-    /// `prev_seq` is preferred when the venue sends it.  Otherwise, if both a
-    /// local last sequence and an incoming range are available, the next
-    /// expected sequence must lie within `[first_seq, last_seq]`.  This also
-    /// handles venues which coalesce several changes into one message.
+    /// A snapshot always establishes a new sequence baseline.  A delta with a
+    /// `prev_seq` is checked by it alone: such venues leave holes between
+    /// their numbers.  Otherwise, if both a local last sequence and an incoming
+    /// range are available, the next expected sequence must lie within
+    /// `[first_seq, last_seq]`.  This also handles venues which coalesce
+    /// several changes into one message.
     pub fn check_sequence(&self, update: &BookUpdate) -> Result<(), BookError> {
         if update.kind == BookUpdateKind::Snapshot {
             return Ok(());
@@ -157,10 +158,6 @@ impl LocalBook {
         let Some(previous) = self.last_seq else {
             return Ok(());
         };
-        let expected = previous
-            .checked_add(1)
-            .ok_or(BookError::SequenceOverflow(previous))?;
-
         if let Some(prev_seq) = update.prev_seq {
             if prev_seq != previous {
                 return Err(BookError::PreviousSequenceGap {
@@ -168,7 +165,12 @@ impl LocalBook {
                     got: Some(prev_seq),
                 });
             }
+            return Ok(());
         }
+
+        let expected = previous
+            .checked_add(1)
+            .ok_or(BookError::SequenceOverflow(previous))?;
 
         let first = update.first_seq.or(update.last_seq);
         let last = update.last_seq.or(update.first_seq);
@@ -454,6 +456,47 @@ mod tests {
                 got: Some(11)
             })
         ));
+    }
+
+    #[test]
+    fn an_update_that_names_the_one_before_it_may_skip_numbers() {
+        let mut book = LocalBook::new();
+        let step = |last: u64, previous: u64, quantity: f64| {
+            update(
+                BookUpdateKind::Delta,
+                &[(100.0, quantity)],
+                &[],
+                Some(last),
+                Some(last),
+                Some(previous),
+            )
+        };
+        book.apply(&update(
+            BookUpdateKind::Snapshot,
+            &[(100.0, 1.0)],
+            &[(101.0, 1.0)],
+            Some(10),
+            Some(10),
+            None,
+        ))
+        .unwrap();
+
+        book.apply(&step(5_000, 10, 2.0)).unwrap();
+        // The numbers of OKX start again after maintenance.
+        book.apply(&step(3, 5_000, 3.0)).unwrap();
+        assert_eq!(book.top_bids(1)[0].quantity, 3.0);
+        assert_eq!(book.last_sequence(), Some(3));
+
+        // The next number, but the update before it is missing.
+        assert!(matches!(
+            book.apply(&step(4, 2, 4.0)),
+            Err(BookError::PreviousSequenceGap {
+                expected: 3,
+                got: Some(2)
+            })
+        ));
+        assert_eq!(book.top_bids(1)[0].quantity, 3.0);
+        assert_eq!(book.last_sequence(), Some(3));
     }
 
     #[test]
