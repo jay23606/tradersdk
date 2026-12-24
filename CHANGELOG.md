@@ -3,9 +3,9 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kucoin 0.3.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kucoin 0.3.0, mexc 0.2.0, okx 0.3.0, phemex 0.2.0, warming 0.3.0.
 ### Added
-- Binance, Bitget, Bybit, Gate, HTX, Hyperliquid, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #113, #114, #119, #127, #129)
+- Binance, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #53, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `ExchangeError::is_no_credentials` tells a client without an API key from one whose key the exchange refuses. (#121)
@@ -16,6 +16,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
 - Bitget: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 500 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#85)
 - Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
+- `create_exchange("deribit", ..)`: spot pairs and perpetuals settled in USDC, USDT or the coin, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, funding, open interest and an account stream with orders and fills. Sizes of coin-settled perpetuals are in dollars. Not run on a real account yet: #160. (#53, #54, #55)
+- Deribit: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#55)
 - `create_exchange("gate", ..)`: spot pairs and perpetuals settled in USDT, BTC and USD1, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, leverage, margin mode, position mode and an account stream with orders and fills. Trigger orders are not offered: at Gate they carry no client order id, so one whose answer is lost could not be found again. Not run on a real account yet: #128. (#26, #27)
 - Gate: `testnet: true` sends every request to the test network. Before, `create_trader` refused it. (#28)
 - `create_exchange("htx", ..)`: spot pairs and perpetuals margined in USDT or in the coin, with candles, public trades, balances per coin, positions, fills, open orders, order history, funding, open interest, leverage, margin mode, position mode and an account stream with orders and fills. Trigger orders work on spot only, and orders cannot be changed. Sizes of coin-margined perpetuals are in the quote currency. Not run on a real account yet: #153. (#38, #39, #40)
@@ -33,12 +35,17 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 ### Changed
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
 - `ExitTrigger::trigger_by` and `OrderRequest::trigger_by` are an `Option`. `None`, the default, takes the price the exchange watches first: the last price, on Hyperliquid the mark price. A price you name and the exchange does not have is still refused. In code that sets the field, write `Some(TriggerBy::Mark)`. (#148)
+- `open_position` works on an exchange that has no setting of leverage: there the leverage is only in the size of the order. For authors of adapters: an exchange that has the setting must have `set_leverage` and its capability. (#53)
 - For authors of adapters: the exits in `PreparedOrder` are `PreparedExit`, which always names its trigger price. (#148)
 - `test_connection` of the exchanges behind the new `Exchange` trait tries the API key with one signed read. Before, it asked for the time only, so a wrong key passed. Without a key it still checks the connection alone. (#121)
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
 - Bitget: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#29)
 - Bitget: only regular orders and their cancellation go over the WebSocket, on spot and on perpetuals in USDT, because Bitget documents no more than that for it. Trigger orders, changes of an order, `cancel_all_orders`, spot orders with a take profit or a stop loss, perpetuals in USDC and demo trading go over REST. (#114)
+- Deribit: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. On spot an entry with one of them is refused. (#53)
+- Deribit: `set_leverage` returns `Unsupported`, because Deribit has no such setting. Before, it did nothing and reported success. The leverage of an entry sets its size, and the whole account is its margin. (#53)
+- Deribit: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#53)
+- Deribit: options and dated futures cannot be traded through this adapter. (#53)
 - Gate: an entry with a take profit or a stop loss is refused. Before, both were ignored, and the position stayed without a stop. (#26)
 - Gate: an entry is not sent when the leverage cannot be set. (#26)
 - Gate: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#26)
@@ -77,6 +84,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Phemex: open orders, the order history, the fills and `cancel_all_orders` need a symbol, because Phemex lists them by symbol. (#41)
 ### Removed
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
+- `tradersdk-deribit`: the client and model modules. Use `DeribitTrader` and `MarketStreamService`.
 - `tradersdk-gate`: `GateTraderLegacy`, `RestService`, `UserDataService`, `WsTradingService` and the config, helper and model modules. Use `GateTrader` and `MarketStreamService`.
 - `tradersdk-hyperliquid`: `HyperliquidTraderLegacy`, `RestService`, `UserDataService` and the config, helper and model modules. Use `HyperliquidTrader` and `MarketStreamService`.
 - `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
@@ -93,6 +101,14 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Bitget: order updates have the size, the price and the fill. Before, they were zero. (#29)
 - Bitget: the total and the free balance were swapped, and an error was read as zero. (#30)
 - Bitget: the sign-in message with the key and the passphrase no longer goes to the debug log. (#31)
+- Deribit: the size of a perpetual in USDC or USDT is in coins. Before, it was the amount of money: 100 USDC at a leverage of 10 asked for 1000 BTC. (#53)
+- Deribit: `close_position` closes such a position by its size in coins, and a failed request is no longer read as "no position". (#53)
+- Deribit: an entry with a direction that is not one of `long`, `buy`, `short` and `sell` is refused. Before, any other word opened a short. (#53)
+- Deribit: symbols in USDC and USDT and spot pairs are no longer turned into the coin-settled perpetual. (#53)
+- Deribit: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#53)
+- Deribit: the total and the free balance were swapped, and only the balance in BTC was read. (#54)
+- Deribit: trigger orders without a price are read, and a partly filled order or one with an unknown status is no longer reported as new. (#54)
+- Deribit: the order stream comes back by itself after a lost connection and says so, and a refused subscription is an error. (#55)
 - Gate: orders, changes and cancellations. Gate refused all of them, because they were sent without a sign-in and in a wrong format. (#26)
 - Gate: a contract size in coins is converted to contracts. Before, 5 BTC was sent as 5 contracts, which is 0.0005 BTC. (#26)
 - Gate: a spot market buy is sent in the quote currency, as Gate reads it. (#26)
