@@ -11,6 +11,7 @@ use tradersdk_core::num;
 use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 
 use crate::config::{DEMO_HEADER, HTTP, NAME};
+use crate::held::Held;
 use crate::orders::{self, Protocol};
 
 /// OKX limits each endpoint on its own, most of them to 10 or more requests a
@@ -63,20 +64,24 @@ pub(crate) struct Api {
     http: HttpClient,
     base: String,
     orders: OrderSocket,
+    held: Held,
 }
 
 impl Api {
     pub fn new(config: ExchangeConfig) -> ExchangeResult<Self> {
         let base = config.choose(NAME, HTTP, Some(HTTP))?;
         let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        let held = Held::default();
         let protocol = Protocol {
             config: config.clone(),
+            held: held.clone(),
         };
         Ok(Self {
             orders: OrderSocket::new(&http, protocol),
             http,
             base: config.http_url(base),
             config,
+            held,
         })
     }
 
@@ -89,6 +94,11 @@ impl Api {
         &self.orders
     }
 
+    /// The open positions, as the connection for orders told them last.
+    pub fn held(&self) -> &Held {
+        &self.held
+    }
+
     /// Place, change or cancel an ordinary order: over the WebSocket, and over
     /// HTTP while that is not open. `op` is the operation of the socket and the
     /// end of the path. Never repeated.
@@ -98,20 +108,28 @@ impl Api {
         instrument: &Instrument,
         body: &Value,
     ) -> ExchangeResult<T> {
-        let path = format!("{TRADE}{op}");
-        let code = instrument.native_id.as_deref();
-        // The socket is not documented to take attached exits.
-        let code = code
-            .and_then(|code| code.parse::<u64>().ok())
-            .filter(|_| body.get("attachAlgoOrds").is_none());
-        if let Some(code) = code {
-            let request = |id: &str| Ok(orders::request(id, op, code, body));
-            let decode = |text: &str| orders::decode(text, &path);
-            if let Some(answer) = self.orders.call(request, decode).await {
-                return answer;
-            }
+        match self.order_over_socket(op, instrument, body).await {
+            Some(answer) => answer,
+            None => self.post(&format!("{TRADE}{op}"), body).await,
         }
-        self.post(&path, body).await
+    }
+
+    /// The same without HTTP: `None` means that OKX has not got the request.
+    pub async fn order_over_socket<T: DeserializeOwned>(
+        &self,
+        op: &str,
+        instrument: &Instrument,
+        body: &Value,
+    ) -> Option<ExchangeResult<T>> {
+        // The socket is not documented to take attached exits.
+        if body.get("attachAlgoOrds").is_some() {
+            return None;
+        }
+        let code: u64 = instrument.native_id.as_deref()?.parse().ok()?;
+        let path = format!("{TRADE}{op}");
+        let request = |id: &str| Ok(orders::request(id, op, code, body));
+        let decode = |text: &str| orders::decode(text, &path);
+        self.orders.call(request, decode).await
     }
 
     /// Read the rows of `path?query`.

@@ -43,6 +43,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - OKX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. (#23)
 - OKX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#23)
 - OKX: trigger orders and entries with a take profit or a stop loss go over REST, because OKX does not document them for the WebSocket. `cancel_all_orders` goes over REST too. (#129)
+- OKX: an order that closes a position in a perpetual leaves at once when the order connection is open and the position is in the margin mode of the next orders, which is cross unless `set_margin_mode` changed it. In every other case the positions are read over REST first. With isolated positions, call `set_margin_mode` at the start. (#134)
 ### Removed
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-gate`: `GateTraderLegacy`, `RestService`, `UserDataService`, `WsTradingService` and the config, helper and model modules. Use `GateTrader` and `MarketStreamService`.
