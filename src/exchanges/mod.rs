@@ -54,9 +54,6 @@ pub use tradersdk_providers::htx;
 #[cfg(feature = "bitfinex")]
 pub use tradersdk_providers::bitfinex;
 
-#[cfg(feature = "bitmart")]
-pub use tradersdk_providers::bitmart;
-
 #[cfg(feature = "lbank")]
 pub use tradersdk_providers::lbank;
 

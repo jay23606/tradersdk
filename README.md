@@ -1,6 +1,6 @@
 # TraderSDK
 
-Unified Rust SDK for cryptocurrency trading. One trait, 19 exchanges, spot and perpetuals.
+Unified Rust SDK for cryptocurrency trading. One trait, 18 exchanges, spot and perpetuals.
 
 ```rust
 use tradersdk::prelude::*;
@@ -47,8 +47,8 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 | Binance | Bybit | OKX | Gate.io |
 | Bitget | BingX | MEXC | KuCoin |
 | HTX | Kraken | Deribit | Hyperliquid |
-| Bitfinex | Bitmart | LBank | Phemex |
-| XT | WEEX | Ourbit | |
+| Bitfinex | LBank | Phemex | XT |
+| WEEX | Ourbit | | |
 
 `testnet: true` works for Binance, Bitfinex, Bitget, Bybit, Gate, OKX, Deribit, Hyperliquid and
 Phemex, and for swaps on BingX and WEEX. On Bitfinex it means the paper trading pairs, such as
@@ -164,7 +164,7 @@ or pick individual crates to keep your build lean.
 |---|---|
 | `tradersdk-core` | The `Exchange` and `ExchangeTrader` traits, instruments and order checks, shared models, the HTTP and WebSocket clients of the adapters |
 | `tradersdk-providers` | Exchange registry and the factories `create_exchange` and `create_trader` |
-| `tradersdk-<exchange>` | One crate per exchange adapter (19 of them) |
+| `tradersdk-<exchange>` | One crate per exchange adapter (18 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
 | `tradersdk-proxy` | Proxy rotation with cooldown, requests on a schedule |
 | `tradersdk-storage` | In-memory cache with TTL, file persistence, a record of trades with PnL |
