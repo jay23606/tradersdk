@@ -171,6 +171,32 @@ pub async fn check_public(exchange: &dyn Exchange, symbol: &str) -> String {
                 ),
             }
         }
+        // Long before the listing: the first candles, not some later ones.
+        let mut starts = Vec::new();
+        for hours in [15 * 365 * 24, 300] {
+            let since = starts.last().unwrap_or(&now) - hours * HOUR;
+            let answer = exchange.candles(symbol, Interval::H1, Some(since), 5).await;
+            let Some(oldest) = report.read("oldest candles", answer) else {
+                break;
+            };
+            report.line(format!("oldest candles: {:?}", oldest.first()));
+            let ascending = oldest
+                .windows(2)
+                .all(|pair| pair[1].open_us > pair[0].open_us);
+            report.expect(ascending, "the oldest candles are not ascending");
+            let Some(first) = oldest.first() else {
+                report.problems.push("no oldest candles".into());
+                break;
+            };
+            starts.push(first.open_us);
+        }
+        if let [first, again] = starts[..] {
+            // Where only the last candles are kept, one may be dropped meanwhile.
+            report.expect(
+                (first - again).abs() <= 2 * HOUR,
+                format!("the oldest candle opens at {first}, and asked again at {again}"),
+            );
+        }
     }
     if listed.has(Capability::PublicTrades) {
         if let Some(trades) = report.read("trades", exchange.public_trades(symbol, 10).await) {
