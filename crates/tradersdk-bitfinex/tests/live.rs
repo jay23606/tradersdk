@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tradersdk_bitfinex::{BitfinexTrader, MarketStreamService};
 use tradersdk_core::exchange::{ExchangeConfig, MarketType};
-use tradersdk_core::models::{BookUpdateKind, MarketDataEvent, MarketDataSubscription};
+use tradersdk_core::models::{BookUpdateKind, LocalBook, MarketDataEvent, MarketDataSubscription};
 use tradersdk_core::traits::MarketDataStream;
 use tradersdk_testkit::live::check_public;
 
@@ -34,6 +34,9 @@ struct Book {
     updates: usize,
     snapshots: usize,
     crossed: usize,
+    /// The book of the core, fed with the same events, and what it refused.
+    local: LocalBook,
+    refused: usize,
 }
 
 async fn follow(market: MarketType, symbols: [&str; 2], length: Duration) {
@@ -54,6 +57,7 @@ async fn follow(market: MarketType, symbols: [&str; 2], length: Duration) {
             MarketDataEvent::Book(update) => {
                 let book = books.entry(update.symbol.clone()).or_default();
                 book.updates += 1;
+                book.refused += usize::from(book.local.apply(&update).is_err());
                 if update.kind == BookUpdateKind::Snapshot {
                     book.snapshots += 1;
                     book.bids.clear();
@@ -89,10 +93,11 @@ async fn follow(market: MarketType, symbols: [&str; 2], length: Duration) {
     task.abort();
     for (symbol, book) in &books {
         println!(
-            "{symbol}: {} updates, {} snapshots, {} crossed, {} bids, {} asks",
+            "{symbol}: {} updates, {} snapshots, {} crossed, {} refused, {} bids, {} asks",
             book.updates,
             book.snapshots,
             book.crossed,
+            book.refused,
             book.bids.len(),
             book.asks.len()
         );
@@ -100,7 +105,9 @@ async fn follow(market: MarketType, symbols: [&str; 2], length: Duration) {
     println!("{market:?}: {trades} trades, {reconnected} reconnects, gaps {gaps:?}");
     assert_eq!(books.len(), symbols.len());
     assert!(gaps.is_empty(), "{gaps:?}");
-    assert!(books.values().all(|book| book.crossed == 0));
+    assert!(books
+        .values()
+        .all(|book| book.crossed == 0 && book.refused == 0));
 }
 
 #[tokio::test]
