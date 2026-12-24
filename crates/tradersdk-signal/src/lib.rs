@@ -1,130 +1,76 @@
 //! # tradersdk-signal
 //!
-//! Signal service: message deduplication, cache, and signal types.
+//! Signal deduplication: tells a new message from a repeated or an outdated one.
 //!
-//! This crate ports the core logic from the Python `signal_service/grpc_signal_server.py`
-//! into a transport-agnostic Rust library. It provides:
+//! The same announcement often comes several times: through several channels, or
+//! again after a reconnect. [`SignalProcessor`] says which message to act on. It
+//! does not parse the text: what to buy is for the caller to find out.
 //!
-//! - **Message types** (`SignalMessage`, `SignalResponse`, `SignalStats`) for the signal pipeline
-//! - **LRU deduplication cache** (`MessageCache`) with SHA-256 hashing and TTL expiry
-//! - **Signal processor** (`SignalProcessor`) that ties dedup + stats together
+//! - **[`DedupKey`]**: what makes two messages the same one, the text, the source
+//!   with the text, or the source with the message id.
+//! - **[`SignalProcessor::open`]** keeps the processed messages in a file, so a
+//!   message redelivered after a restart is still a duplicate.
+//! - **[`SignalConfig::max_age`]** refuses messages published too long ago.
 //!
-//! The crate intentionally avoids any transport dependency (no tonic/gRPC, no HTTP).
-//! Consumers can wrap `SignalProcessor` with any transport layer they choose.
+//! The crate has no transport (no gRPC, no HTTP server): the caller receives the
+//! messages in its own way.
 //!
 //! ## Quick start
 //!
 //! ```rust
-//! use tradersdk_signal::{SignalProcessor, SignalMessage};
+//! use std::time::Duration;
+//! use tradersdk_signal::{SignalConfig, SignalMessage, SignalOutcome, SignalProcessor};
 //!
-//! let mut processor = SignalProcessor::with_defaults();
+//! # fn main() -> std::io::Result<()> {
+//! # let directory = tempfile::tempdir()?;
+//! # let file = directory.path().join("signals.seen");
+//! # let now_us = tradersdk_core::utils::timestamp_us();
+//! let config = SignalConfig {
+//!     max_age: Some(Duration::from_secs(60)),
+//!     ..SignalConfig::default()
+//! };
+//! let mut processor = SignalProcessor::open(config, &file)?;
 //!
-//! let msg = SignalMessage {
+//! let message = SignalMessage {
 //!     message_text: "BTC listing on Binance".to_string(),
 //!     message_id: "tg_123".to_string(),
-//!     published_at_ms: 1700000000000,
-//!     detected_at_ms: 1700000000100,
+//!     published_at_us: now_us - 200_000,
+//!     detected_at_us: now_us,
 //!     source: "telegram".to_string(),
 //!     city: "Frankfurt".to_string(),
 //!     ip: "10.0.0.1".to_string(),
 //! };
-//!
-//! let resp = processor.process(&msg);
-//! assert!(!resp.deduplicated);
-//!
-//! // Second time is a duplicate
-//! let resp2 = processor.process(&msg);
-//! assert!(resp2.deduplicated);
+//! assert!(processor.process(&message).is_new());
+//! assert_eq!(processor.process(&message).outcome, SignalOutcome::Duplicate);
+//! # Ok(())
+//! # }
 //! ```
 
 pub mod cache;
 pub mod processor;
+mod seen;
 pub mod types;
 
 // Re-export main types for convenience
 pub use cache::{CacheStats, MessageCache};
-pub use processor::SignalProcessor;
-pub use types::{SignalMessage, SignalResponse, SignalStats};
+pub use processor::{DedupKey, SignalConfig, SignalProcessor};
+pub use types::{SignalMessage, SignalOutcome, SignalResponse, SignalStats};
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_signal_message_serialization_roundtrip() {
-        let msg = SignalMessage {
-            message_text: "BTC listing announcement".to_string(),
-            message_id: "tg_42".to_string(),
-            published_at_ms: 1700000000000,
-            detected_at_ms: 1700000000100,
-            source: "telegram".to_string(),
-            city: "Frankfurt".to_string(),
-            ip: "10.0.0.1".to_string(),
+    fn a_response_as_json() {
+        let response = SignalResponse {
+            outcome: SignalOutcome::TooOld,
+            server_time_us: 1_700_000_000_000_000,
         };
-
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: SignalMessage = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized.message_text, msg.message_text);
-        assert_eq!(deserialized.message_id, msg.message_id);
-        assert_eq!(deserialized.published_at_ms, msg.published_at_ms);
-        assert_eq!(deserialized.detected_at_ms, msg.detected_at_ms);
-        assert_eq!(deserialized.source, msg.source);
-        assert_eq!(deserialized.city, msg.city);
-        assert_eq!(deserialized.ip, msg.ip);
-    }
-
-    #[test]
-    fn test_signal_response_serialization_roundtrip() {
-        let resp = SignalResponse {
-            success: true,
-            message: "Message received and processed".to_string(),
-            server_timestamp_ms: 1700000000200,
-            deduplicated: false,
-        };
-
-        let json = serde_json::to_string(&resp).unwrap();
-        let deserialized: SignalResponse = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized.success, resp.success);
-        assert_eq!(deserialized.message, resp.message);
-        assert_eq!(deserialized.server_timestamp_ms, resp.server_timestamp_ms);
-        assert_eq!(deserialized.deduplicated, resp.deduplicated);
-    }
-
-    #[test]
-    fn test_signal_stats_default() {
-        let stats = SignalStats::default();
-        assert_eq!(stats.total_messages_received, 0);
-        assert_eq!(stats.deduplicated_count, 0);
-        assert_eq!(stats.cache_size, 0);
-        assert_eq!(stats.cache_max_size, 0);
-        assert_eq!(stats.cache_hit_rate, 0.0);
-        assert_eq!(stats.uptime_seconds, 0.0);
-    }
-
-    #[test]
-    fn test_signal_stats_serialization_roundtrip() {
-        let stats = SignalStats {
-            total_messages_received: 42,
-            deduplicated_count: 10,
-            cache_size: 32,
-            cache_max_size: 10000,
-            cache_hit_rate: 0.238,
-            uptime_seconds: 3600.5,
-        };
-
-        let json = serde_json::to_string(&stats).unwrap();
-        let deserialized: SignalStats = serde_json::from_str(&json).unwrap();
-
+        let json = r#"{"outcome":"too_old","server_time_us":1700000000000000}"#;
+        assert_eq!(serde_json::to_string(&response).unwrap(), json);
         assert_eq!(
-            deserialized.total_messages_received,
-            stats.total_messages_received
+            serde_json::from_str::<SignalResponse>(json).unwrap(),
+            response
         );
-        assert_eq!(deserialized.deduplicated_count, stats.deduplicated_count);
-        assert_eq!(deserialized.cache_size, stats.cache_size);
-        assert_eq!(deserialized.cache_max_size, stats.cache_max_size);
-        assert!((deserialized.cache_hit_rate - stats.cache_hit_rate).abs() < f64::EPSILON);
-        assert!((deserialized.uptime_seconds - stats.uptime_seconds).abs() < f64::EPSILON);
     }
 }

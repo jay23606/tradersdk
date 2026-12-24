@@ -1,7 +1,7 @@
 //! Price cache with CoinGecko integration, rate limiting, and file persistence.
 //!
 //! This crate provides:
-//! - [`PriceCache`] -- thread-safe in-memory price cache with JSON file persistence
+//! - [`PriceCache`] -- thread-safe in-memory price cache with JSON file persistence, where every price has its own age
 //! - [`CoinGeckoClient`] -- rate-limited CoinGecko API client
 //! - [`RateLimiter`] -- token-bucket rate limiter for API requests
 //! - [`PriceData`] / [`PriceCacheData`] -- serializable price data types

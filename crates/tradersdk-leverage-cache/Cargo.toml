@@ -5,6 +5,7 @@ edition = "2021"
 description = "Leverage cache: JSON file-based max leverage lookup per symbol/exchange"
 
 [dependencies]
+tradersdk-core = { path = "../tradersdk-core" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.35", features = ["time", "sync", "fs"] }

@@ -37,7 +37,8 @@ pub struct CacheInfo {
     pub exchanges: Vec<String>,
     pub total_symbols: usize,
     pub updated_at: Option<String>,
-    pub last_refresh: Option<String>,
+    /// When the file was last read, in microseconds since 1970.
+    pub last_refresh_us: Option<i64>,
     pub refresh_interval_seconds: f64,
     pub default_leverage: u32,
 }

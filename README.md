@@ -99,14 +99,16 @@ pub trait ExchangeTrader: Send + Sync {
         current_price: Option<f64>,
     ) -> Result<OrderResult>;
     async fn cancel_order(&self, symbol: &str, order_id: &str) -> Result<bool>;
-    async fn get_order_status(&self, symbol: &str, order_id: &str) -> Result<OrderStatus>;
+    async fn get_order_status(&self, symbol: &str, order_id: &str) -> Result<OrderInfo>;
     async fn close_position(&self, symbol: &str) -> Result<OrderResult>;
 }
 ```
 
-`execute_fast_entry` places a market order and attaches take-profit / stop-loss in a
-single call, on exchanges whose API allows it — meaningfully faster than placing
-three separate orders.
+`execute_fast_entry` sets the leverage and opens a position by a market order. On Bybit
+the take profit and the stop loss are part of that order. On Phemex they are set right
+after it, and a failure to set them is only logged. **The other adapters ignore
+`tp_percent` and `sl_percent` for now:** place the stop loss yourself, or use the new
+trait below, which refuses what it cannot do.
 
 ## The new trait: `Exchange`
 
@@ -153,13 +155,13 @@ or pick individual crates to keep your build lean.
 | `tradersdk-<exchange>` | One crate per exchange adapter (19 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
 | `tradersdk-proxy` | Proxy rotation with cooldown, request scheduling |
-| `tradersdk-storage` | In-memory cache with TTL, file persistence |
-| `tradersdk-price-cache` | Price cache with CoinGecko backfill and rate limiting |
-| `tradersdk-leverage-cache` | Per-symbol leverage limits, cached |
+| `tradersdk-storage` | In-memory cache with TTL, file persistence, a record of trades with PnL |
+| `tradersdk-price-cache` | USD prices from CoinGecko in a file; a price past its age is not returned |
+| `tradersdk-leverage-cache` | The highest leverage of each pair, read from a file and reloaded when it changes |
 | `tradersdk-monitoring` | Detects markets added to or removed from an exchange |
 | `tradersdk-notifications` | Telegram and webhook alerts |
 | `tradersdk-warming` | Connection pre-warming for latency-sensitive entries |
-| `tradersdk-signal` | Signal parsing and routing |
+| `tradersdk-signal` | Signal deduplication: a repeated or outdated message is not new, also after a restart |
 | `tradersdk-api` | HTTP API for exercising adapters |
 | `tradersdk-python` | Python bindings via PyO3 |
 | `tradersdk-utils` | Retry with growing pauses, time helpers |
@@ -193,17 +195,37 @@ The bill is computed locally with the published price version (`PRICE_V1`: weigh
 
 ## Utilities
 
+Each of these crates is a module of the facade behind a feature of the same name: `utils`, `storage`, `notifications`, `trading`, `signal`, `price-cache`, `leverage-cache`, `monitoring`, `proxy`, `warming`. None is on by default.
+
+```toml
+tradersdk = { git = "https://github.com/suenot/tradersdk", features = ["storage", "signal"] }
+```
+
 Caching:
 
 ```rust
-use tradersdk::storage::*;
+use std::time::Duration;
+use tradersdk::storage::MemoryCache;
 
-let cache: MemoryCache<String, f64> = MemoryCache::new()
-    .with_ttl(Duration::from_secs(60))
-    .with_max_size(1000);
+let cache: MemoryCache<String, f64> = MemoryCache::with_max_size(1000);
+cache.set("BTCUSDT".into(), 50_000.0, Some(Duration::from_secs(60))).await;
+let price = cache.get(&"BTCUSDT".into()).await;
+```
 
-cache.set("BTCUSDT".into(), 50_000.0);
-let price = cache.get(&"BTCUSDT".into());
+Signals that act once:
+
+```rust
+use std::time::Duration;
+use tradersdk::signal::{SignalConfig, SignalOutcome, SignalProcessor};
+
+let config = SignalConfig { max_age: Some(Duration::from_secs(60)), ..Default::default() };
+// The file keeps the processed messages over a restart.
+let mut processor = SignalProcessor::open(config, "signals.seen")?;
+
+match processor.process(&message).outcome {
+    SignalOutcome::New => trade(&message).await?,
+    SignalOutcome::Duplicate | SignalOutcome::TooOld => {}
+}
 ```
 
 Alerts:
@@ -221,7 +243,7 @@ manager.notify_trade("BTCUSDT", "Buy", 50_000.0, 0.1).await;
 Detecting new markets:
 
 ```rust
-use tradersdk_monitoring::{MarketDiffDetector, MarketInfo};
+use tradersdk::monitoring::{MarketDiffDetector, MarketInfo};
 
 let mut detector = MarketDiffDetector::new();
 detector.load_initial(fetch_markets().await?);
@@ -268,8 +290,8 @@ maturin develop
 ## Status
 
 Pre-1.0. The trait is stable in shape but not yet frozen — minor releases may
-break it while adapter coverage fills in. Pin an exact version if that matters
-to you.
+break it while adapter coverage fills in. Pin a tag if that matters to you:
+`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.7.0" }`.
 
 ## License
 

@@ -280,7 +280,8 @@ pub struct UnknownName {
 }
 
 impl UnknownName {
-    pub(crate) fn new(expected: &'static str, got: &str) -> Self {
+    /// `got` came where `expected` was needed.
+    pub fn new(expected: &'static str, got: &str) -> Self {
         Self {
             expected,
             got: got.to_string(),

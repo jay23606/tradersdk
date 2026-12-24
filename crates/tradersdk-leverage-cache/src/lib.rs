@@ -6,8 +6,8 @@
 //! leverage values from a JSON cache file. It supports:
 //!
 //! - Loading leverage data from a JSON cache file
-//! - File modification time tracking to avoid unnecessary reloads
-//! - Flexible symbol matching (exact, normalized, base symbol fallback)
+//! - Reloading the file when it has changed, at most once per refresh interval
+//! - Finding a pair in any spelling (`BTCUSDT`, `BTC/USDT:USDT`), never another pair
 //! - Thread-safe concurrent access via `tokio::sync::RwLock`
 //!
 //! # Example
@@ -20,7 +20,7 @@
 //! async fn main() -> anyhow::Result<()> {
 //!     let manager = LeverageCacheManager::new(
 //!         PathBuf::from("leverage_cache.json"),
-//!         60.0,  // refresh interval seconds
+//!         60.0,  // look for a change of the file every 60 seconds
 //!         10,    // default leverage
 //!     );
 //!     manager.load().await?;

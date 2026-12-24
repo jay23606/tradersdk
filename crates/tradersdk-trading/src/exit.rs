@@ -1,308 +1,399 @@
 //! Limit order grid calculation for position exits.
 //!
-//! Ported from Python `position_exit_manager.py` method `calculate_limit_orders_grid`.
-//! Pure computation — no exchange API calls.
+//! Pure computation: no exchange API calls.
 
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use tradersdk_core::models::PositionSide;
+use tradersdk_core::exchange::Instrument;
+use tradersdk_core::models::{OrderSide, PositionSide};
 
 /// Configuration for the limit order grid.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridRule {
-    /// Minimum USDT per order (default 30).
-    pub min_order_lot: f64,
+    /// Smallest value of one order at the entry price, in the quote currency
+    /// (default 30).
+    pub min_order_value: Decimal,
     /// Maximum number of orders in the grid (default 10).
-    pub max_lots: u32,
-    /// Start percentage from entry price (default 10).
-    pub percent_start: f64,
-    /// End percentage from entry price (default 50).
-    pub percent_end: f64,
+    pub max_orders: u32,
+    /// Distance of the first order from the entry price, in percent (default 10).
+    pub percent_start: Decimal,
+    /// Distance of the last order from the entry price, in percent (default 50).
+    pub percent_end: Decimal,
 }
 
 impl Default for GridRule {
     fn default() -> Self {
         Self {
-            min_order_lot: 30.0,
-            max_lots: 10,
-            percent_start: 10.0,
-            percent_end: 50.0,
+            min_order_value: Decimal::from(30),
+            max_orders: 10,
+            percent_start: Decimal::from(10),
+            percent_end: Decimal::from(50),
         }
     }
 }
 
 /// A single calculated grid order.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridOrder {
-    /// Limit price for this order.
-    pub price: f64,
-    /// Size in USDT for this order.
-    pub usdt_size: f64,
-    /// Percentage offset from entry price.
-    pub percent: f64,
+    /// Side that closes the position.
+    pub side: OrderSide,
+    /// Limit price, on the tick of the instrument.
+    pub price: Decimal,
+    /// Size, in the unit of the instrument: base coins, or USD for an inverse
+    /// perpetual.
+    pub quantity: Decimal,
+    /// Distance from the entry price in percent, before the price was rounded.
+    pub percent: Decimal,
 }
 
-/// Calculate a grid of limit orders for position exit.
+/// Why no grid can be made.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum GridError {
+    /// The entry price or the size of the position is not positive.
+    #[error("{name} must be greater than zero, got {value}")]
+    NotPositive {
+        /// Which number.
+        name: &'static str,
+        /// Its value.
+        value: Decimal,
+    },
+    /// The rule asks for no orders.
+    #[error("max_orders must be at least 1")]
+    NoOrders,
+    /// The rule has a negative number.
+    #[error("{name} must not be negative, got {value}")]
+    Negative {
+        /// Which number.
+        name: &'static str,
+        /// Its value.
+        value: Decimal,
+    },
+    /// An order would have a price of zero or less.
+    #[error("{percent}% away from the entry the price is not above zero")]
+    NoPrice {
+        /// Distance from the entry price in percent.
+        percent: Decimal,
+    },
+}
+
+/// Split the exit from a position into limit orders at growing distances.
 ///
-/// Orders are distributed linearly from `percent_start` to `percent_end`
-/// away from the entry price. For long positions the orders are placed
-/// above entry (sell orders); for short positions they are placed below
-/// entry (buy orders).
+/// The prices go evenly from `percent_start` to `percent_end`: above the entry
+/// for a long position, below it for a short one. A single order stands in the
+/// middle. The sizes are equal, on the step of the instrument, and add up to
+/// `quantity` exactly: the last order takes the rest.
 ///
-/// The number of orders is determined by `position_usdt / min_order_lot`,
-/// clamped to `[1, max_lots]`.
+/// There are as many orders as `min_order_value` allows, at most `max_orders`, and
+/// fewer when one would be below the smallest size or value the instrument
+/// accepts. A position that is too small to split gives one order.
 ///
-/// # Arguments
-/// * `entry_price`   - Entry price of the position.
-/// * `position_usdt` - Position size in USDT.
-/// * `side`          - Side of the position.
-/// * `rule`          - Grid configuration parameters.
+/// ```
+/// use rust_decimal::Decimal;
+/// use tradersdk_core::{exchange::Instrument, models::PositionSide};
+/// use tradersdk_trading::{calculate_limit_orders_grid, GridRule};
 ///
-/// # Returns
-/// A `Vec<GridOrder>` with the calculated limit orders.
+/// let btc = Instrument::perp("BTCUSDT", "BTC", "USDT", "USDT")
+///     .with_tick("0.1".parse().unwrap())
+///     .with_sizes("0.001".parse().unwrap(), None, None);
+/// let quantity: Decimal = "0.01".parse().unwrap();
+/// let rule = GridRule { max_orders: 3, ..GridRule::default() };
 ///
-/// Returns an empty vec if `entry_price` is zero or `position_usdt` is non-positive.
+/// let orders =
+///     calculate_limit_orders_grid(Decimal::from(50_000), quantity, PositionSide::Long, &btc, &rule)
+///         .unwrap();
+/// let sizes: Vec<String> = orders.iter().map(|o| o.quantity.to_string()).collect();
+/// assert_eq!(sizes, ["0.003", "0.003", "0.004"]);
+/// assert_eq!(orders[0].price, Decimal::from(55_000));
+/// ```
 pub fn calculate_limit_orders_grid(
-    entry_price: f64,
-    position_usdt: f64,
+    entry_price: Decimal,
+    quantity: Decimal,
     side: PositionSide,
+    instrument: &Instrument,
     rule: &GridRule,
-) -> Vec<GridOrder> {
-    if entry_price == 0.0 || position_usdt <= 0.0 {
-        return Vec::new();
+) -> Result<Vec<GridOrder>, GridError> {
+    for (name, value) in [("entry_price", entry_price), ("quantity", quantity)] {
+        if value <= Decimal::ZERO {
+            return Err(GridError::NotPositive { name, value });
+        }
+    }
+    for (name, value) in [
+        ("min_order_value", rule.min_order_value),
+        ("percent_start", rule.percent_start),
+        ("percent_end", rule.percent_end),
+    ] {
+        if value < Decimal::ZERO {
+            return Err(GridError::Negative { name, value });
+        }
+    }
+    if rule.max_orders == 0 {
+        return Err(GridError::NoOrders);
     }
 
-    // Determine the number of orders.
-    let num_orders = if rule.min_order_lot > 0.0 {
-        let n = (position_usdt / rule.min_order_lot) as u32;
-        n.max(1).min(rule.max_lots)
-    } else {
-        rule.max_lots.max(1)
+    let hundred = Decimal::ONE_HUNDRED;
+    let (closing, direction) = match side {
+        PositionSide::Long => (OrderSide::Sell, Decimal::ONE),
+        PositionSide::Short => (OrderSide::Buy, Decimal::NEGATIVE_ONE),
+    };
+    let price_at = |percent: Decimal| {
+        let exact = entry_price * (hundred + direction * percent) / hundred;
+        let price = instrument.round_price(exact, closing);
+        if price > Decimal::ZERO {
+            Ok(price)
+        } else {
+            Err(GridError::NoPrice { percent })
+        }
+    };
+    let lowest = price_at(rule.percent_start)?.min(price_at(rule.percent_end)?);
+
+    // The smallest order that keeps every limit, on the step of the instrument.
+    let step = instrument.qty_step;
+    let mut smallest = step
+        .max(instrument.min_qty.unwrap_or_default())
+        .max(instrument.qty_for_quote(rule.min_order_value, entry_price))
+        .max(instrument.qty_for_quote(instrument.min_notional.unwrap_or_default(), lowest));
+    if step > Decimal::ZERO {
+        smallest = (smallest / step).ceil() * step;
+    }
+    let most = Decimal::from(rule.max_orders);
+    let count = match quantity.checked_div(smallest) {
+        Some(parts) => parts.floor().clamp(Decimal::ONE, most),
+        None => most,
     };
 
-    let usdt_per_order = position_usdt / num_orders as f64;
-
-    let mut orders = Vec::with_capacity(num_orders as usize);
-
-    for i in 0..num_orders {
-        // Linear interpolation between percent_start and percent_end.
-        let percent = if num_orders == 1 {
-            (rule.percent_start + rule.percent_end) / 2.0
+    let each = instrument.round_qty(quantity / count);
+    let mut orders = Vec::new();
+    let (mut left, mut index) = (quantity, Decimal::ZERO);
+    while index < count {
+        let percent = if count == Decimal::ONE {
+            (rule.percent_start + rule.percent_end) / Decimal::TWO
         } else {
             rule.percent_start
-                + (rule.percent_end - rule.percent_start) * i as f64 / (num_orders - 1) as f64
+                + (rule.percent_end - rule.percent_start) * index / (count - Decimal::ONE)
         };
-
-        let price = match side {
-            PositionSide::Long => entry_price * (1.0 + percent / 100.0),
-            PositionSide::Short => entry_price * (1.0 - percent / 100.0),
-        };
-
+        index += Decimal::ONE;
+        let size = if index == count { left } else { each };
+        left -= size;
         orders.push(GridOrder {
-            price,
-            usdt_size: usdt_per_order,
-            percent,
+            side: closing,
+            price: price_at(percent)?,
+            quantity: size.normalize(),
+            percent: percent.normalize(),
         });
     }
-
-    orders
+    Ok(orders)
 }
-
-// ── Tests ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn default_rule() -> GridRule {
-        GridRule::default()
+    fn dec(text: &str) -> Decimal {
+        text.parse().unwrap()
     }
 
-    // ── Basic tests ─────────────────────────────────────────────────
-
-    #[test]
-    fn test_single_order_long() {
-        let rule = GridRule {
-            min_order_lot: 100.0,
-            max_lots: 10,
-            percent_start: 10.0,
-            percent_end: 50.0,
-        };
-        // 50 / 100 = 0 -> clamped to 1
-        let orders = calculate_limit_orders_grid(100.0, 50.0, PositionSide::Long, &rule);
-        assert_eq!(orders.len(), 1);
-        // Single order uses midpoint: (10 + 50) / 2 = 30%
-        assert!((orders[0].percent - 30.0).abs() < 1e-9);
-        assert!((orders[0].price - 130.0).abs() < 1e-9); // 100 * 1.30
-        assert!((orders[0].usdt_size - 50.0).abs() < 1e-9);
+    fn btc() -> Instrument {
+        Instrument::perp("BTCUSDT", "BTC", "USDT", "USDT")
+            .with_tick(dec("0.1"))
+            .with_sizes(dec("0.001"), Some(dec("0.001")), None)
     }
 
-    #[test]
-    fn test_single_order_short() {
-        let rule = GridRule {
-            min_order_lot: 100.0,
-            max_lots: 10,
-            percent_start: 10.0,
-            percent_end: 50.0,
-        };
-        let orders = calculate_limit_orders_grid(100.0, 50.0, PositionSide::Short, &rule);
-        assert_eq!(orders.len(), 1);
-        assert!((orders[0].percent - 30.0).abs() < 1e-9);
-        assert!((orders[0].price - 70.0).abs() < 1e-9); // 100 * (1 - 0.30)
+    fn grid(entry: &str, quantity: &str, side: PositionSide, on: &Instrument) -> Vec<GridOrder> {
+        calculate_limit_orders_grid(dec(entry), dec(quantity), side, on, &GridRule::default())
+            .unwrap()
+    }
+
+    fn prices(orders: &[GridOrder]) -> Vec<String> {
+        orders
+            .iter()
+            .map(|order| order.price.normalize().to_string())
+            .collect()
     }
 
     #[test]
-    fn test_multiple_orders_long() {
+    fn a_long_position_is_sold_above_the_entry() {
         let rule = GridRule {
-            min_order_lot: 30.0,
-            max_lots: 10,
-            percent_start: 10.0,
-            percent_end: 50.0,
+            max_orders: 5,
+            ..GridRule::default()
         };
-        // 300 / 30 = 10 orders
-        let orders = calculate_limit_orders_grid(100.0, 300.0, PositionSide::Long, &rule);
-        assert_eq!(orders.len(), 10);
+        let orders = calculate_limit_orders_grid(
+            dec("50000"),
+            dec("0.1"),
+            PositionSide::Long,
+            &btc(),
+            &rule,
+        )
+        .unwrap();
+        assert_eq!(
+            prices(&orders),
+            ["55000", "60000", "65000", "70000", "75000"]
+        );
+        assert!(orders.iter().all(|order| order.side == OrderSide::Sell));
+        assert!(orders.iter().all(|order| order.quantity == dec("0.02")));
+    }
 
-        // First order at percent_start
-        assert!((orders[0].percent - 10.0).abs() < 1e-9);
-        assert!((orders[0].price - 110.0).abs() < 1e-9);
+    #[test]
+    fn a_short_position_is_bought_below_the_entry() {
+        let rule = GridRule {
+            max_orders: 3,
+            ..GridRule::default()
+        };
+        let orders = calculate_limit_orders_grid(
+            dec("50000"),
+            dec("0.1"),
+            PositionSide::Short,
+            &btc(),
+            &rule,
+        )
+        .unwrap();
+        assert_eq!(prices(&orders), ["45000", "35000", "25000"]);
+        assert!(orders.iter().all(|order| order.side == OrderSide::Buy));
+    }
 
-        // Last order at percent_end
-        assert!((orders[9].percent - 50.0).abs() < 1e-9);
-        assert!((orders[9].price - 150.0).abs() < 1e-9);
-
-        // Each order has equal USDT size
-        for o in &orders {
-            assert!((o.usdt_size - 30.0).abs() < 1e-9);
+    #[test]
+    fn the_sizes_add_up_to_the_position() {
+        for side in [PositionSide::Long, PositionSide::Short] {
+            for quantity in ["0.001", "0.007", "0.0137", "0.1", "1.2345", "33.333"] {
+                let orders = grid("61234.5", quantity, side, &btc());
+                let sum: Decimal = orders.iter().map(|order| order.quantity).sum();
+                assert_eq!(sum, dec(quantity), "{side} {quantity}");
+                let (_, rest) = orders.split_last().unwrap();
+                for order in rest {
+                    assert_eq!(order.quantity % dec("0.001"), Decimal::ZERO);
+                }
+            }
         }
     }
 
     #[test]
-    fn test_multiple_orders_short() {
+    fn prices_are_on_the_tick() {
+        for order in grid("61234.5", "0.1", PositionSide::Long, &btc()) {
+            assert_eq!(order.price % dec("0.1"), Decimal::ZERO);
+        }
+    }
+
+    #[test]
+    fn no_order_is_below_a_limit() {
+        // 90 USDT of a coin at 3 USDT: three orders of 30.
+        let coin = Instrument::spot("X", "X", "USDT").with_sizes(dec("0.01"), None, None);
+        assert_eq!(grid("3", "30", PositionSide::Long, &coin).len(), 3);
+        assert_eq!(grid("3", "29.99", PositionSide::Long, &coin).len(), 2);
+
+        // The smallest size of the instrument, which is not on its step.
+        let coarse = Instrument::spot("X", "X", "USDT").with_sizes(dec("2"), Some(dec("3")), None);
+        let sizes: Vec<_> = grid("100", "10", PositionSide::Long, &coarse)
+            .iter()
+            .map(|order| order.quantity)
+            .collect();
+        assert_eq!(sizes, [dec("4"), dec("6")]);
+
+        // The smallest value has to hold at the lowest price too.
+        let mut valued = Instrument::spot("X", "X", "USDT").with_sizes(dec("0.01"), None, None);
+        valued.min_notional = Some(dec("50"));
+        let orders = grid("10", "30", PositionSide::Short, &valued);
+        assert_eq!(orders.len(), 3);
+        assert!(orders
+            .iter()
+            .all(|order| order.price * order.quantity >= dec("50")));
+    }
+
+    #[test]
+    fn a_small_position_gives_one_order_in_the_middle() {
+        let orders = grid("50000", "0.0001", PositionSide::Long, &btc());
+        assert_eq!(orders.len(), 1);
+        assert_eq!(
+            (orders[0].percent, orders[0].quantity),
+            (dec("30"), dec("0.0001"))
+        );
+        assert_eq!(orders[0].price, dec("65000"));
+    }
+
+    #[test]
+    fn an_inverse_perpetual_is_counted_in_usd() {
+        let inverse = Instrument::perp("BTCUSD", "BTC", "USD", "BTC")
+            .with_tick(dec("0.5"))
+            .with_sizes(dec("1"), None, None);
+        let orders = grid("50000", "100", PositionSide::Long, &inverse);
+        let sizes: Vec<_> = orders.iter().map(|order| order.quantity).collect();
+        assert_eq!(sizes, [dec("33"), dec("33"), dec("34")]);
+    }
+
+    #[test]
+    fn without_a_smallest_value_the_grid_is_full() {
         let rule = GridRule {
-            min_order_lot: 30.0,
-            max_lots: 10,
-            percent_start: 10.0,
-            percent_end: 50.0,
+            min_order_value: Decimal::ZERO,
+            ..GridRule::default()
         };
-        let orders = calculate_limit_orders_grid(100.0, 300.0, PositionSide::Short, &rule);
+        let mut coin = Instrument::spot("X", "X", "USDT");
+        coin.qty_step = Decimal::ZERO;
+        let orders =
+            calculate_limit_orders_grid(dec("1"), dec("10"), PositionSide::Long, &coin, &rule)
+                .unwrap();
         assert_eq!(orders.len(), 10);
-
-        // First order below entry
-        assert!((orders[0].price - 90.0).abs() < 1e-9); // 100 * (1 - 0.10)
-                                                        // Last order below entry
-        assert!((orders[9].price - 50.0).abs() < 1e-9); // 100 * (1 - 0.50)
+        // A huge size with a tiny step has more parts than a number can hold.
+        coin.qty_step = dec("0.000000000000000001");
+        let orders =
+            calculate_limit_orders_grid(dec("1"), dec("1e15"), PositionSide::Long, &coin, &rule);
+        assert_eq!(orders.unwrap().len(), 10);
     }
 
     #[test]
-    fn test_max_lots_cap() {
-        let rule = GridRule {
-            min_order_lot: 10.0,
-            max_lots: 5,
-            percent_start: 10.0,
-            percent_end: 50.0,
+    fn numbers_that_make_no_grid_are_errors() {
+        let make = |entry: &str, quantity: &str, side, rule: &GridRule| {
+            calculate_limit_orders_grid(dec(entry), dec(quantity), side, &btc(), rule)
         };
-        // 1000 / 10 = 100, but capped at max_lots = 5
-        let orders = calculate_limit_orders_grid(100.0, 1000.0, PositionSide::Long, &rule);
-        assert_eq!(orders.len(), 5);
-        assert!((orders[0].usdt_size - 200.0).abs() < 1e-9); // 1000 / 5
-    }
-
-    #[test]
-    fn test_usdt_size_distribution() {
-        let rule = GridRule {
-            min_order_lot: 50.0,
-            max_lots: 10,
-            percent_start: 5.0,
-            percent_end: 25.0,
-        };
-        let orders = calculate_limit_orders_grid(100.0, 200.0, PositionSide::Long, &rule);
-        // 200 / 50 = 4 orders
-        assert_eq!(orders.len(), 4);
-        let total_usdt: f64 = orders.iter().map(|o| o.usdt_size).sum();
-        assert!((total_usdt - 200.0).abs() < 1e-9);
-    }
-
-    // ── Edge cases ──────────────────────────────────────────────────
-
-    #[test]
-    fn test_zero_entry_price() {
-        let orders = calculate_limit_orders_grid(0.0, 100.0, PositionSide::Long, &default_rule());
-        assert!(orders.is_empty());
-    }
-
-    #[test]
-    fn test_zero_position_usdt() {
-        let orders = calculate_limit_orders_grid(100.0, 0.0, PositionSide::Long, &default_rule());
-        assert!(orders.is_empty());
-    }
-
-    #[test]
-    fn test_negative_position_usdt() {
-        let orders = calculate_limit_orders_grid(100.0, -50.0, PositionSide::Long, &default_rule());
-        assert!(orders.is_empty());
-    }
-
-    #[test]
-    fn test_default_rule() {
         let rule = GridRule::default();
-        assert!((rule.min_order_lot - 30.0).abs() < 1e-9);
-        assert_eq!(rule.max_lots, 10);
-        assert!((rule.percent_start - 10.0).abs() < 1e-9);
-        assert!((rule.percent_end - 50.0).abs() < 1e-9);
+        assert!(matches!(
+            make("0", "1", PositionSide::Long, &rule),
+            Err(GridError::NotPositive {
+                name: "entry_price",
+                ..
+            })
+        ));
+        assert!(matches!(
+            make("50000", "-1", PositionSide::Long, &rule),
+            Err(GridError::NotPositive {
+                name: "quantity",
+                ..
+            })
+        ));
+        let none = GridRule {
+            max_orders: 0,
+            ..GridRule::default()
+        };
+        assert_eq!(
+            make("50000", "1", PositionSide::Long, &none),
+            Err(GridError::NoOrders)
+        );
+        let negative = GridRule {
+            percent_start: dec("-5"),
+            ..GridRule::default()
+        };
+        assert!(matches!(
+            make("50000", "1", PositionSide::Long, &negative),
+            Err(GridError::Negative {
+                name: "percent_start",
+                ..
+            })
+        ));
+        // A price cannot fall by more than 100%.
+        let far = GridRule {
+            percent_end: dec("120"),
+            ..GridRule::default()
+        };
+        assert!(matches!(
+            make("50000", "1", PositionSide::Short, &far),
+            Err(GridError::NoPrice { .. })
+        ));
+        assert!(make("50000", "1", PositionSide::Long, &far).is_ok());
     }
 
     #[test]
-    fn test_percent_interpolation() {
-        let rule = GridRule {
-            min_order_lot: 25.0,
-            max_lots: 10,
-            percent_start: 0.0,
-            percent_end: 100.0,
-        };
-        // 100 / 25 = 4 orders
-        let orders = calculate_limit_orders_grid(100.0, 100.0, PositionSide::Long, &rule);
-        assert_eq!(orders.len(), 4);
-        // 0%, 33.33%, 66.67%, 100%
-        assert!((orders[0].percent - 0.0).abs() < 1e-9);
-        assert!((orders[3].percent - 100.0).abs() < 1e-9);
-        // Verify linear spacing
-        let step = orders[1].percent - orders[0].percent;
-        for i in 1..orders.len() {
-            assert!((orders[i].percent - orders[i - 1].percent - step).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn test_long_prices_ascending() {
-        let rule = GridRule {
-            min_order_lot: 30.0,
-            max_lots: 5,
-            percent_start: 10.0,
-            percent_end: 50.0,
-        };
-        let orders = calculate_limit_orders_grid(100.0, 150.0, PositionSide::Long, &rule);
-        for i in 1..orders.len() {
-            assert!(
-                orders[i].price > orders[i - 1].price,
-                "Long grid prices should be ascending"
-            );
-        }
-    }
-
-    #[test]
-    fn test_short_prices_descending() {
-        let rule = GridRule {
-            min_order_lot: 30.0,
-            max_lots: 5,
-            percent_start: 10.0,
-            percent_end: 50.0,
-        };
-        let orders = calculate_limit_orders_grid(100.0, 150.0, PositionSide::Short, &rule);
-        for i in 1..orders.len() {
-            assert!(
-                orders[i].price < orders[i - 1].price,
-                "Short grid prices should be descending"
-            );
-        }
+    fn a_rule_is_read_from_numbers_and_strings() {
+        let rule: GridRule = serde_json::from_str(
+            r#"{"min_order_value": 30, "max_orders": 10, "percent_start": "10", "percent_end": 50}"#,
+        )
+        .unwrap();
+        assert_eq!(rule, GridRule::default());
     }
 }

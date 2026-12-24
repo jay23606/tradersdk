@@ -1,13 +1,16 @@
 //! File-based storage.
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use tokio::fs;
+use tradersdk_core::file::write_atomic;
 
 /// File-based storage for persistent data.
 ///
-/// Stores data as JSON files in a specified directory.
+/// Stores data as JSON files in a specified directory. A key is a plain file name:
+/// one that names another directory is refused. A save replaces the whole file in
+/// one step, so a crash leaves the old data or the new data, never a part.
 ///
 /// # Example
 /// ```rust,no_run
@@ -53,27 +56,35 @@ impl FileStorage {
     }
 
     /// Get the file path for a key.
-    fn file_path(&self, key: &str) -> PathBuf {
-        self.base_path.join(format!("{}.json", key))
+    fn file_path(&self, key: &str) -> Result<PathBuf> {
+        let mut parts = Path::new(key).components();
+        let plain = matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(_)), None)
+        );
+        ensure!(
+            plain && !key.contains(['/', '\\', '\0']),
+            "the storage key {key:?} is not a plain file name"
+        );
+        Ok(self.base_path.join(format!("{}.json", key)))
     }
 
     /// Save data to a file.
     pub async fn save<T: Serialize>(&self, key: &str, data: &T) -> Result<()> {
-        self.ensure_dir().await?;
-
-        let path = self.file_path(key);
+        let path = self.file_path(key)?;
         let json = serde_json::to_string_pretty(data)?;
 
-        fs::write(&path, json)
+        self.ensure_dir().await?;
+        write_atomic(&path, json)
             .await
-            .context(format!("Failed to write file: {:?}", path))?;
+            .with_context(|| format!("Failed to write file: {:?}", path))?;
 
         Ok(())
     }
 
     /// Load data from a file.
     pub async fn load<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
-        let path = self.file_path(key);
+        let path = self.file_path(key)?;
 
         if !path.exists() {
             return Ok(None);
@@ -89,7 +100,7 @@ impl FileStorage {
 
     /// Delete a file.
     pub async fn delete(&self, key: &str) -> Result<bool> {
-        let path = self.file_path(key);
+        let path = self.file_path(key)?;
 
         if !path.exists() {
             return Ok(false);
@@ -104,7 +115,7 @@ impl FileStorage {
 
     /// Check if a key exists.
     pub async fn exists(&self, key: &str) -> bool {
-        self.file_path(key).exists()
+        self.file_path(key).is_ok_and(|path| path.exists())
     }
 
     /// List all keys in storage.
@@ -188,5 +199,52 @@ mod tests {
 
         storage.delete("to_delete").await.unwrap();
         assert!(!storage.exists("to_delete").await);
+    }
+
+    #[tokio::test]
+    async fn parallel_saves_leave_one_whole_value() {
+        let dir = tempdir().unwrap();
+        let storage = std::sync::Arc::new(FileStorage::new(dir.path()));
+        let saves: Vec<_> = (0..24)
+            .map(|n: usize| {
+                let storage = storage.clone();
+                tokio::spawn(async move { storage.save("state", &vec![n; 1 + n * 500]).await })
+            })
+            .collect();
+        for save in saves {
+            save.await.unwrap().unwrap();
+            let value: Vec<usize> = storage.load("state").await.unwrap().unwrap();
+            assert_eq!(value, vec![value[0]; 1 + value[0] * 500]);
+        }
+        assert_eq!(storage.list_keys().await.unwrap(), ["state"]);
+    }
+
+    #[tokio::test]
+    async fn a_key_cannot_leave_the_directory() {
+        let dir = tempdir().unwrap();
+        let storage = FileStorage::new(dir.path().join("inside"));
+        std::fs::write(dir.path().join("x.json"), "1").unwrap();
+        let absolute = dir.path().join("x");
+        for key in [
+            "../x",
+            "..",
+            "",
+            ".",
+            "a/b",
+            "a/",
+            "..\\x",
+            absolute.to_str().unwrap(),
+        ] {
+            assert!(storage.save(key, &2).await.is_err(), "{key}");
+            assert!(storage.load::<i32>(key).await.is_err(), "{key}");
+            assert!(storage.delete(key).await.is_err(), "{key}");
+            assert!(!storage.exists(key).await, "{key}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("x.json")).unwrap(),
+            "1"
+        );
+        storage.save("BTC-USDT:USDT", &2).await.unwrap();
+        assert_eq!(storage.load("BTC-USDT:USDT").await.unwrap(), Some(2));
     }
 }

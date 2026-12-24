@@ -5,6 +5,7 @@ edition = "2021"
 description = "Storage and caching utilities for tradersdk — memory cache, file persistence, PnL tracking"
 
 [dependencies]
+tradersdk-core = { path = "../tradersdk-core" }
 tokio = { version = "1.35", features = ["fs", "sync", "time"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

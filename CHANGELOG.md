@@ -3,6 +3,24 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+### Added
+- The `tradersdk` crate exports `trading`, `signal`, `price_cache`, `leverage_cache`, `monitoring`, `proxy` and `warming`. Their features existed but gave no way to use the crates. (#11)
+- `Symbol` in the core reads a pair in any spelling: `BTCUSDT`, `BTC-USDT-SWAP`, `BTC/USDT:USDT`, `XBTUSDTM`. The other crates use it instead of their own parsers. (#9)
+- `tradersdk-signal`: `SignalProcessor::open` keeps the processed messages in a file, so a signal that comes again after a restart is a duplicate. `SignalConfig::max_age` refuses signals published too long ago, and `DedupKey` says whether messages are compared by text, by source and text, or by message id. (#11)
+- `tradersdk-price-cache`: `get_price_within`, `is_stale` and `refresh_prices`. (#10)
+- `timestamp_us`, `file::write_atomic` and `file::write_atomic_sync` in the core.
+### Changed
+- `tradersdk-signal`: `SignalResponse` has an `outcome` (`New`, `Duplicate` or `TooOld`) instead of `success`, `message` and `deduplicated`. Times are in microseconds: `published_at_us`, `detected_at_us`, `server_time_us`, `uptime_us`. `SignalProcessor::new` takes a `SignalConfig`. (#11)
+- `tradersdk-price-cache`: `get_price` and `get_all_prices` leave out prices older than the maximum age, which `PriceCache::new` takes as a `Duration`. `get_price_data` still returns any price. Times are in microseconds, and a cache file of an older version is not read: the prices are fetched again. (#10)
+- `tradersdk-storage`: `PriceCache` takes the time of a price in microseconds and refuses a price older than the stored one. `TradeRecord` has a `PositionSide` and times in microseconds; `realized_pnl` is before fees and `net_pnl()` after them; `profit_factor` is `None` without losses. (#9, #10)
+- `tradersdk-trading`: `calculate_limit_orders_grid` works in decimals, follows the rules of the instrument and returns an error for a grid that cannot be placed. `format_symbol_for_exchange` and `extract_base_symbol` return an error for a text that is not a pair, an unknown exchange and a market the exchange does not have. (#9)
+- `tradersdk-leverage-cache`: `last_refresh_us` replaces the time in seconds. (#10)
+### Fixed
+- Signals: a full cache no longer forgets a message when a known one comes again, and its work per message no longer grows with its size. (#11)
+- `tradersdk-price-cache`: updating one price no longer makes the day-old price of another coin look fresh. Saves at the same time no longer damage the file, and a price that is not a number no longer makes it unreadable. (#10)
+- `tradersdk-storage`: a full `MemoryCache` drops the oldest entry, not a random one. `FileStorage` replaces a file in one step, and a key cannot name a file outside its directory. (#10)
+- `tradersdk-leverage-cache`: a pair is never answered with the leverage of another pair with a similar name, and a changed file is read again. (#9, #10)
+- README: `execute_fast_entry` attaches the take profit and the stop loss only on Bybit and Phemex. The other adapters ignore them. The caching example compiles.
 
 ## [0.7.0] - 2026-12-24
 Bybit is the first adapter with the `Exchange` interface. Code that uses it through `create_trader` keeps working, with the changes listed below.

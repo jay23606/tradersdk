@@ -2,6 +2,7 @@
 
 use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
 use crate::models::{MarketType, OrderSide};
+use crate::symbol::unified;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -173,7 +174,7 @@ impl Instrument {
     pub fn spot(native: impl Into<String>, base: &str, quote: &str) -> Self {
         let (base, quote) = (base.to_uppercase(), quote.to_uppercase());
         Self {
-            symbol: format!("{base}/{quote}"),
+            symbol: unified(&base, &quote, None),
             native: native.into(),
             native_id: None,
             base,
@@ -199,7 +200,7 @@ impl Instrument {
         let spot = Self::spot(native, base, quote);
         let settle = settle.to_uppercase();
         Self {
-            symbol: format!("{}:{settle}", spot.symbol),
+            symbol: unified(&spot.base, &spot.quote, Some(&settle)),
             kind: if settle == spot.base {
                 InstrumentKind::Inverse
             } else {

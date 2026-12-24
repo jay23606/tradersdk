@@ -32,6 +32,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Optional parts of the facade
+        run: cargo test -p tradersdk --doc --no-default-features --features bybit,api,leverage-cache,monitoring,notifications,price-cache,proxy,signal,storage,stream,trading,utils,warming
+
       - name: JSON schemas are current
         run: ./scripts/check_schemas.sh
 
