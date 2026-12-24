@@ -50,7 +50,9 @@ const DEPTHS: [u32; 4] = [1, 5, 10, 30];
 ///
 /// The order book of USDT and USDC contracts is the full one, or up to 30
 /// levels when `book_depth` asks for no more. Spot and inverse books have 30
-/// levels at most: the full stream of those does not stay consistent.
+/// levels at most: the full stream of those does not stay consistent. The
+/// updates of inverse books leave out some orders of a few contracts that a
+/// fresh snapshot lists.
 ///
 /// The stream connects again by itself. It ends when the reader has gone, and
 /// when Phemex refuses a subscription: the reason is in the log. One stream
@@ -449,7 +451,8 @@ impl Stream {
                 return Ok(true);
             };
             update.prev_seq = previous;
-            if got <= previous {
+            // USDT contracts split one moment into messages with one number.
+            if got < previous {
                 books.remove(&symbol);
                 self.gap(symbol, previous, got).await?;
                 return Ok(false);

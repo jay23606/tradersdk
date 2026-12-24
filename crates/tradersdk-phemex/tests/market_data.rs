@@ -154,6 +154,8 @@ async fn a_book_is_a_snapshot_and_its_updates() {
     // A snapshot older than the book is not applied.
     server.1.push(linear("snapshot", 101, "90", "101"));
     server.1.push(linear("incremental", 110, "", "102"));
+    // USDT contracts split one moment into messages with one number.
+    server.1.push(linear("incremental", 110, "100.5", ""));
 
     let first = book(&mut events).await;
     assert_eq!(
@@ -170,13 +172,15 @@ async fn a_book_is_a_snapshot_and_its_updates() {
     );
     let third = book(&mut events).await;
     assert_eq!((third.prev_seq, third.last_seq), (Some(105), Some(110)));
+    let fourth = book(&mut events).await;
+    assert_eq!((fourth.prev_seq, fourth.last_seq), (Some(110), Some(110)));
 }
 
 /// Out of order or crossed: the book is told lost and asked for again.
 #[tokio::test]
 async fn a_broken_book_is_asked_for_again() {
     for broken in [
-        linear("incremental", 100, "99", ""),
+        linear("incremental", 99, "99", ""),
         linear("incremental", 120, "103", ""),
     ] {
         let server = server("").await;

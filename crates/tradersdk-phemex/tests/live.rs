@@ -60,7 +60,8 @@ impl Watched {
         let Some(rest) = &self.waiting else { return };
         let Some(at) = rest.sequence else { return };
         let newest = self.states.back().map_or(0, |state| state.0);
-        if newest < at && !quiet {
+        // Messages of one moment can share a number: wait for the next one.
+        if newest <= at && !quiet {
             return;
         }
         let state = self.states.iter().rev().find(|state| state.0 <= at);
@@ -82,11 +83,14 @@ impl Watched {
                             })
                         })
                 };
+                let exact = self.states.iter().any(|state| state.0 == at);
                 if close(bids, &rest.bids) && close(asks, &rest.asks) {
                     self.same += 1;
+                } else if !exact {
+                    // The book over REST is of a moment between two messages.
+                    self.unmatched += 1;
                 } else {
                     self.different += 1;
-                    let exact = self.states.iter().any(|state| state.0 == at);
                     let count = |ours: &[OrderbookLevel], theirs: &[BookLevel]| {
                         let same = |level: &BookLevel| {
                             let price: f64 = level.price.to_string().parse().unwrap();
@@ -103,7 +107,7 @@ impl Watched {
                             .count()
                     };
                     println!(
-                        "{symbol}: differs at {at}, exact {exact}, stream at {newest}, \
+                        "{symbol}: differs at {at}, stream at {newest}, \
                          bids found {}, asks found {}\n ours {:?} {:?}\n rest {:?} {:?}",
                         count(bids, &rest.bids),
                         count(asks, &rest.asks),
