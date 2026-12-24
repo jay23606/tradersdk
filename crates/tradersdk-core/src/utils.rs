@@ -126,12 +126,34 @@ pub fn calculate_slippage(expected_price: f64, actual_price: f64) -> f64 {
 mod tests {
     use super::*;
 
+    /// Test cases 1 and 2 of RFC 4231, and a key longer than a block. The last
+    /// one was computed with Python: the long keys of the RFC are not text.
     #[test]
-    fn test_hmac_sign() {
-        let signature = hmac_sign("secret", "message");
-        assert!(!signature.is_empty());
-        // HMAC-SHA256 produces 64 hex characters
-        assert_eq!(signature.len(), 64);
+    fn signatures_match_rfc_4231() {
+        let cases = [
+            (
+                "\x0b".repeat(20),
+                "Hi There",
+                "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+                "sDRMYdjbOFNcqK/OrwvxK4gdwgDJgz2nJuk3bC4yz/c=",
+            ),
+            (
+                "Jefe".to_string(),
+                "what do ya want for nothing?",
+                "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+                "W9zBRr9gdU5qBCQmCJV1x1oAPwidJzmDnexYuWTsOEM=",
+            ),
+            (
+                "k".repeat(131),
+                "Test Using Larger Than Block-Size Key",
+                "46ac33ede86549300c0bf2805f311de06f51067bcac093c959fafa72295111ae",
+                "Rqwz7ehlSTAMC/KAXzEd4G9RBnvKwJPJWfr6cilREa4=",
+            ),
+        ];
+        for (key, data, hex, base64) in cases {
+            assert_eq!(hmac_sign(&key, data), hex);
+            assert_eq!(hmac_sign_base64(&key, data), base64);
+        }
     }
 
     #[test]

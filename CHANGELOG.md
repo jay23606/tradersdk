@@ -3,6 +3,8 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+### Added
+- `tradersdk-testkit`, a test-only crate: a mock HTTP and WebSocket server and one list of checks for all adapters, among them what an order looks like to the exchange, lost answers, signatures and leaked secrets. No adapter uses it yet. The request signers are checked against RFC 4231. (#8)
 
 ## [0.6.0] - 2026-12-24
 This release prepares every adapter for a new trait. The adapters themselves have not moved yet: their open problems are listed in the issues.

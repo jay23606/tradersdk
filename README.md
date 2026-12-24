@@ -159,6 +159,7 @@ or pick individual crates to keep your build lean.
 | `tradersdk-python` | Python bindings via PyO3 |
 | `tradersdk-utils` | Retry with growing pauses, time helpers |
 | `tradersdk-schema-export` | JSON Schema export for the shared models |
+| `tradersdk-testkit` | Test-only: a mock exchange server and the checks every adapter must pass. Not published |
 | `tradersdk-stream` | Stream (stream.marketmaker.cc) as a market data source, with its prices and a live bill (feature `stream`) |
 | `tradersdk-history` | Historical public trades from REST (Binance, OKX, Bitget, Kraken, Bitfinex) for backtests; library and CLI |
 
@@ -225,6 +226,12 @@ for change in detector.detect_changes(fetch_markets().await?) {
     println!("{} {}", change.change_type, change.market);
 }
 ```
+
+## Tests of an adapter
+
+`tradersdk-testkit` runs one list of checks against every adapter that implements `Exchange`: side, size and price of an order as the exchange reads them, contracts against coins, reduce-only and hedge mode, a refused order, a lost answer, a rate limit, an unknown status, signatures, and no secrets in logs and errors. The adapter talks to a local server, so no key and no network are needed.
+
+A test describes the exchange in a `Subject`, written from its documentation, and calls `check(&subject).await`. [`crates/tradersdk-testkit/tests/toy.rs`](crates/tradersdk-testkit/tests/toy.rs) is a complete small example. `live::check_public` reads the public endpoints of the real exchange; run such tests by hand with `cargo test -p <crate> -- --ignored --nocapture`.
 
 ## Adapter test server
 
