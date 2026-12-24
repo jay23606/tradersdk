@@ -34,6 +34,7 @@ const SPOT: Capabilities = Capabilities::of(&[
     Capability::EditOrder,
     Capability::CancelOrder,
     Capability::CancelAllOrders,
+    Capability::ConnectOrders,
     Capability::GetOrder,
     Capability::OpenOrders,
     Capability::OrderHistory,
@@ -60,6 +61,10 @@ const SWAP: Capabilities = SPOT.with(&[
 ///
 /// What is special about OKX:
 ///
+/// - Orders, changes and cancellations go over a WebSocket when it is open, see
+///   [`connect_orders`](Exchange::connect_orders). Orders with a trigger, their
+///   changes and cancellations, orders with a take profit or a stop loss and
+///   [`cancel_all_orders`](Exchange::cancel_all_orders) go over HTTP.
 /// - The API key has a passphrase, and private calls need it.
 /// - The margin mode is chosen by each order.
 ///   [`set_margin_mode`](Exchange::set_margin_mode) sends nothing: it is what
@@ -483,7 +488,7 @@ fn new_order(mode: &str, order: &PreparedOrder) -> Value {
 }
 
 // What an order, its change and its cancel say is built apart from the call
-// that sends it, so that the trade socket can take the same fields.
+// that sends it: the order socket takes the same fields.
 
 /// The body of a change in `trade/amend-order`.
 fn changed_order(
@@ -744,15 +749,18 @@ impl Exchange for OkxTrader {
         Ok(())
     }
 
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        self.api.orders().open().await
+    }
+
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         refuse(order)?;
         let body = new_order(self.trade_mode(order).await?, order);
         let algo = order.trigger_price.is_some();
-        let path = match algo {
-            true => "/api/v5/trade/order-algo",
-            false => "/api/v5/trade/order",
+        let accepted: Accepted = match algo {
+            true => self.api.post("/api/v5/trade/order-algo", &body).await?,
+            false => self.api.order("order", &order.instrument, &body).await?,
         };
-        let accepted: Accepted = self.api.post(path, &body).await?;
         let id = match algo {
             true => accepted.algo_id.map(|id| format!("{ALGO}{id}")),
             false => accepted.ord_id,
@@ -799,7 +807,7 @@ impl Exchange for OkxTrader {
             let sent: ExchangeResult<Accepted> = match place {
                 Place::Ordinary => {
                     let body = changed_order(&instrument.native, id, size, price);
-                    self.api.post("/api/v5/trade/amend-order", &body).await
+                    self.api.order("amend-order", &instrument, &body).await
                 }
                 Place::Algo => {
                     let (field, value) = named_algo(id);
@@ -843,7 +851,7 @@ impl Exchange for OkxTrader {
                 Place::Ordinary => {
                     let body = cancelled_order(&instrument.native, id);
                     self.api
-                        .post::<Value>("/api/v5/trade/cancel-order", &body)
+                        .order::<Value>("cancel-order", &instrument, &body)
                         .await
                 }
                 Place::Algo => {

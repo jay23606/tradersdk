@@ -26,7 +26,7 @@ const ANSWER: Duration = Duration::from_secs(10);
 const NEW_LISTINGS: Duration = Duration::from_secs(3_600);
 
 /// The service is about to restart.
-const RECONNECT_NOTICE: &str = "64008";
+pub(crate) const RECONNECT_NOTICE: &str = "64008";
 
 /// An answer to a request, a notice, or rows of a channel.
 #[derive(Deserialize)]
@@ -52,6 +52,40 @@ fn read(frame: Frame) -> ExchangeResult<Option<Message>> {
     serde_json::from_str(&text)
         .map(Some)
         .map_err(|error| ExchangeError::invalid_response(NAME, format!("account stream: {error}")))
+}
+
+/// The message that signs in, at this Unix time in seconds.
+pub(crate) fn login(key: &str, passphrase: &str, secret: &str, time_s: i64) -> Value {
+    let sign = hmac_sign_base64(secret, &format!("{time_s}GET/users/self/verify"));
+    json!({"op": "login", "args": [{
+        "apiKey": key,
+        "passphrase": passphrase,
+        "timestamp": time_s.to_string(),
+        "sign": sign,
+    }]})
+}
+
+/// Connect to the private address and sign in. The account stream and the order
+/// connection both start so.
+pub(crate) async fn sign_in(config: &ExchangeConfig, host: &str) -> ExchangeResult<WsConnection> {
+    let credentials = config.require_credentials(NAME)?;
+    let Some(passphrase) = &credentials.passphrase else {
+        let message = "OKX needs the passphrase of the API key";
+        return Err(ExchangeError::new(ErrorKind::Authentication, NAME, message));
+    };
+    let settings = WsConfig::new(NAME, config.ws_url(host))
+        .ping(Ping::Text(PING_EVERY, || PING.to_owned()))
+        .idle_timeout(SILENCE);
+    let mut socket = WsConnection::connect(settings).await?;
+    // Seconds here, unlike in HTTP requests.
+    let message = login(
+        credentials.api_key.expose(),
+        passphrase.expose(),
+        credentials.api_secret.expose(),
+        timestamp_ms() / 1_000,
+    );
+    ask(&mut socket, "login", message).await?;
+    Ok(socket)
 }
 
 pub(crate) struct Feed {
@@ -119,28 +153,9 @@ async fn ask(socket: &mut WsConnection, op: &str, request: Value) -> ExchangeRes
 impl AccountFeed for Feed {
     async fn open(&mut self) -> ExchangeResult<WsConnection> {
         let config = self.trader.api().config();
-        let credentials = config.require_credentials(NAME)?;
-        let Some(passphrase) = &credentials.passphrase else {
-            let message = "OKX needs the passphrase of the API key";
-            return Err(ExchangeError::new(ErrorKind::Authentication, NAME, message));
-        };
-        let url = config.ws_url(config.choose(NAME, PRIVATE_WS, Some(PRIVATE_WS_DEMO))?);
+        let host = config.choose(NAME, PRIVATE_WS, Some(PRIVATE_WS_DEMO))?;
         self.book = self.trader.instruments().await?;
-        let settings = WsConfig::new(NAME, url)
-            .ping(Ping::Text(PING_EVERY, || PING.to_owned()))
-            .idle_timeout(SILENCE);
-        let mut socket = WsConnection::connect(settings).await?;
-        // Seconds here, unlike in HTTP requests.
-        let time = (timestamp_ms() / 1_000).to_string();
-        let secret = credentials.api_secret.expose();
-        let signature = hmac_sign_base64(secret, &format!("{time}GET/users/self/verify"));
-        let login = json!({"op": "login", "args": [{
-            "apiKey": credentials.api_key.expose(),
-            "passphrase": passphrase.expose(),
-            "timestamp": time,
-            "sign": signature,
-        }]});
-        ask(&mut socket, "login", login).await?;
+        let mut socket = sign_in(config, host).await?;
         let subscribe = json!({
             "id": "orders",
             "op": "subscribe",
