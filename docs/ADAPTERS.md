@@ -97,6 +97,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 - Write the functions of the `Subject` that read a request (`read_order`, `signature`) from the documentation of the exchange, not from your code. Otherwise both make the same mistake.
 - `Subject::socket` describes the order connection: how to read a sign-in and an order from a message, and how the exchange answers. With it the kit runs its checks of orders twice, over REST and over the WebSocket, and adds those of the connection: answers in another order than the requests, a connection lost before the answer, a refused sign-in, and reads that open no connection.
+- `Subject::hedged` is an account that holds a long and a short of one market at once. It is there exactly when `OrderRules::position_side` is set. `mount` answers the request for the mode of the account, and `named` says whether an order names its position. Where it does not, the kit checks the side and `reduce_only` instead.
 - `Subject::edit` answers a change. The kit changes an order and then cancels it by the id it was given back.
 - When the path of a request holds the id of an order, end the path in `*`: `/orders/*`.
 - Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).
