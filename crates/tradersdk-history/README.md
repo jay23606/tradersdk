@@ -14,7 +14,9 @@ Time is integer microseconds (`ts_us`). Quantity is in coins: OKX swap contracts
 | `kraken_spot` | BASEUSD, then BASEUSDT | full history | 500, forward |
 | `bitfinex_spot` | tBASEUSD, then tBASEUST | full history | 5000, forward |
 
-Bybit, Gate, MEXC, KuCoin and HTX have no public trade history over REST, so they are not here.
+Bybit, KuCoin and HTX: no public trade history over REST was found, so they are not here.
+
+Gate spot and MEXC spot do serve trades over REST (checked 2026-12-24), but no adapter is here yet. Gate's reach and paging are not verified. MEXC spot's trades have no ids and whole-second times, so they cannot be ordered or matched exactly; if it is added, that limit must be stated.
 
 ## How it reads
 

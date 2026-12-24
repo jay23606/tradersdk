@@ -18,7 +18,8 @@
 //! | `kraken_spot` | BASEUSD, BASEUSDT | full history |
 //! | `bitfinex_spot` | tBASEUSD, tBASEUST | full history |
 //!
-//! Venues without public trade history (Bybit, Gate, MEXC, KuCoin, HTX) are not here;
+//! Bybit, KuCoin and HTX: no public trade history over REST was found, so they are not here.
+//! Gate spot and MEXC spot serve trades over REST but have no adapter yet (see the README).
 //! Bybit and Binance perps have daily archives instead.
 
 use std::collections::{HashMap, HashSet};

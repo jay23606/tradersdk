@@ -308,3 +308,20 @@ async fn a_limit_holds_for_later_calls_to_the_same_server() {
     }
     assert_eq!(mock.requests().len(), 2);
 }
+
+#[test]
+fn readme_table_lists_every_venue() {
+    let readme = include_str!("../README.md");
+    for v in Venue::ALL {
+        let row = format!("| `{}` |", v.id());
+        assert!(
+            readme.contains(&row),
+            "README table lacks a row for {}",
+            v.id()
+        );
+    }
+    assert!(
+        !readme.contains("Gate, MEXC"),
+        "README still says Gate and MEXC have no trade history"
+    );
+}
