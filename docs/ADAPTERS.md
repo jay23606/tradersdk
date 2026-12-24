@@ -106,7 +106,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - When the path of a request holds the id of an order, end the path in `*`: `/orders/*`.
 - Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).
 - Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss.
-- `MockWs::push` sends to every connection. When the exchange splits its streams between addresses, use `push_to`.
+- `MockWs::push` sends to every connection. When the exchange splits its streams between addresses, use `push_to`, and `disconnect_from` to lose one of the connections: every book has to come again as a snapshot. `MockWs::saying` closes a connection from the reply, as an exchange does after a refused sign-in.
 - After an answer that a limit was reached the client holds the next requests. Test what a refusal does with another code.
 - Follow live order books, one busy and one of a small coin, for ten minutes. Feed them to a `LocalBook`, as a reader does: it has to take every update. Compare them with requests. A book has to be equal to the answer with the same number. An answer between two updates proves nothing: a level can change twice in between.
 - Test every point of the issues that the change closes.

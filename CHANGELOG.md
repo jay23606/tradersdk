@@ -10,6 +10,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `ExchangeError::is_no_credentials` tells a client without an API key from one whose key the exchange refuses. (#121)
 - For authors of adapters: `WsConfig::packed` unpacks the messages of an exchange that sends gzip or deflate, and `MockWs::push_bytes` sends bytes in a test. (#141)
+- For authors of adapters: `MockWs::disconnect_from` closes the connections of one path, and with `MockWs::saying` a reply closes its own connection. (#157)
 - For authors of adapters: `WsConfig::compressed` offers the WebSocket extension `permessage-deflate` and unpacks what comes. XT refuses connections without it since December 10, 2026. (#152)
 - For authors of adapters: `Subject::hedged` in the test kit describes an account with a long and a short at once, and the live check knows contracts whose size is in the quote currency. (#120)
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
