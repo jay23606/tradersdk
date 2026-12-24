@@ -420,30 +420,30 @@ impl BitgetTrader {
             body["price"] = json!(plain(price));
         }
         let trigger = order.trigger_price;
+        let closes = order.position_side.is_some() && order.closes_position();
+        if order.position_side.is_some() {
+            body["tradeSide"] = json!(if closes { "close" } else { "open" });
+        }
         match order.position_side {
-            // The side is the side of the position, the trade side says whether
-            // it is opened or closed.
-            Some(position) => {
+            // With a long and a short, the side is the side of the position and
+            // the trade side says whether it is opened or closed.
+            Some(position) if hedged => {
                 body["side"] = json!(match position {
                     PositionSide::Long => "buy",
                     PositionSide::Short => "sell",
                 });
-                let closes = order.closes_position();
-                body["tradeSide"] = json!(if closes { "close" } else { "open" });
-                // An account with one position per contract ignores the trade
-                // side, and a close would then open. Reduce only forbids that.
-                if closes {
-                    body["reduceOnly"] = json!(if trigger.is_some() { "yes" } else { "YES" });
-                }
             }
-            None => {
+            // With one position the side is that of the order, the trade side is
+            // ignored, and only reduce only keeps a close from opening.
+            _ => {
                 body["side"] = json!(side_name(order.side));
-                body["reduceOnly"] = json!(match (order.reduce_only, trigger.is_some()) {
-                    (true, false) => "YES",
-                    (false, false) => "NO",
-                    (true, true) => "yes",
-                    (false, true) => "no",
-                });
+                body["reduceOnly"] =
+                    json!(match (order.reduce_only || closes, trigger.is_some()) {
+                        (true, false) => "YES",
+                        (false, false) => "NO",
+                        (true, true) => "yes",
+                        (false, true) => "no",
+                    });
             }
         }
         if let Some(trigger) = trigger {

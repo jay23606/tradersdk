@@ -37,17 +37,23 @@ fn read_order(request: &Request) -> Result<WireOrder, String> {
         Some("sell") => OrderSide::Sell,
         other => return Err(format!("the side is {other:?}")),
     };
-    // In hedge mode the side names the position and `tradeSide` says whether it
-    // is opened or closed.
-    let held = match written {
+    // With a long and a short, `side` names the position and `tradeSide` says
+    // whether it is opened or closed. With one position, which takes reduce
+    // only, `side` is that of the order.
+    let one_way = !body["reduceOnly"].is_null();
+    let of = |side: OrderSide| match side {
         OrderSide::Buy => PositionSide::Long,
         OrderSide::Sell => PositionSide::Short,
     };
+    let opposite = |side: OrderSide| match side {
+        OrderSide::Buy => OrderSide::Sell,
+        OrderSide::Sell => OrderSide::Buy,
+    };
     let (side, position) = match text("tradeSide") {
         None => (written, None),
-        Some("open") => (written, Some(held)),
-        Some("close") if written == OrderSide::Buy => (OrderSide::Sell, Some(held)),
-        Some("close") => (OrderSide::Buy, Some(held)),
+        Some("open") => (written, Some(of(written))),
+        Some("close") if one_way => (written, Some(of(opposite(written)))),
+        Some("close") => (opposite(written), Some(of(written))),
         other => return Err(format!("the trade side is {other:?}")),
     };
     let market = match text("orderType") {
