@@ -167,6 +167,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
 
+        #[cfg(feature = "ourbit")]
+        "ourbit" => Ok(Arc::new(ourbit::OurbitTrader::with_config(config)?)),
+
         name => {
             let market = config.market_type;
             let message = match supported_exchanges().contains(&name) {
@@ -495,7 +498,7 @@ mod tests {
                 refused.push((name, market));
             }
         }
-        for name in ["kucoin", "mexc", "htx", "lbank", "xt"] {
+        for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit"] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
             }
