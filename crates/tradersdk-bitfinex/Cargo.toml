@@ -23,4 +23,4 @@ hex = "0.4"
 
 [dev-dependencies]
 tradersdk-testkit = { path = "../tradersdk-testkit" }
-tokio = { version = "1.35", features = ["rt-multi-thread", "signal"] }
+tokio = { version = "1.35", features = ["rt-multi-thread", "signal", "test-util"] }

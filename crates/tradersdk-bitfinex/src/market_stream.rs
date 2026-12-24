@@ -866,6 +866,7 @@ mod tests {
         assert_eq!(native(false, "BTC/USDT"), "tBTCUST");
         assert_eq!(native(false, "BTC/USDT:USDT"), "tBTCF0:USTF0");
         assert_eq!(native(false, "DOGE/USD"), "tDOGE:USD");
+        assert_eq!(native(false, "BTC/USDC"), "tBTCUDC");
         assert_eq!(native(false, "tBTCF0:USTF0"), "tBTCF0:USTF0");
         assert_eq!(native(true, "BTC/USDT:USDT"), "tTESTBTCF0:TESTUSDTF0");
     }
