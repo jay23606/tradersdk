@@ -13,15 +13,112 @@ use crate::{HistTrade, History, HistoryError, Side, Venue};
 type Read = Result<(String, Vec<HistTrade>, Option<i64>), HistoryError>;
 
 const MS: i64 = 1_000;
-/// Busy markets are read in chunks this long, oldest first; a spent budget drops the
-/// partial chunk, so the tape stays gap-free from the start of the window.
-const OKX_CHUNK_US: i64 = 10_000_000;
-const BITGET_CHUNK_US: i64 = 30_000_000;
 
 /// Bitget refuses startTime >= endTime, so a one-millisecond window becomes two.
 fn ms_span(start_us: i64, end_us: i64) -> (i64, i64) {
     let (s, e) = (start_us / MS, end_us / MS);
     (s, e.max(s + 1))
+}
+
+/// A trade from a row of an answer. A row that cannot be read is an error: the tape must
+/// not miss a trade without a word.
+fn row(venue: &str, trade: Option<HistTrade>, raw: &Value) -> Result<HistTrade, HistoryError> {
+    trade.ok_or_else(|| {
+        let raw: String = raw.to_string().chars().take(160).collect();
+        HistoryError::Decode(format!("{venue}: {raw}"))
+    })
+}
+
+/// Pages of one chunk. When they do not reach its start, the rest is read in shorter chunks.
+const MAX_PAGES: usize = 5;
+
+/// The shortest chunk. It is read to its start however many pages that takes.
+const MIN_CHUNK_US: i64 = 1_000_000;
+
+/// A venue that answers a time range newest first and pages back by trade id.
+struct Backward<U, P> {
+    venue: Venue,
+    /// Most trades in one answer.
+    limit: usize,
+    /// Longest range of one request.
+    max_us: i64,
+    /// Path for the trades of `[start_us, end_us)`, only those before a trade id if given.
+    path: U,
+    parse: P,
+}
+
+impl<U, P> Backward<U, P>
+where
+    U: Fn(i64, i64, Option<&str>) -> String,
+    P: Fn(&Value) -> Result<Vec<HistTrade>, HistoryError>,
+{
+    /// Reads the window in chunks, oldest first, so a spent budget cuts the end of the
+    /// window, never its start. The first chunk is as long as the venue allows: a quiet
+    /// market takes one request. The next ones are as long as three pages of trades lasted.
+    async fn read(
+        &self,
+        h: &mut History,
+        from_us: i64,
+        to_us: i64,
+    ) -> Result<(Vec<HistTrade>, Option<i64>), HistoryError> {
+        let mut out = Vec::new();
+        // Ends of chunks that were too busy to reach their start: (start, end, trades),
+        // the nearest one last. They are used when the read comes to them.
+        let mut ahead: Vec<(i64, i64, Vec<HistTrade>)> = Vec::new();
+        let mut len = self.max_us;
+        let mut start = from_us;
+        while start <= to_us {
+            if let Some((_, end, trades)) = ahead.pop_if(|(at, ..)| *at == start) {
+                out.extend(trades);
+                start = end;
+                continue;
+            }
+            let limit = ahead.last().map_or(to_us + 1, |(at, ..)| *at);
+            let end = start.saturating_add(len).min(limit);
+            let mut chunk = Vec::new();
+            let mut before: Option<String> = None;
+            let mut pages = 0;
+            // Everything from here to the end of the chunk is read.
+            let mut read_from = end;
+            while read_from > start && (pages < MAX_PAGES || end - start <= MIN_CHUNK_US) {
+                if !h.take() {
+                    return Ok((out, Some(start)));
+                }
+                let path = (self.path)(start, end, before.as_deref());
+                let page = (self.parse)(&h.get(self.venue, &path).await?)?;
+                pages += 1;
+                let oldest = page
+                    .iter()
+                    .min_by_key(|t| (t.ts_us, t.id.parse::<u64>().unwrap_or(0)))
+                    .map(|t| (t.ts_us, t.id.clone()));
+                let full = page.len() >= self.limit;
+                chunk.extend(page);
+                match oldest {
+                    Some((ts, id)) if full && ts >= start => {
+                        if before.as_ref() == Some(&id) {
+                            return Err(HistoryError::Venue("the same page twice".into()));
+                        }
+                        before = Some(id);
+                        // The next page can have more trades of the same millisecond.
+                        read_from = (ts + MS).min(end);
+                    }
+                    _ => read_from = start,
+                }
+            }
+            chunk.retain(|t| (read_from..end).contains(&t.ts_us));
+            let three_pages = (end - read_from) as i128 * 3 * self.limit as i128;
+            let next = three_pages / chunk.len().max(1) as i128;
+            let longest = len.saturating_mul(8).min(self.max_us);
+            len = next.clamp(MIN_CHUNK_US.into(), longest.into()) as i64;
+            if read_from > start {
+                ahead.push((read_from, end, chunk));
+            } else {
+                out.extend(chunk);
+                start = end;
+            }
+        }
+        Ok((out, None))
+    }
 }
 
 fn num(v: &Value) -> Option<f64> {
@@ -94,25 +191,21 @@ pub(crate) fn parse_binance(j: &Value) -> Result<Vec<(i64, HistTrade)>, HistoryE
         .ok_or_else(|| HistoryError::Decode("binance: not an array".into()))?;
     arr.iter()
         .map(|r| {
-            let agg = r
-                .get("a")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| HistoryError::Decode("binance: a".into()))?;
-            let ts = r
-                .get("T")
-                .and_then(Value::as_i64)
-                .ok_or_else(|| HistoryError::Decode("binance: T".into()))?;
-            let maker = r.get("m").and_then(Value::as_bool).unwrap_or(false);
-            Ok((
-                agg,
-                HistTrade {
-                    ts_us: ts * MS,
-                    price: r.get("p").and_then(num).unwrap_or(0.0),
-                    qty: r.get("q").and_then(num).unwrap_or(0.0),
-                    side: if maker { Side::Sell } else { Side::Buy },
-                    id: agg.to_string(),
-                },
-            ))
+            let agg = r.get("a").and_then(Value::as_i64);
+            let trade = || {
+                Some(HistTrade {
+                    ts_us: r.get("T")?.as_i64()? * MS,
+                    price: num(r.get("p")?)?,
+                    qty: num(r.get("q")?)?,
+                    side: if r.get("m")?.as_bool()? {
+                        Side::Sell
+                    } else {
+                        Side::Buy
+                    },
+                    id: agg?.to_string(),
+                })
+            };
+            Ok((agg.unwrap_or_default(), row("binance", trade(), r)?))
         })
         .collect()
 }
@@ -128,8 +221,10 @@ pub(crate) async fn binance_spot(h: &mut History, base: &str, from_us: i64, to_u
         if !h.take() {
             return Ok((symbol, out, Some(start * MS)));
         }
-        let url = format!("https://api.binance.com/api/v3/aggTrades?symbol={symbol}&startTime={start}&endTime={end}&limit={LIMIT}");
-        let page = parse_binance(&h.get(Venue::BinanceSpot, &url).await?)?;
+        let path = format!(
+            "/api/v3/aggTrades?symbol={symbol}&startTime={start}&endTime={end}&limit={LIMIT}"
+        );
+        let page = parse_binance(&h.get(Venue::BinanceSpot, &path).await?)?;
         if page.len() < LIMIT {
             out.extend(page.into_iter().map(|(_, t)| t));
             start = end + 1;
@@ -147,8 +242,8 @@ pub(crate) async fn binance_spot(h: &mut History, base: &str, from_us: i64, to_u
                     .unwrap_or(start * MS);
                 return Ok((symbol, out, Some(cut)));
             }
-            let url = format!("https://api.binance.com/api/v3/aggTrades?symbol={symbol}&fromId={next_id}&limit={LIMIT}");
-            let page = parse_binance(&h.get(Venue::BinanceSpot, &url).await?)?;
+            let path = format!("/api/v3/aggTrades?symbol={symbol}&fromId={next_id}&limit={LIMIT}");
+            let page = parse_binance(&h.get(Venue::BinanceSpot, &path).await?)?;
             let full = page.len() == LIMIT;
             let past = page.last().is_some_and(|(_, t)| t.ts_us > to_us);
             next_id = page.last().map(|(a, _)| a + 1).unwrap_or(next_id);
@@ -177,18 +272,20 @@ pub(crate) fn parse_okx(j: &Value, ct_val: f64) -> Result<Vec<HistTrade>, Histor
         .get("data")
         .and_then(Value::as_array)
         .ok_or_else(|| HistoryError::Decode("okx: data".into()))?;
-    Ok(arr
-        .iter()
-        .filter_map(|r| {
-            Some(HistTrade {
-                ts_us: int(r.get("ts")?)? * MS,
-                price: num(r.get("px")?)?,
-                qty: num(r.get("sz")?)? * ct_val,
-                side: side_of(r.get("side")?.as_str()?)?,
-                id: id_str(r.get("tradeId")?),
-            })
+    arr.iter()
+        .map(|r| {
+            let trade = || {
+                Some(HistTrade {
+                    ts_us: int(r.get("ts")?)? * MS,
+                    price: num(r.get("px")?)?,
+                    qty: num(r.get("sz")?)? * ct_val,
+                    side: side_of(r.get("side")?.as_str()?)?,
+                    id: id_str(r.get("tradeId")?),
+                })
+            };
+            row("okx", trade(), r)
         })
-        .collect())
+        .collect()
 }
 
 async fn okx_ct_val(h: &mut History, inst: &str) -> Result<f64, HistoryError> {
@@ -196,8 +293,8 @@ async fn okx_ct_val(h: &mut History, inst: &str) -> Result<f64, HistoryError> {
         return Ok(*v);
     }
     h.take();
-    let url = format!("https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId={inst}");
-    let j = h.get(Venue::OkxSwap, &url).await?;
+    let path = format!("/api/v5/public/instruments?instType=SWAP&instId={inst}");
+    let j = h.get(Venue::OkxSwap, &path).await?;
     if j.get("code").and_then(Value::as_str) == Some("51001") {
         return Err(HistoryError::NoSymbol);
     }
@@ -211,9 +308,6 @@ async fn okx_ct_val(h: &mut History, inst: &str) -> Result<f64, HistoryError> {
     Ok(v)
 }
 
-/// OKX pages backward from "after" (records strictly earlier). One probe from the end
-/// of the window covers a quiet market in one request; a busy one is read in 60 s
-/// chunks from the start, so a spent budget cuts the tail, never the entry.
 pub(crate) async fn okx(
     h: &mut History,
     venue: Venue,
@@ -232,53 +326,23 @@ pub(crate) async fn okx(
     } else {
         1.0
     };
-    // type=2 pages by time (records before a millisecond), type=1 by trade id (records
-    // before an id). Time starts each chunk; ids continue it, so a millisecond with more
-    // than 100 trades is not cut.
-    let page_at = |after_ms: i64| {
-        format!("https://www.okx.com/api/v5/market/history-trades?instId={inst}&type=2&after={after_ms}&limit={LIMIT}")
+    let source = Backward {
+        venue,
+        limit: LIMIT,
+        max_us: i64::MAX,
+        // type=2 pages by time (records before a millisecond), type=1 by trade id. Ids
+        // continue a chunk, so a millisecond with more than 100 trades is not cut.
+        path: |_, end_us: i64, before: Option<&str>| {
+            let (kind, after) = match before {
+                Some(id) => (1, id.to_string()),
+                None => (2, ((end_us + MS - 1) / MS).to_string()),
+            };
+            format!("/api/v5/market/history-trades?instId={inst}&type={kind}&after={after}&limit={LIMIT}")
+        },
+        parse: |j: &Value| parse_okx(j, ct_val),
     };
-    let page_before = |id: &str| {
-        format!("https://www.okx.com/api/v5/market/history-trades?instId={inst}&type=1&after={id}&limit={LIMIT}")
-    };
-
-    let mut out = Vec::new();
-    if !h.take() {
-        return Ok((inst, out, Some(from_us)));
-    }
-    let probe = parse_okx(&h.get(venue, &page_at(to_us / MS + 1)).await?, ct_val)?;
-    if probe.len() < LIMIT || probe.iter().any(|t| t.ts_us < from_us) {
-        out.extend(probe);
-        return Ok((inst, out, None));
-    }
-    let mut chunk = from_us;
-    while chunk <= to_us {
-        let chunk_end = (chunk + OKX_CHUNK_US).min(to_us + 1);
-        let mut url = page_at((chunk_end + MS - 1) / MS);
-        loop {
-            if !h.take() {
-                return Ok((inst, out, Some(chunk)));
-            }
-            let page = parse_okx(&h.get(venue, &url).await?, ct_val)?;
-            let n = page.len();
-            let oldest = page
-                .iter()
-                .min_by_key(|t| (t.ts_us, t.id.parse::<u64>().unwrap_or(0)))
-                .map(|t| (t.ts_us, t.id.clone()));
-            out.extend(
-                page.into_iter()
-                    .filter(|t| t.ts_us >= chunk && t.ts_us < chunk_end),
-            );
-            match oldest {
-                Some((ts, id)) if n == LIMIT && ts >= chunk && !id.is_empty() => {
-                    url = page_before(&id)
-                }
-                _ => break,
-            }
-        }
-        chunk = chunk_end;
-    }
-    Ok((inst, out, None))
+    let (trades, cut) = source.read(h, from_us, to_us).await?;
+    Ok((inst, trades, cut))
 }
 
 // ---------------------------------------------------------------- Bitget
@@ -296,22 +360,22 @@ pub(crate) fn parse_bitget(j: &Value) -> Result<Vec<HistTrade>, HistoryError> {
     let Some(arr) = j.get("data").and_then(Value::as_array) else {
         return Ok(Vec::new());
     };
-    Ok(arr
-        .iter()
-        .filter_map(|r| {
-            Some(HistTrade {
-                ts_us: int(r.get("ts")?)? * MS,
-                price: num(r.get("price")?)?,
-                qty: num(r.get("size")?)?,
-                side: side_of(r.get("side")?.as_str()?)?,
-                id: id_str(r.get("tradeId")?),
-            })
+    arr.iter()
+        .map(|r| {
+            let trade = || {
+                Some(HistTrade {
+                    ts_us: int(r.get("ts")?)? * MS,
+                    price: num(r.get("price")?)?,
+                    qty: num(r.get("size")?)?,
+                    side: side_of(r.get("side")?.as_str()?)?,
+                    id: id_str(r.get("tradeId")?),
+                })
+            };
+            row("bitget", trade(), r)
         })
-        .collect())
+        .collect()
 }
 
-/// Bitget answers newest first inside [startTime, endTime] and pages back by idLessThan.
-/// Same plan as OKX: one probe, then forward 60 s chunks for a busy market.
 pub(crate) async fn bitget(
     h: &mut History,
     venue: Venue,
@@ -321,54 +385,27 @@ pub(crate) async fn bitget(
 ) -> Read {
     const LIMIT: usize = 1000;
     let symbol = format!("{base}USDT");
-    let page_url = |start_ms: i64, end_ms: i64, before: Option<&str>| {
-        let path = if venue == Venue::BitgetFutures {
-            format!("mix/market/fills-history?symbol={symbol}&productType=USDT-FUTURES")
-        } else {
-            format!("spot/market/fills-history?symbol={symbol}")
-        };
-        let mut u = format!("https://api.bitget.com/api/v2/{path}&startTime={start_ms}&endTime={end_ms}&limit={LIMIT}");
-        if let Some(id) = before {
-            u.push_str("&idLessThan=");
-            u.push_str(id);
-        }
-        u
+    let market = if venue == Venue::BitgetFutures {
+        format!("mix/market/fills-history?symbol={symbol}&productType=USDT-FUTURES")
+    } else {
+        format!("spot/market/fills-history?symbol={symbol}")
     };
-    let oldest_id = |p: &[HistTrade]| p.iter().min_by_key(|t| t.ts_us).map(|t| t.id.clone());
-
-    let mut out = Vec::new();
-    if !h.take() {
-        return Ok((symbol, out, Some(from_us)));
-    }
-    let (s, e) = ms_span(from_us, to_us);
-    let probe = parse_bitget(&h.get(venue, &page_url(s, e, None)).await?)?;
-    if probe.len() < LIMIT {
-        out.extend(probe);
-        return Ok((symbol, out, None));
-    }
-    let mut chunk = from_us;
-    while chunk <= to_us {
-        let chunk_end = (chunk + BITGET_CHUNK_US).min(to_us + 1);
-        let (s, e) = ms_span(chunk, chunk_end - 1);
-        let mut before: Option<String> = None;
-        loop {
-            if !h.take() {
-                return Ok((symbol, out, Some(chunk)));
-            }
-            let page = parse_bitget(&h.get(venue, &page_url(s, e, before.as_deref())).await?)?;
-            let n = page.len();
-            let next = oldest_id(&page);
-            out.extend(page);
-            match next {
-                Some(id) if n == LIMIT && before.as_deref() != Some(id.as_str()) => {
-                    before = Some(id)
-                }
-                _ => break,
-            }
-        }
-        chunk = chunk_end;
-    }
-    Ok((symbol, out, None))
+    let source = Backward {
+        venue,
+        limit: LIMIT,
+        // "startTime and endTime interval cannot be greater than 7 days"
+        max_us: 7 * 86_400_000_000,
+        path: |start_us: i64, end_us: i64, before: Option<&str>| {
+            let (start, end) = ms_span(start_us, end_us - 1);
+            let before = before
+                .map(|id| format!("&idLessThan={id}"))
+                .unwrap_or_default();
+            format!("/api/v2/{market}&startTime={start}&endTime={end}&limit={LIMIT}{before}")
+        },
+        parse: parse_bitget,
+    };
+    let (trades, cut) = source.read(h, from_us, to_us).await?;
+    Ok((symbol, trades, cut))
 }
 
 // ---------------------------------------------------------------- Kraken
@@ -402,26 +439,26 @@ pub(crate) fn parse_kraken(j: &Value) -> Result<(Vec<HistTrade>, Option<String>)
         .find(|(k, _)| k.as_str() != "last")
         .and_then(|(_, v)| v.as_array());
     let trades = rows
-        .map(|rows| {
-            rows.iter()
-                .filter_map(|r| {
-                    let secs = num(r.get(2)?)?;
-                    let ts_us = (secs * 1e6).round() as i64;
-                    Some(HistTrade {
-                        ts_us,
-                        price: num(r.get(0)?)?,
-                        qty: num(r.get(1)?)?,
-                        side: side_of(r.get(3)?.as_str()?)?,
-                        id: r
-                            .get(6)
-                            .map(id_str)
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or_else(|| format!("t{ts_us}")),
-                    })
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let trade = || {
+                let ts_us = (num(r.get(2)?)? * 1e6).round() as i64;
+                Some(HistTrade {
+                    ts_us,
+                    price: num(r.get(0)?)?,
+                    qty: num(r.get(1)?)?,
+                    side: side_of(r.get(3)?.as_str()?)?,
+                    id: r
+                        .get(6)
+                        .map(id_str)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| format!("t{ts_us}")),
                 })
-                .collect()
+            };
+            row("kraken", trade(), r)
         })
-        .unwrap_or_default();
+        .collect::<Result<_, _>>()?;
     Ok((trades, last))
 }
 
@@ -444,10 +481,8 @@ pub(crate) async fn kraken(h: &mut History, base: &str, from_us: i64, to_us: i64
                     .unwrap_or(from_us);
                 return Ok((pair, out, Some(cut)));
             }
-            let url = format!(
-                "https://api.kraken.com/0/public/Trades?pair={pair}&since={since}&count={COUNT}"
-            );
-            let (page, last) = match parse_kraken(&h.get(Venue::KrakenSpot, &url).await?) {
+            let path = format!("/0/public/Trades?pair={pair}&since={since}&count={COUNT}");
+            let (page, last) = match parse_kraken(&h.get(Venue::KrakenSpot, &path).await?) {
                 Err(HistoryError::NoSymbol) if first => break,
                 r => r?,
             };
@@ -473,19 +508,21 @@ pub(crate) fn parse_bitfinex(j: &Value) -> Result<Vec<HistTrade>, HistoryError> 
     if arr.first().and_then(Value::as_str) == Some("error") {
         return Err(HistoryError::Venue(j.to_string()));
     }
-    Ok(arr
-        .iter()
-        .filter_map(|r| {
-            let amount = num(r.get(2)?)?;
-            Some(HistTrade {
-                ts_us: int(r.get(1)?)? * MS,
-                price: num(r.get(3)?)?,
-                qty: amount.abs(),
-                side: if amount < 0.0 { Side::Sell } else { Side::Buy },
-                id: id_str(r.get(0)?),
-            })
+    arr.iter()
+        .map(|r| {
+            let trade = || {
+                let amount = num(r.get(2)?)?;
+                Some(HistTrade {
+                    ts_us: int(r.get(1)?)? * MS,
+                    price: num(r.get(3)?)?,
+                    qty: amount.abs(),
+                    side: if amount < 0.0 { Side::Sell } else { Side::Buy },
+                    id: id_str(r.get(0)?),
+                })
+            };
+            row("bitfinex", trade(), r)
         })
-        .collect())
+        .collect()
 }
 
 fn bitfinex_symbol(base: &str, quote: &str) -> String {
@@ -514,8 +551,11 @@ pub(crate) async fn bitfinex(h: &mut History, base: &str, from_us: i64, to_us: i
                     .unwrap_or(from_us);
                 return Ok((symbol, out, Some(cut)));
             }
-            let url = format!("https://api-pub.bitfinex.com/v2/trades/{symbol}/hist?start={start}&end={}&limit={LIMIT}&sort=1", to_us / MS);
-            let page = parse_bitfinex(&h.get(Venue::BitfinexSpot, &url).await?)?;
+            let path = format!(
+                "/v2/trades/{symbol}/hist?start={start}&end={}&limit={LIMIT}&sort=1",
+                to_us / MS
+            );
+            let page = parse_bitfinex(&h.get(Venue::BitfinexSpot, &path).await?)?;
             let n = page.len();
             let last_ms = page.last().map(|t| t.ts_us / MS);
             out.extend(page);
@@ -533,18 +573,16 @@ pub(crate) async fn bitfinex(h: &mut History, base: &str, from_us: i64, to_us: i
 
 // ---------------------------------------------------------------- market lists
 
-pub(crate) fn market_list_url(venue: Venue) -> &'static str {
+pub(crate) fn market_list_path(venue: Venue) -> &'static str {
     match venue {
-        Venue::BinanceSpot => "https://api.binance.com/api/v3/ticker/price",
-        Venue::OkxSpot => "https://www.okx.com/api/v5/public/instruments?instType=SPOT",
-        Venue::OkxSwap => "https://www.okx.com/api/v5/public/instruments?instType=SWAP",
-        Venue::BitgetSpot => "https://api.bitget.com/api/v2/spot/public/symbols",
-        Venue::BitgetFutures => {
-            "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES"
-        }
+        Venue::BinanceSpot => "/api/v3/ticker/price",
+        Venue::OkxSpot => "/api/v5/public/instruments?instType=SPOT",
+        Venue::OkxSwap => "/api/v5/public/instruments?instType=SWAP",
+        Venue::BitgetSpot => "/api/v2/spot/public/symbols",
+        Venue::BitgetFutures => "/api/v2/mix/market/contracts?productType=USDT-FUTURES",
         // info=fees keeps the answer near 6 KB gzip; it carries the pair keys only.
-        Venue::KrakenSpot => "https://api.kraken.com/0/public/AssetPairs?info=fees",
-        Venue::BitfinexSpot => "https://api-pub.bitfinex.com/v2/conf/pub:list:pair:exchange",
+        Venue::KrakenSpot => "/0/public/AssetPairs?info=fees",
+        Venue::BitfinexSpot => "/v2/conf/pub:list:pair:exchange",
     }
 }
 

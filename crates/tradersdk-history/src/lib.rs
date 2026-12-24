@@ -22,14 +22,20 @@
 //! Bybit and Binance perps have daily archives instead.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::time::Instant;
 
+#[cfg(test)]
+mod tests;
 mod venues;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The longest wait a venue may ask for. A longer one is an error instead.
+const MAX_WAIT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -91,6 +97,17 @@ impl Venue {
         })
     }
 
+    /// The server of the venue. Markets on one server share its rate limit.
+    fn host(self) -> &'static str {
+        match self {
+            Venue::BinanceSpot => "api.binance.com",
+            Venue::OkxSpot | Venue::OkxSwap => "www.okx.com",
+            Venue::BitgetSpot | Venue::BitgetFutures => "api.bitget.com",
+            Venue::KrakenSpot => "api.kraken.com",
+            Venue::BitfinexSpot => "api-pub.bitfinex.com",
+        }
+    }
+
     pub fn is_perp(self) -> bool {
         matches!(self, Venue::OkxSwap | Venue::BitgetFutures)
     }
@@ -133,6 +150,14 @@ impl Tape {
             let i = self.trades.partition_point(|t| t.ts_us < m - tol_us);
             self.trades.get(i).is_some_and(|t| t.ts_us <= m + tol_us)
         })
+    }
+
+    /// True when the read passed one of the moments and found no trade near it, so a
+    /// longer read would not help.
+    fn misses(&self, moments_us: &[i64], tol_us: i64) -> bool {
+        moments_us
+            .iter()
+            .any(|&m| m + tol_us < self.complete_to_us && !self.covers(&[m], tol_us))
     }
 }
 
@@ -201,7 +226,8 @@ fn default_tol() -> i64 {
 #[derive(Debug, Clone, Serialize)]
 pub struct Attempt {
     pub venue: Venue,
-    /// ok, empty, not_near, no_symbol, out_of_range, error, banned
+    /// ok, empty, not_near, truncated, no_symbol, out_of_range, error, banned.
+    /// `truncated` means that [Options::max_requests] ended the read too early to tell.
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -217,7 +243,8 @@ pub struct FindResult {
 
 impl FindResult {
     /// A miss that will not change on a retry: every venue said no market, no trades,
-    /// no trades near the moments or out of reach. Errors and bans are not final.
+    /// no trades near the moments or out of reach. Errors, bans and reads cut by
+    /// [Options::max_requests] are not final.
     pub fn final_miss(&self) -> bool {
         self.tape.is_none()
             && self.attempts.iter().all(|a| {
@@ -256,7 +283,10 @@ pub struct History {
     /// Venue market list; None when it could not be read (then every base is tried).
     markets: HashMap<Venue, Option<HashSet<String>>>,
     opts: Options,
-    last_call: HashMap<Venue, Instant>,
+    /// When a server may be asked again.
+    next_call: HashMap<&'static str, Instant>,
+    /// Tests ask this server instead of the venues.
+    server: Option<String>,
     no_symbol: HashSet<(Venue, String)>,
     pub(crate) ct_val: HashMap<String, f64>,
     /// Requests left in the current call.
@@ -287,7 +317,8 @@ impl History {
             kraken_http,
             markets: HashMap::new(),
             opts,
-            last_call: HashMap::new(),
+            next_call: HashMap::new(),
+            server: None,
             no_symbol: HashSet::new(),
             ct_val: HashMap::new(),
             budget: 0,
@@ -355,7 +386,7 @@ impl History {
     /// could not be read. The list is fetched once per [History].
     pub async fn listed(&mut self, venue: Venue, base: &str) -> Option<bool> {
         if !self.markets.contains_key(&venue) {
-            let list = match self.get(venue, venues::market_list_url(venue)).await {
+            let list = match self.get(venue, venues::market_list_path(venue)).await {
                 Ok(j) => venues::parse_market_list(venue, &j),
                 Err(e) => {
                     if self.debug {
@@ -390,9 +421,18 @@ impl History {
                 })
             };
             match r {
-                Ok(tape) if tape.trades.is_empty() => push("empty", None, 0),
-                Ok(tape) if !tape.covers(&req.near_us, req.near_tol_us) => {
-                    push("not_near", None, tape.trades.len())
+                Ok(tape)
+                    if tape.trades.is_empty() || !tape.covers(&req.near_us, req.near_tol_us) =>
+                {
+                    let count = tape.trades.len();
+                    if tape.truncated && !tape.misses(&req.near_us, req.near_tol_us) {
+                        let to = format!("read to {}", tape.complete_to_us);
+                        push("truncated", Some(to), count)
+                    } else if tape.trades.is_empty() && !tape.truncated {
+                        push("empty", None, 0)
+                    } else {
+                        push("not_near", None, count)
+                    }
                 }
                 Ok(tape) => {
                     push(
@@ -425,20 +465,36 @@ impl History {
         }
     }
 
+    /// Waits until the venue may be asked again.
+    async fn turn(&mut self, venue: Venue) -> Result<(), HistoryError> {
+        let host = venue.host();
+        if let Some(&at) = self.next_call.get(host) {
+            let wait = at.saturating_duration_since(Instant::now());
+            if wait > MAX_WAIT {
+                let left = wait.as_secs();
+                return Err(HistoryError::RateLimited(format!(
+                    "{host} is not to be asked for {left} s"
+                )));
+            }
+            tokio::time::sleep(wait).await;
+        }
+        let next = Instant::now() + venue.min_interval();
+        self.next_call.insert(host, next);
+        Ok(())
+    }
+
     /// GET a JSON answer: paced per venue, counted against the call budget, retried on
-    /// rate limits, 5xx and network errors. 4xx bodies that parse as JSON are returned
-    /// so the venue code can read its own error codes.
-    pub(crate) async fn get(&mut self, venue: Venue, url: &str) -> Result<Value, HistoryError> {
+    /// rate limits, 5xx and network errors, never before the time in `Retry-After`. 4xx
+    /// bodies that parse as JSON are returned so the venue code can read its own error
+    /// codes.
+    pub(crate) async fn get(&mut self, venue: Venue, path: &str) -> Result<Value, HistoryError> {
+        let url = match &self.server {
+            Some(server) => format!("{server}{path}"),
+            None => format!("https://{}{path}", venue.host()),
+        };
         let mut attempt = 0u32;
         loop {
-            if let Some(t) = self.last_call.get(&venue) {
-                let gap = venue.min_interval();
-                let el = t.elapsed();
-                if el < gap {
-                    tokio::time::sleep(gap - el).await;
-                }
-            }
-            self.last_call.insert(venue, Instant::now());
+            self.turn(venue).await?;
             self.used += 1;
             if self.debug {
                 eprintln!("GET {url}");
@@ -448,11 +504,16 @@ impl History {
             } else {
                 &self.http
             };
-            let res = client.get(url).send().await;
+            let res = client.get(&url).send().await;
             let retry_err = match res {
                 Err(e) => HistoryError::Network(e.to_string()),
                 Ok(resp) => {
                     let status = resp.status().as_u16();
+                    if let Some(wait) = retry_after(&resp).filter(|_| status >= 400) {
+                        let until = Instant::now() + wait;
+                        let next = self.next_call.entry(venue.host()).or_insert(until);
+                        *next = until.max(*next);
+                    }
                     let body = resp
                         .text()
                         .await
@@ -501,6 +562,20 @@ impl History {
     }
 }
 
+/// The wait in seconds a server asks for.
+fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
+    let secs: f64 = resp
+        .headers()
+        .get("retry-after")?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    const MONTH: f64 = 30.0 * 86_400.0;
+    (secs >= 0.0).then(|| Duration::from_secs_f64(secs.min(MONTH)))
+}
+
 fn snippet(s: &str) -> String {
     s.chars().take(160).collect()
 }
@@ -512,85 +587,4 @@ pub(crate) fn normalize(mut trades: Vec<HistTrade>, from_us: i64, to_us: i64) ->
     let mut seen = HashSet::new();
     trades.retain(|t| t.id.is_empty() || seen.insert(t.id.clone()));
     trades
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn t(ts: i64, id: &str) -> HistTrade {
-        HistTrade {
-            ts_us: ts,
-            price: 1.0,
-            qty: 1.0,
-            side: Side::Buy,
-            id: id.into(),
-        }
-    }
-
-    #[test]
-    fn venue_ids_round_trip() {
-        for v in Venue::ALL {
-            assert_eq!(Venue::parse(v.id()), Some(v));
-        }
-        assert_eq!(Venue::parse("bybit"), None);
-    }
-
-    #[test]
-    fn clean_base_rejects_odd_tickers() {
-        assert_eq!(clean_base(" eth ").as_deref(), Some("ETH"));
-        assert_eq!(clean_base("1000PEPE").as_deref(), Some("1000PEPE"));
-        assert_eq!(clean_base("币安人生"), None);
-        assert_eq!(clean_base("A-B"), None);
-        assert_eq!(clean_base(""), None);
-    }
-
-    #[test]
-    fn normalize_filters_sorts_dedupes() {
-        let v = normalize(
-            vec![t(30, "c"), t(10, "a"), t(10, "a"), t(5, "x"), t(50, "y")],
-            10,
-            40,
-        );
-        assert_eq!(
-            v.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-            ["a", "c"]
-        );
-    }
-
-    #[test]
-    fn covers_checks_every_moment() {
-        let tape = Tape {
-            venue: Venue::BinanceSpot,
-            symbol: "X".into(),
-            trades: vec![t(100, "a"), t(500, "b")],
-            truncated: false,
-            complete_to_us: 501,
-            requests: 1,
-        };
-        assert!(tape.covers(&[120, 480], 30));
-        assert!(!tape.covers(&[120, 300], 30));
-        assert!(tape.covers(&[], 0));
-    }
-
-    #[test]
-    fn final_miss_ignores_errors() {
-        let a = |s| Attempt {
-            venue: Venue::OkxSpot,
-            status: s,
-            detail: None,
-            count: 0,
-            requests: 1,
-        };
-        assert!(FindResult {
-            tape: None,
-            attempts: vec![a("no_symbol"), a("empty")]
-        }
-        .final_miss());
-        assert!(!FindResult {
-            tape: None,
-            attempts: vec![a("no_symbol"), a("error")]
-        }
-        .final_miss());
-    }
 }

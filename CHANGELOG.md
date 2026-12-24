@@ -16,7 +16,12 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `tradersdk-trading`: `calculate_limit_orders_grid` works in decimals, follows the rules of the instrument and returns an error for a grid that cannot be placed. `format_symbol_for_exchange` and `extract_base_symbol` return an error for a text that is not a pair, an unknown exchange and a market the exchange does not have. (#9)
 - `tradersdk-leverage-cache`: `last_refresh_us` replaces the time in seconds. (#10)
 - Stream: a `Gap` without numbers says that a book is out of date for now, because the broker is not connected or nobody serves snapshots of the symbol. `Reconnected` says that the broker is back; a snapshot of every book follows. (#13)
+- `tradersdk-history`: a read that the request cap ended before the wanted moments has the status `truncated` and is not a final miss. Before, it was `empty` or `not_near`, and callers never asked again for trades that exist. (#15)
+- `tradersdk-history`: OKX and Bitget take fewer requests. Chunks follow the number of trades, and no page is read twice. A day of a quiet OKX market that did not fit in 120 requests now takes 70. (#15)
 ### Fixed
+- `tradersdk-history`: Bitget windows longer than 7 days are read in parts. They were refused. (#15)
+- `tradersdk-history`: a retry waits at least as long as `Retry-After` says, and so do later calls to the same server. A wait over 2 minutes is an error at once. (#15)
+- `tradersdk-history`: a trade that cannot be read is an error. It was left out of the tape without a word. (#15)
 - Stream: a book no longer goes on from a snapshot that is too old. Changes that arrive before the snapshot are held and applied after it, so none is missed. (#13)
 - Stream: a symbol without a snapshot no longer stops the trades and books of the other symbols. (#13)
 - Signals: a full cache no longer forgets a message when a known one comes again, and its work per message no longer grows with its size. (#11)
