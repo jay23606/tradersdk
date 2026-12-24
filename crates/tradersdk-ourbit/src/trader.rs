@@ -62,6 +62,23 @@ const OPEN_PAGE: usize = 100;
 const OPEN_PAGES: u32 = 1000;
 
 /// Ourbit spot or perpetual contracts.
+///
+/// What is special here:
+/// - Orders go over HTTP: Ourbit documents no WebSocket for them, and no
+///   change of an order for either market.
+/// - A new contract order carries the margin mode and leverage, so each one
+///   first reads the position it closes or the settings it opens with.
+/// - The take profit and stop loss of a contract order travel with it and
+///   leave at the market price.
+/// - A spot market buy takes an amount of quote money, a market sell an
+///   amount of coins.
+/// - Spot takes API orders for a few pairs only. The instrument list marks
+///   the others as not trading.
+/// - Spot open orders and [`cancel_all_orders`](Exchange::cancel_all_orders)
+///   need a symbol. Order history and fills need one on both markets.
+/// - [`cancel_all_orders`](Exchange::cancel_all_orders) covers plain orders.
+///   Trigger orders and the exits of a position made on the site have their
+///   own requests and stay. The answer names no order that was not cancelled.
 #[derive(Clone)]
 pub struct OurbitTrader {
     api: Api,

@@ -199,6 +199,26 @@ async fn a_refused_cancel_is_an_error() {
 }
 
 #[tokio::test]
+async fn cancels_all_orders_of_a_symbol_or_of_every_contract() {
+    const CANCEL_ALL: &str = "/api/v1/private/order/cancel_all";
+    let (server, contracts) = ourbit(MarketType::Swap).await;
+    server.on("POST", CANCEL_ALL, ok(Value::Null));
+    contracts.cancel_all_orders(Some(SWAP)).await.unwrap();
+    contracts.cancel_all_orders(None).await.unwrap();
+    let bodies = sent(&server, CANCEL_ALL);
+    assert_eq!(bodies, [json!({"symbol": "BTC_USDT"}), json!({})]);
+
+    let (server, spot) = ourbit(MarketType::Spot).await;
+    server.on("DELETE", "/api/v3/openOrders", Answer::json(json!([])));
+    spot.cancel_all_orders(Some("BTC/USDT")).await.unwrap();
+    let requests = server.requests_to("DELETE", "/api/v3/openOrders");
+    assert_eq!(requests[0].field("symbol").as_deref(), Some("BTCUSDT"));
+    let error = spot.cancel_all_orders(None).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert_eq!(server.requests_to("DELETE", "/api/v3/openOrders").len(), 1);
+}
+
+#[tokio::test]
 async fn orders_are_read_with_their_side_and_state() {
     let (server, ourbit) = ourbit(MarketType::Swap).await;
     for (side, state, filled, expected) in [
