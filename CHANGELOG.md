@@ -3,7 +3,7 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, kucoin 0.3.0, okx 0.3.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, kucoin 0.3.0, mexc 0.2.0, okx 0.3.0, warming 0.3.0.
 ### Added
 - Binance, Bitget, Bybit, Gate, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
@@ -18,7 +18,9 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - Gate: `testnet: true` sends every request to the test network. Before, `create_trader` refused it. (#28)
 - `create_exchange("kucoin", ..)`: spot pairs and perpetual futures in USDT, USDC and coins, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits on spot, leverage, margin mode, position mode and an account stream with orders and fills. Not run on a real account yet: #118. (#32, #33)
 - KuCoin: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. Without keys a spot book starts from the best 100 levels, because KuCoin gives the full one to signed requests only. (#86)
-- `create_exchange("okx", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. The account stream has no trigger orders. Not run on a real account yet: #130. (#23, #24, #25)
+- \`create_exchange("mexc", ..)\`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits on perpetuals, funding, open interest, leverage, position mode and an account stream with orders and fills. Orders go over REST, because MEXC takes none over a WebSocket. Not run on a real account yet: #144. (#35, #36, #37)
+- MEXC: \`MarketStreamService\` is a \`MarketDataStream\` with live trades and order books. A lost update gives a \`Gap\` and then a new book, and an unknown symbol ends the stream. (#87)
+- \`create_exchange("okx", ..)\`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. The account stream has no trigger orders. Not run on a real account yet: #130. (#23, #24, #25)
 - OKX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#84)
 ### Changed
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
@@ -38,6 +40,10 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - KuCoin: a cancellation that failed is an error. Before, it was `Ok(false)`. (#32)
 - KuCoin: trigger orders, entries with a take profit or a stop loss, changes of an order and `cancel_all_orders` go over REST, because KuCoin does not document them for the WebSocket. An order to cancel that the WebSocket does not find is looked for over REST as well, because it may be a trigger order. (#119)
 - KuCoin: requests are signed for API keys of version 3. For an older key use `KucoinTrader::with_key_version("2")`. (#34)
+- MEXC: a take profit and a stop loss travel with the entry on perpetuals. Before, both were ignored. (#35)
+- MEXC: an entry is not sent when the leverage cannot be set. (#35)
+- MEXC: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#36)
+- MEXC: every order on perpetuals reads the leverage or the open positions first, because MEXC wants the margin mode in the order. (#145)
 - OKX: sizes are in coins, as the documentation of the trait says. Before, they were sent as a number of contracts. If you converted them yourself, stop doing it. (#23)
 - OKX: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#23)
 - OKX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. (#23)
@@ -48,7 +54,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-gate`: `GateTraderLegacy`, `RestService`, `UserDataService`, `WsTradingService` and the config, helper and model modules. Use `GateTrader` and `MarketStreamService`.
 - `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
-- `tradersdk-okx`: the client and model modules. Use `OkxTrader` and `MarketStreamService`.
+- \`tradersdk-mexc\`: \`MexcTraderLegacy\`, \`RestService\`, \`UserDataService\` and the config, helper and model modules. Use \`MexcTrader\` and \`MarketStreamService\`.
+- \`tradersdk-okx\`: the client and model modules. Use `OkxTrader` and `MarketStreamService`.
 ### Fixed
 - A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
 - `LocalBook` takes the updates of an exchange that names the update before each one and leaves holes between the numbers, as Bitget does. Before, it refused all of them, and the book stayed as it was in its first snapshot. (#123)
@@ -76,6 +83,13 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0
 - KuCoin: Bitcoin futures are found as `XBTUSDTM`, and coins that end with M, such as ATOM, are read correctly. (#33)
 - KuCoin: a missing price is an error. Before, it was zero, and an entry was sized with it. (#33)
 - KuCoin: the futures ticker has the right time and the statistics of the day. (#33)
+- MEXC: orders on perpetuals. Before, MEXC refused them, because they were sent in a wrong format, and the codes for opening and closing were mixed up. (#35)
+- MEXC: a size in coins is converted to contracts. (#35)
+- MEXC: a cancellation that MEXC refused is an error. Before, it was reported as done. (#35)
+- MEXC: an order that MEXC accepted is no longer reported as an error. (#35)
+- MEXC: requests are signed as MEXC asks, and prices and sizes keep the precision of the market. (#36)
+- MEXC: \`close_position\` closes every position of the market, each in its own margin mode. (#36)
+- MEXC: trades, books and account events come from the streams MEXC runs now. The old ones are switched off. (#37)
 - OKX: a size in coins is converted to contracts. Before, 5000 DOGE was sent as 5000 contracts, which is 5,000,000 DOGE. (#23)
 - OKX: a spot market buy names the unit of its size. Before, a size in coins was read as an amount of USDT. (#23)
 - OKX: closing one side of a hedged account closes it. Before, it opened a position on the other side, and an account with one position per market could not trade at all. (#23)
