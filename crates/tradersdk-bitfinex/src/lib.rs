@@ -1,15 +1,17 @@
-//! Bitfinex exchange adapter.
+//! Bitfinex adapter for tradersdk: the exchange wallet on spot, or the USDT
+//! settled perpetuals, over the v2 API.
 //!
-//! This module provides trading functionality for the Bitfinex exchange.
-//!
-//! ## API Endpoints
-//! - REST API v2: https://api-pub.bitfinex.com/v2
-//! - Authenticated REST API: https://api.bitfinex.com/v2
-//! - WebSocket: wss://api-pub.bitfinex.com/ws/2
-//!
-//! ## Authentication
-//! - Uses HMAC-SHA384 signature
+//! [`BitfinexTrader`] implements [`Exchange`](tradersdk_core::exchange::Exchange),
+//! [`MarketStreamService`] streams public trades and order books.
 
-mod client;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
+mod orders;
+mod trader;
+mod wire;
 
-pub use client::BitfinexTrader;
+pub use market_stream::MarketStreamService;
+pub use trader::BitfinexTrader;
