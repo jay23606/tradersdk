@@ -86,6 +86,8 @@ const SPOT_RULES: OrderRules = OrderRules {
     trigger_by: &[TriggerBy::Last],
     spot_market_buy: MarketUnit::Either,
     spot_market_sell: MarketUnit::Either,
+    reduce_only: false,
+    position_side: false,
     client_id: CLIENT_ID,
     ..OrderRules::BASIC
 };
