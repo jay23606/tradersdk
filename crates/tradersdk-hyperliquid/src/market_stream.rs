@@ -52,8 +52,8 @@ const LOOP_ENDED: &str = "read_or_write_loop_ended";
 /// Every update of a book is a whole book, without sequence numbers: a lost
 /// update cannot be seen, and the next one repairs the book. The book has 5
 /// levels a side and comes about twice a second. A `book_depth` above 5 gives
-/// up to 20 levels, which the exchange sends only every several seconds. Events name an instrument as the exchange does: `BTC`, `PURR/USDC`,
-/// `@107`.
+/// up to 20 levels, which the exchange sends only every several seconds. Events
+/// name an instrument as the exchange does: `BTC`, `PURR/USDC`, `@107`.
 ///
 /// The stream connects again by itself and then passes on the latest trades it
 /// missed, at most as many as the exchange repeats. It ends when the reader has

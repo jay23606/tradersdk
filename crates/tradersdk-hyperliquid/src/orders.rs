@@ -120,6 +120,13 @@ pub(crate) fn decode_info<T: DeserializeOwned>(text: &str) -> ExchangeResult<T> 
     serde_json::from_value(data).map_err(unreadable)
 }
 
+/// Whether the text of an error, which begins with the status that HTTP would
+/// have had, names a failure of the server.
+fn server_failed(payload: &str) -> bool {
+    let status = payload.split(|c: char| !c.is_ascii_digit()).next();
+    status.is_some_and(|status| status.len() == 3 && status.starts_with('5'))
+}
+
 /// Read an answer to a posted action.
 pub(crate) fn decode(text: &str) -> ExchangeResult<Value> {
     let unreadable = |error: serde_json::Error| {
@@ -142,6 +149,13 @@ pub(crate) fn decode(text: &str) -> ExchangeResult<Value> {
             let payload = response["payload"].as_str().unwrap_or("no reason given");
             if payload.starts_with("429") {
                 Err(ExchangeError::rate_limited(NAME, None))
+            } else if server_failed(payload) {
+                // The action may have been taken before the server failed.
+                Err(ExchangeError::new(
+                    ErrorKind::Unavailable,
+                    NAME,
+                    "the server failed",
+                ))
             } else {
                 Err(refusal(payload, "err"))
             }
@@ -157,6 +171,28 @@ pub(crate) fn decode(text: &str) -> ExchangeResult<Value> {
 mod tests {
     use super::*;
     use tradersdk_core::exchange::MarketType;
+
+    #[test]
+    fn a_failure_of_the_server_is_not_a_refusal() {
+        let answer = |payload: &str| {
+            let response = serde_json::json!({ "type": "error", "payload": payload });
+            let data = serde_json::json!({ "id": 1, "response": response });
+            serde_json::json!({ "channel": "post", "data": data }).to_string()
+        };
+        for (payload, kind) in [
+            ("502 Bad Gateway", ErrorKind::Unavailable),
+            ("500: Internal Server Error", ErrorKind::Unavailable),
+            ("429 Too Many Requests", ErrorKind::RateLimited),
+            ("422 Failed to deserialize", ErrorKind::InvalidOrder),
+            ("5000 is too many", ErrorKind::RateLimited),
+        ] {
+            assert_eq!(
+                decode(&answer(payload)).unwrap_err().kind(),
+                kind,
+                "{payload}"
+            );
+        }
+    }
 
     #[test]
     fn an_answer_finds_its_request() {
