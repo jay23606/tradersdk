@@ -114,6 +114,14 @@ async fn a_contract_book_is_followed_and_repaired() {
     assert_eq!(snapshot.kind, BookUpdateKind::Snapshot);
     assert_eq!(snapshot.symbol, "btc_usdt");
     assert_eq!(snapshot.last_seq, Some(100));
+    // A level outside the snapshot stays unknown until it changes, so the most
+    // that XT gives is asked for.
+    assert_eq!(
+        server.requests_to("GET", FUTURES_BOOK)[0]
+            .field("level")
+            .unwrap(),
+        "500"
+    );
     // 500 contracts of 0.0001 BTC.
     assert_eq!(snapshot.bids[0].quantity, 0.05);
 

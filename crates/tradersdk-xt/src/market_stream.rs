@@ -46,7 +46,7 @@ const TRIES: u32 = 5;
 const BOOKS_AT_ONCE: usize = 4;
 /// Levels of a snapshot when the subscription does not say: the most XT gives.
 const SPOT_DEPTH: u32 = 500;
-const FUTURES_DEPTH: u32 = 50;
+const FUTURES_DEPTH: u32 = 500;
 const PER_SOCKET: usize = 30;
 /// Frames read ahead of the reader of events.
 const AHEAD: usize = 1024;

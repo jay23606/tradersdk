@@ -65,8 +65,9 @@ const SWAP_RULES: OrderRules = OrderRules {
     ..OrderRules::BASIC
 };
 
-/// The most levels of a contract book the documentation allows.
-const FUTURES_DEPTH: u32 = 50;
+/// The most levels asked of a contract book. The reference page names 50, the
+/// guide to the book stream 500, and XT serves 500.
+const FUTURES_DEPTH: u32 = 500;
 
 /// Rows of one page when an order is looked up by its client id.
 const LOOKUP_PAGE: usize = 100;
