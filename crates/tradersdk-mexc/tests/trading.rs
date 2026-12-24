@@ -319,6 +319,15 @@ async fn errors_and_empty_replies_are_errors() {
     );
     let error = mexc.ticker(SWAP).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::SymbolNotFound);
+    // A rate limit is typed both as the gateway and as the service says it.
+    for answer in [
+        Answer::text(429, "too many"),
+        refused(510, "Requests are too frequent"),
+    ] {
+        server.on("GET", POSITIONS, answer);
+        let error = mexc.positions(None).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::RateLimited);
+    }
 }
 
 #[tokio::test]
