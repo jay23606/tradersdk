@@ -583,7 +583,7 @@ impl Exchange for PhemexTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 40),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 40)),
             ..OrderRules::BASIC
         }
     }
@@ -984,7 +984,7 @@ impl Exchange for PhemexTrader {
         let meta = self.meta(&order.instrument)?;
         let (path, body) = self.new_order(order, &meta)?;
         if let Some(side) = body["posSide"].as_str() {
-            self.remember_side(&order.client_order_id, side);
+            self.remember_side(order.client_id(), side);
         }
         let data = self.api.change(Method::Post, path, "", Some(&body)).await?;
         taken(&data)?;

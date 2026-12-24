@@ -28,6 +28,12 @@ enum Bug {
     None,
     /// Not a bug: a spot market that buys by coins only.
     BuysByCoins,
+    /// Not a bug: an exchange whose orders have no field for a client id.
+    NoClientIds,
+    /// Such an exchange, with an adapter that asks for orders by a client id.
+    ClientIdsAssumed,
+    /// An id of the crate is sent instead of that of the caller.
+    ClientIdReplaced,
     QuoteSentAsCoins,
     HiddenCall,
     MissingCall,
@@ -292,12 +298,15 @@ impl Toy {
         }
         self.signed(method, "/v1/orders", Some(body)).await
     }
-}
 
-fn id_field(id: &OrderId) -> (&'static str, Value) {
-    match id {
-        OrderId::Exchange(id) => ("id", json!(id)),
-        OrderId::Client(id) => ("client_id", json!(id)),
+    fn id_field(&self, id: &OrderId) -> ExchangeResult<(&'static str, Value)> {
+        match id {
+            OrderId::Exchange(id) => Ok(("id", json!(id))),
+            OrderId::Client(_) if self.bug == Bug::NoClientIds => {
+                Err(ExchangeError::unsupported(NAME, "client order ids"))
+            }
+            OrderId::Client(id) => Ok(("client_id", json!(id))),
+        }
     }
 }
 
@@ -342,6 +351,10 @@ impl Exchange for Toy {
             },
             reduce_only: swap,
             position_side: swap,
+            client_id: match self.bug {
+                Bug::NoClientIds | Bug::ClientIdsAssumed => None,
+                _ => OrderRules::BASIC.client_id,
+            },
             ..OrderRules::BASIC
         }
     }
@@ -418,6 +431,10 @@ impl Exchange for Toy {
             "market"
         };
         let reduce_only = order.reduce_only && self.bug != Bug::ReduceOnlyDropped;
+        let client_id = match self.bug {
+            Bug::ClientIdReplaced => Some("mine"),
+            _ => order.client_order_id.as_deref(),
+        };
         let fields = [
             ("symbol", json!(order.instrument.native)),
             ("side", json!(side.to_string().to_lowercase())),
@@ -430,7 +447,7 @@ impl Exchange for Toy {
                 "position",
                 json!(order.position_side.map(|side| side.to_string())),
             ),
-            ("client_id", json!(order.client_order_id)),
+            ("client_id", json!(client_id)),
         ];
         let answer: ExchangeResult<Placed> = self.write(Method::Post, &fields).await;
         match answer {
@@ -457,7 +474,7 @@ impl Exchange for Toy {
         let size = amount.map(|amount| num::plain(instrument.to_contracts(amount)));
         let fields = [
             ("symbol", json!(instrument.native)),
-            id_field(id),
+            self.id_field(id)?,
             ("contracts", json!(size)),
             ("price", json!(price.map(num::plain))),
         ];
@@ -474,7 +491,7 @@ impl Exchange for Toy {
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
         let instrument = self.instrument(symbol).await?;
-        let mut named = id_field(id);
+        let mut named = self.id_field(id)?;
         if self.bug == Bug::CancelByWrongId {
             named.1 = json!("0");
         }
@@ -693,6 +710,7 @@ async fn a_correct_adapter_passes() {
     check(&subject(|config| Toy::build(config, Bug::None))).await;
     check(&spot(|config| Toy::build(config, Bug::None))).await;
     check(&spot(|config| Toy::build(config, Bug::BuysByCoins))).await;
+    check(&subject(|config| Toy::build(config, Bug::NoClientIds))).await;
 }
 
 #[tokio::test]
@@ -770,6 +788,12 @@ planted! {
          a_rate_limit_is_reported a_private_call_needs_a_key]
         [a_refusal_is_reported a_lost_order_is_unknown_and_not_repeated
          a_rate_limit_is_reported answers_find_their_orders];
+    ClientIdReplaced client_id_replaced:
+        [market_orders_arrive_as_asked a_lost_order_is_unknown_and_not_repeated
+         a_given_client_id_is_sent_or_refused]
+        [market_orders_arrive_as_asked a_lost_order_is_unknown_and_not_repeated
+         a_given_client_id_is_sent_or_refused answers_find_their_orders];
+    ClientIdsAssumed client_ids_assumed: [cancels_name_the_order] [cancels_name_the_order];
     AnyCancelIsFine any_cancel_is_fine:
         [cancels_name_the_order a_private_call_needs_a_key]
         [cancels_name_the_order];

@@ -209,7 +209,7 @@ async fn client_ids_are_named_as_bingx_keeps_them() {
         .place_order(&market(OrderSide::Buy).client_order_id("Mine-A1"))
         .await
         .unwrap();
-    assert_eq!(ack.client_order_id, "mine-a1");
+    assert_eq!(ack.client_order_id.as_deref(), Some("mine-a1"));
     let request = &server.requests_to("POST", SWAP_ORDER)[0];
     let field = request
         .field("clientOrderId")

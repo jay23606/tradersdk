@@ -628,7 +628,7 @@ impl Exchange for GateTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: false,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 30).with_prefix("t-"),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 30).with_prefix("t-")),
             ..OrderRules::BASIC
         }
     }

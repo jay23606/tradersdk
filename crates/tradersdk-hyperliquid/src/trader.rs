@@ -336,7 +336,7 @@ impl HyperliquidTrader {
             s: plain(size),
             r: order.reduce_only,
             t: kind,
-            c: Some(order.client_order_id.clone()),
+            c: order.client_order_id.clone(),
         }];
         if trigger.is_some() && (order.take_profit.is_some() || order.stop_loss.is_some()) {
             return Err(self.unsupported("a take profit or a stop loss on a trigger order"));
@@ -457,7 +457,7 @@ impl Exchange for HyperliquidTrader {
             reduce_only: swap,
             position_side: false,
             attached_exits: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Hex128, 34),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Hex128, 34)),
         }
     }
 
@@ -718,7 +718,7 @@ impl Exchange for HyperliquidTrader {
             }
             Outcome::Waiting => {
                 // The order is taken; its id has to be asked for.
-                let id = OrderId::Client(order.client_order_id.clone());
+                let id = OrderId::Client(order.client_id().to_owned());
                 let row = self.lookup(&id).await.ok().flatten();
                 let row = row.ok_or_else(|| unreadable("the order was taken without an id"))?;
                 OrderAck::new(order, row.order.oid.to_string())

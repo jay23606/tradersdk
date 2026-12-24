@@ -263,7 +263,7 @@ fn new_order(order: &PreparedOrder) -> ExchangeResult<(&'static str, Params)> {
         .text("instrument_name", &order.instrument.native)
         .number("amount", amount)
         .text("type", order_type_name(order.order_type)?)
-        .text("label", &order.client_order_id);
+        .text("label", order.client_id());
     if let Some(price) = order.price {
         params = params.number("price", price);
     }
@@ -370,7 +370,7 @@ impl Exchange for DeribitTrader {
             reduce_only: swap,
             position_side: false,
             attached_exits: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 64),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 64)),
             ..OrderRules::BASIC
         }
     }

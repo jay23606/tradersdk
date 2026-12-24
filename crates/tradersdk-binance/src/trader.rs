@@ -300,7 +300,7 @@ impl BinanceTrader {
             None if order.reduce_only => params = params.set("reduceOnly", true),
             None => {}
         }
-        let id = &order.client_order_id;
+        let id = order.client_id();
         Ok(match (algo, spot) {
             (true, _) => (
                 ALGO_ORDER.to_owned(),
@@ -354,7 +354,7 @@ impl Exchange for BinanceTrader {
             spot_market_sell: MarketUnit::Either,
             reduce_only: swap,
             position_side: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 36),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 36)),
             ..OrderRules::BASIC
         }
     }

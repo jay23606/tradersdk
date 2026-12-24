@@ -109,7 +109,8 @@ pub struct OrderRequest {
     pub take_profit: Option<ExitTrigger>,
     /// Stop loss of the new position.
     pub stop_loss: Option<ExitTrigger>,
-    /// Your id of the order. Without one the crate makes it.
+    /// Your id of the order. Without one the crate makes it, where the exchange
+    /// takes one ([`OrderRules::client_id`]).
     pub client_order_id: Option<String>,
 }
 
@@ -376,8 +377,10 @@ pub struct OrderRules {
     pub position_side: bool,
     /// Whether an order can carry its take profit and stop loss.
     pub attached_exits: bool,
-    /// Client ids.
-    pub client_id: ClientIdRule,
+    /// Client ids. `None` when an order of the exchange has no field for one.
+    /// An order that names one is then refused, and an order whose answer is
+    /// lost has no id to ask for.
+    pub client_id: Option<ClientIdRule>,
 }
 
 impl OrderRules {
@@ -396,7 +399,7 @@ impl OrderRules {
         reduce_only: true,
         position_side: true,
         attached_exits: false,
-        client_id: ClientIdRule::new(ClientIdFormat::Alphanumeric, 32),
+        client_id: Some(ClientIdRule::new(ClientIdFormat::Alphanumeric, 32)),
     };
 
     /// Whether an order type is accepted.
@@ -443,11 +446,17 @@ pub struct PreparedOrder {
     pub take_profit: Option<PreparedExit>,
     /// Stop loss to attach.
     pub stop_loss: Option<PreparedExit>,
-    /// Client id to send.
-    pub client_order_id: String,
+    /// Client id to send. It is there exactly when [`OrderRules::client_id`] is.
+    pub client_order_id: Option<String>,
 }
 
 impl PreparedOrder {
+    /// The client id as text, for an adapter whose rules have client ids. Empty
+    /// without one.
+    pub fn client_id(&self) -> &str {
+        self.client_order_id.as_deref().unwrap_or_default()
+    }
+
     /// Size in coins. `None` when the order is given in the quote currency.
     pub fn quantity(&self) -> Option<Decimal> {
         match self.amount {
@@ -509,8 +518,8 @@ pub enum ExitLeg {
 pub struct OrderAck {
     /// Id of the exchange.
     pub order_id: String,
-    /// Id of the client, as it was sent.
-    pub client_order_id: String,
+    /// Id of the client, as it was sent. `None` when the exchange takes none.
+    pub client_order_id: Option<String>,
     /// Unified symbol.
     pub symbol: String,
     /// Side.
@@ -895,9 +904,11 @@ pub(super) fn prepare(
         }
     }
 
-    let client_order_id = match &request.client_order_id {
-        Some(id) => rules.client_id.accept(id).map_err(invalid)?,
-        None => rules.client_id.generate(),
+    let client_order_id = match (&rules.client_id, &request.client_order_id) {
+        (Some(rule), Some(id)) => Some(rule.accept(id).map_err(invalid)?),
+        (Some(rule), None) => Some(rule.generate()),
+        (None, Some(_)) => return Err(unsupported("client order ids".into())),
+        (None, None) => None,
     };
     Ok(PreparedOrder {
         side: request.side,
@@ -943,12 +954,11 @@ pub(super) fn exit_request(
     }
 }
 
-/// Every error about a sent order names it.
-pub(super) fn name_order(error: ExchangeError, id: &str) -> ExchangeError {
-    if error.client_order_id().is_some() {
-        error
-    } else {
-        error.with_client_order_id(id)
+/// Every error about a sent order names it, where the exchange takes an id.
+pub(super) fn name_order(error: ExchangeError, order: &PreparedOrder) -> ExchangeError {
+    match &order.client_order_id {
+        Some(id) if error.client_order_id().is_none() => error.with_client_order_id(id),
+        _ => error,
     }
 }
 

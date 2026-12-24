@@ -91,7 +91,7 @@ const SPOT_RULES: OrderRules = OrderRules {
     spot_market_sell: MarketUnit::Either,
     reduce_only: false,
     position_side: false,
-    client_id: CLIENT_ID,
+    client_id: Some(CLIENT_ID),
     ..OrderRules::BASIC
 };
 
@@ -101,7 +101,7 @@ const SWAP_RULES: OrderRules = OrderRules {
     reduce_only: true,
     position_side: true,
     attached_exits: true,
-    client_id: CLIENT_ID,
+    client_id: Some(CLIENT_ID),
     ..OrderRules::BASIC
 };
 

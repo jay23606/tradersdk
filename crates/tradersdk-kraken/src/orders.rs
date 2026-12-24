@@ -322,7 +322,7 @@ fn add(order: &PreparedOrder, market: MarketType) -> ExchangeResult<Add> {
         time_in_force,
         post_only: post_only.then_some(true),
         reduce_only: order.reduce_only.then_some(true),
-        cl_ord_id: order.client_order_id.clone(),
+        cl_ord_id: order.client_id().to_owned(),
         token: String::new(),
     })
 }
@@ -335,7 +335,7 @@ fn add_params(order: &PreparedOrder) -> ExchangeResult<Vec<(&'static str, String
         ("ordertype", type_name(order.order_type)?.to_string()),
         ("type", side_name(order.side).to_string()),
         ("pair", pair.clone()),
-        ("cl_ord_id", order.client_order_id.clone()),
+        ("cl_ord_id", order.client_id().to_owned()),
     ];
     let mut flags = Vec::new();
     match order.amount {
@@ -438,7 +438,7 @@ impl Sender<'_> {
 
     pub async fn submit(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         let market = self.market();
-        check_client_id(market, &order.client_order_id)?;
+        check_client_id(market, order.client_id())?;
         let mut params = add(order, market)?;
         self.api.config().require_credentials(NAME)?;
         if market == MarketType::Swap {

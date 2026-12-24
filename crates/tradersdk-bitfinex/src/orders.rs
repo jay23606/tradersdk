@@ -266,7 +266,7 @@ fn new_order(order: &PreparedOrder, leverage: Option<u32>) -> ExchangeResult<Val
         return Err(ExchangeError::invalid_order(NAME, message));
     };
     let cid: i64 = order
-        .client_order_id
+        .client_id()
         .parse()
         .map_err(|_| ExchangeError::invalid_order(NAME, "a client order id is a number here"))?;
     let amount = match order.side {

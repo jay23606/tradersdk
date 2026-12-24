@@ -203,7 +203,7 @@ impl Exchange for BitfinexTrader {
             reduce_only: self.market_type() == MarketType::Swap,
             position_side: false,
             // At most 13 digits fit into the 45 bits of a client order id.
-            client_id: ClientIdRule::new(ClientIdFormat::Digits, 13),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Digits, 13)),
             ..OrderRules::BASIC
         }
     }

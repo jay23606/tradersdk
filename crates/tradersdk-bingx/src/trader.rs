@@ -80,7 +80,7 @@ const SPOT_RULES: OrderRules = OrderRules {
     reduce_only: false,
     position_side: false,
     attached_exits: false,
-    client_id: ClientIdRule::new(ClientIdFormat::Dashed, 40),
+    client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 40)),
 };
 
 const SWAP_RULES: OrderRules = OrderRules {
@@ -213,7 +213,7 @@ impl BingxTrader {
         let instrument = &order.instrument;
         let spot = instrument.market_type == MarketType::Spot;
         let invalid = |message: &str| ExchangeError::invalid_order(NAME, message);
-        let client_id = order.client_order_id.as_str();
+        let client_id = order.client_id();
         if spot && client_id.contains('-') {
             return Err(invalid("spot client order ids take letters, digits and _"));
         }
@@ -862,7 +862,7 @@ impl Exchange for BingxTrader {
                 NAME,
                 message,
             )
-            .with_client_order_id(&order.client_order_id)
+            .with_client_order_id(order.client_id())
         };
         let data = match self.check_mode(result) {
             Ok(data) => data,
@@ -877,7 +877,7 @@ impl Exchange for BingxTrader {
             .ok_or_else(|| unknown("the answer has no order id".to_owned()))?;
         let mut ack = OrderAck::new(order, id);
         if instrument.market_type != MarketType::Spot {
-            ack.client_order_id = contract_client_id(&order.client_order_id);
+            ack.client_order_id = Some(contract_client_id(order.client_id()));
         }
         let (status, raw) = row.status();
         if !raw.is_empty() {
