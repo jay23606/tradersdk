@@ -1,0 +1,1 @@
+{"code":0,"msg":"OK","data":{"total":1,"rows":[{"symbol":"BTCUSDT","fundingInterval":28800,"toNextfundingInterval":28592,"nextfundingTime":1798156800000,"fundingRate":"0.0000704","interestRate":"0.0001","fundingRateCap":"0.02","fundingRateFloor":"-0.02"}]}}
