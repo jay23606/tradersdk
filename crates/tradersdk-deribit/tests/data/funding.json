@@ -1,0 +1,93 @@
+{
+ "jsonrpc": "2.0",
+ "result": [
+  {
+   "timestamp": 1798099200000,
+   "index_price": 47766.07,
+   "interest_8h": 0.0000017161429646257773,
+   "interest_1h": 4.2837798535429045e-8,
+   "prev_index_price": 47569.31
+  },
+  {
+   "timestamp": 1798102800000,
+   "index_price": 48033.7,
+   "interest_8h": 0.0000015680038741700992,
+   "interest_1h": 2.5617543704138703e-9,
+   "prev_index_price": 47766.07
+  },
+  {
+   "timestamp": 1798106400000,
+   "index_price": 48197.72,
+   "interest_8h": 0.000001367625777363124,
+   "interest_1h": 8.400660911503782e-9,
+   "prev_index_price": 48033.7
+  },
+  {
+   "timestamp": 1798110000000,
+   "index_price": 48180.7,
+   "interest_8h": 0.0000011653609710171601,
+   "interest_1h": 0,
+   "prev_index_price": 48197.72
+  },
+  {
+   "timestamp": 1798113600000,
+   "index_price": 48275.14,
+   "interest_8h": 4.618583716276139e-7,
+   "interest_1h": 0,
+   "prev_index_price": 48180.7
+  },
+  {
+   "timestamp": 1798117200000,
+   "index_price": 48460.38,
+   "interest_8h": 4.7500307205813667e-7,
+   "interest_1h": 2.0877164294204362e-8,
+   "prev_index_price": 48275.14
+  },
+  {
+   "timestamp": 1798120800000,
+   "index_price": 48536.07,
+   "interest_8h": 9.693814769324434e-7,
+   "interest_1h": 7.848129852957463e-7,
+   "prev_index_price": 48460.38
+  },
+  {
+   "timestamp": 1798124400000,
+   "index_price": 49003.37,
+   "interest_8h": 0.000004169512122950981,
+   "interest_1h": 0.000003392421141604554,
+   "prev_index_price": 48536.07
+  },
+  {
+   "timestamp": 1798128000000,
+   "index_price": 49336.37,
+   "interest_8h": 0.000006388183201586671,
+   "interest_1h": 0.0000023025782472555953,
+   "prev_index_price": 49003.37
+  },
+  {
+   "timestamp": 1798131600000,
+   "index_price": 49761.54,
+   "interest_8h": 0.000008273997497208702,
+   "interest_1h": 0.0000019028401545314232,
+   "prev_index_price": 49336.37
+  },
+  {
+   "timestamp": 1798135200000,
+   "index_price": 49573.73,
+   "interest_8h": 0.000010099425179632185,
+   "interest_1h": 0.0000018641884302769235,
+   "prev_index_price": 49761.54
+  },
+  {
+   "timestamp": 1798138800000,
+   "index_price": 48661.46,
+   "interest_8h": 0.000010872905751761588,
+   "interest_1h": 7.995134287762525e-7,
+   "prev_index_price": 49573.73
+  }
+ ],
+ "usIn": 1798139325817800,
+ "usOut": 1798139325828235,
+ "usDiff": 10435,
+ "testnet": false
+}

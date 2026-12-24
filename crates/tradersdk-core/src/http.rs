@@ -7,7 +7,11 @@
 //!   a server error. It is signed again each time.
 //! - A write is sent once. If its answer is lost or unreadable, the error is
 //!   [`ErrorKind::OutcomeUnknown`].
-//! - After a rate limit nothing is sent until the time the exchange named.
+//! - A server error is a lost answer, unless the exchange is known to refuse
+//!   with that status, see [`HttpClient::refusing_with`].
+//! - After a rate limit nothing of that kind is sent until the time the exchange
+//!   named: a limit met by a read stops reads, one met by a write stops writes.
+//!   The status 418 stops both. A write goes ahead of the reads in the budget.
 //! - Errors and logs contain no query, no header and no credential.
 
 use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
@@ -231,11 +235,41 @@ const READ_PATIENCE: Duration = Duration::from_secs(2);
 /// ones.
 const WRITE_PATIENCE: Duration = Duration::from_millis(250);
 
+/// Until when nothing is sent after a limit was reached.
+///
+/// Reads and writes are apart: most exchanges count orders by themselves, so a
+/// limit that reads have used up must not hold back an order or a cancellation.
+#[derive(Debug, Default)]
+struct Blocks {
+    reads: Option<Instant>,
+    writes: Option<Instant>,
+}
+
+impl Blocks {
+    fn add(&mut self, mode: Mode, until: Instant) {
+        let block = match mode {
+            Mode::Read => &mut self.reads,
+            Mode::Write => &mut self.writes,
+        };
+        *block = (*block).max(Some(until));
+    }
+
+    fn left(&self, mode: Mode, now: Instant) -> Option<Duration> {
+        let until = match mode {
+            Mode::Read => self.reads,
+            Mode::Write => self.writes,
+        };
+        until
+            .map(|until| until.saturating_duration_since(now))
+            .filter(|wait| !wait.is_zero())
+    }
+}
+
 /// The limits of one host. All accounts of the process share them, because an
 /// exchange counts requests by IP address.
 #[derive(Debug, Default)]
 struct HostState {
-    blocked_until: Option<Instant>,
+    blocks: Blocks,
     bucket: Option<Bucket>,
 }
 
@@ -247,8 +281,17 @@ struct Bucket {
 
 impl HostState {
     /// Take `weight` from the budget, or say how long to wait.
-    fn take(&mut self, now: Instant, limit: Option<RateLimit>, weight: u32) -> Option<Duration> {
-        if let Some(wait) = left(self.blocked_until, now) {
+    ///
+    /// A write does not wait for what reads have used up. It borrows up to one
+    /// more budget, and the reads after it wait longer.
+    fn take(
+        &mut self,
+        now: Instant,
+        mode: Mode,
+        limit: Option<RateLimit>,
+        weight: u32,
+    ) -> Option<Duration> {
+        if let Some(wait) = self.blocks.left(mode, now) {
             return Some(wait);
         }
         let limit = limit?;
@@ -262,18 +305,17 @@ impl HostState {
         let passed = now.saturating_duration_since(bucket.counted_at);
         bucket.tokens = (bucket.tokens + passed.as_secs_f64() * rate).min(capacity);
         bucket.counted_at = now;
-        if bucket.tokens >= weight {
+        let borrowed = match mode {
+            Mode::Read => 0.0,
+            Mode::Write => capacity,
+        };
+        let missing = weight - bucket.tokens - borrowed;
+        if missing <= 0.0 {
             bucket.tokens -= weight;
             return None;
         }
-        Some(Duration::from_secs_f64((weight - bucket.tokens) / rate))
+        Some(Duration::from_secs_f64(missing / rate))
     }
-}
-
-fn left(until: Option<Instant>, now: Instant) -> Option<Duration> {
-    until
-        .map(|until| until.saturating_duration_since(now))
-        .filter(|wait| !wait.is_zero())
 }
 
 static HOSTS: LazyLock<Mutex<HashMap<String, Arc<Mutex<HostState>>>>> =
@@ -287,6 +329,8 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[derive(Clone)]
 pub struct HttpClient {
     shared: Arc<Shared>,
+    /// The server error that this exchange also uses for refusals.
+    refusal_status: Option<u16>,
 }
 
 struct Shared {
@@ -296,7 +340,7 @@ struct Shared {
     limit: Option<RateLimit>,
     total_timeout: Duration,
     /// Limits of this account, apart from the limits of the host.
-    blocked_until: Mutex<Option<Instant>>,
+    blocks: Mutex<Blocks>,
 }
 
 impl fmt::Debug for HttpClient {
@@ -346,18 +390,31 @@ impl HttpClient {
                 credentials,
                 limit,
                 total_timeout,
-                blocked_until: Mutex::new(None),
+                blocks: Mutex::default(),
             }),
+            refusal_status: None,
         })
+    }
+
+    /// For an exchange that refuses requests with this server error, such as
+    /// 500: `decode` gets those answers too. An error with a code is then the
+    /// refusal of the exchange, and nothing was done. Any other answer with this
+    /// status stays a server error, so `decode` must name a code only when the
+    /// answer itself holds one.
+    #[must_use]
+    pub fn refusing_with(mut self, status: u16) -> Self {
+        self.refusal_status = Some(status);
+        self
     }
 
     /// Send a request and decode the answer.
     ///
     /// `build` is called again for every attempt, so a repeated read has a new
     /// timestamp and signature. `decode` gets every answer except a server
-    /// error. It returns the typed error of the exchange when the answer holds
-    /// one, whatever the HTTP status is. The status 429 or 418 is a rate limit
-    /// whatever `decode` makes of it; code, message and time to wait are kept.
+    /// error, see [`refusing_with`](Self::refusing_with). It returns the typed
+    /// error of the exchange when the answer holds one, whatever the HTTP status
+    /// is. The status 429 or 418 is a rate limit whatever `decode` makes of it;
+    /// code, message and time to wait are kept.
     pub async fn send<T>(
         &self,
         mode: Mode,
@@ -408,7 +465,15 @@ impl HttpClient {
                 .filter(|error| error.kind() != ErrorKind::InvalidResponse);
             let wait = named.as_ref().and_then(ExchangeError::retry_after);
             let wait = wait.max(retry_after(&reply)).unwrap_or(DEFAULT_BLOCK);
-            self.block_host(&host, wait);
+            self.block_host(&host, mode, wait);
+            if reply.status == 418 {
+                // The exchange has banned the address, whatever the request does.
+                let other = match mode {
+                    Mode::Read => Mode::Write,
+                    Mode::Write => Mode::Read,
+                };
+                self.block_host(&host, other, wait);
+            }
             let error = named.filter(|error| error.code().is_some()).map(|error| {
                 error
                     .with_kind(ErrorKind::RateLimited)
@@ -429,6 +494,13 @@ impl HttpClient {
             )
         };
         if reply.status >= 500 || reply.status == 408 {
+            let refusal = (self.refusal_status == Some(reply.status))
+                .then(|| decode(&reply).err())
+                .flatten()
+                .filter(|error| error.code().is_some());
+            if let Some(refusal) = refusal.filter(|e| e.kind() != ErrorKind::InvalidResponse) {
+                return Err(self.settle(mode, refusal));
+            }
             return Err(lost(format!("HTTP {}", reply.status)).with_code(reply.status));
         }
         match decode(&reply) {
@@ -448,7 +520,7 @@ impl HttpClient {
         let error = match error.kind() {
             ErrorKind::RateLimited => {
                 let wait = error.retry_after().unwrap_or(DEFAULT_BLOCK);
-                *lock(&self.shared.blocked_until) = Some(Instant::now() + wait);
+                lock(&self.shared.blocks).add(mode, Instant::now() + wait);
                 error.with_retry_after(wait)
             }
             // The exchange took a write and did not say what became of it.
@@ -512,19 +584,20 @@ impl HttpClient {
     async fn wait_for_turn(&self, mode: Mode, host: &str, weight: u32) -> ExchangeResult<()> {
         let state = lock(&HOSTS).entry(host.to_string()).or_default().clone();
         self.wait_while(mode, |now| {
-            self.account_blocked(now)
-                .or_else(|| lock(&state).take(now, self.shared.limit, weight))
+            self.account_blocked(mode, now)
+                .or_else(|| lock(&state).take(now, mode, self.shared.limit, weight))
         })
         .await
     }
 
     /// Wait for the end of a rate limit of the account, or refuse to.
     pub(crate) async fn wait_for_account(&self, mode: Mode) -> ExchangeResult<()> {
-        self.wait_while(mode, |now| self.account_blocked(now)).await
+        self.wait_while(mode, |now| self.account_blocked(mode, now))
+            .await
     }
 
-    fn account_blocked(&self, now: Instant) -> Option<Duration> {
-        left(*lock(&self.shared.blocked_until), now)
+    fn account_blocked(&self, mode: Mode, now: Instant) -> Option<Duration> {
+        lock(&self.shared.blocks).left(mode, now)
     }
 
     async fn wait_while(
@@ -550,11 +623,9 @@ impl HttpClient {
         }
     }
 
-    fn block_host(&self, host: &str, wait: Duration) {
+    fn block_host(&self, host: &str, mode: Mode, wait: Duration) {
         let state = lock(&HOSTS).entry(host.to_string()).or_default().clone();
-        let until = Instant::now() + wait;
-        let mut state = lock(&state);
-        state.blocked_until = Some(state.blocked_until.map_or(until, |old| old.max(until)));
+        lock(&state).blocks.add(mode, Instant::now() + wait);
     }
 
     /// Lowercase name of the exchange.
