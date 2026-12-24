@@ -171,15 +171,22 @@ async fn a_contract_book_is_followed_and_repaired() {
 async fn a_snapshot_older_than_the_changes_is_asked_for_again() {
     let server = MockHttp::start().await;
     mount(&server, MarketType::Swap);
-    let socket = MockWs::start(acknowledge).await;
-    let (pusher, asked) = (socket.clone(), Arc::new(AtomicUsize::new(0)));
+    // The changes come right behind the acknowledgement, so they are there
+    // before the book is asked for.
+    let socket = MockWs::start(|frame: &Value| {
+        let mut answers = acknowledge(frame);
+        if frame["method"] == "sub.depth" {
+            answers.extend([contract_change(150, 151), contract_change(152, 153)]);
+        }
+        answers
+    })
+    .await;
+    let asked = Arc::new(AtomicUsize::new(0));
     server.on_fn("GET", FUTURES_BOOK, move |_| {
         if asked.fetch_add(1, Ordering::SeqCst) > 0 {
             return contract_book(151);
         }
-        pusher.push(contract_change(150, 151));
-        pusher.push(contract_change(152, 153));
-        // Let the changes arrive before the answer does.
+        // Let the changes be read before the answer arrives.
         std::thread::sleep(Duration::from_millis(200));
         contract_book(100)
     });
