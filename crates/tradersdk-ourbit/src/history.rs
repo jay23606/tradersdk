@@ -68,9 +68,6 @@ fn intervals(interval: Interval, spot: bool) -> Option<(&'static str, i64)> {
     Some((name, length))
 }
 
-/// No candle of Ourbit is older.
-const FIRST: i64 = 1_483_228_800 * SECOND;
-
 pub(crate) async fn candles(
     trader: &OurbitTrader,
     instrument: &Instrument,
@@ -83,38 +80,30 @@ pub(crate) async fn candles(
         return Err(trader.unsupported("weekly spot candles"));
     };
     let most = if spot { SPOT_CANDLES } else { FUTURES_CANDLES };
-    let span = length * most;
-    let now = now_us();
-    let wanted = limit as usize;
-    let mut found: Vec<Candle> = Vec::new();
-    match since_us {
-        Some(since) => {
-            let mut start = since.max(FIRST);
-            while found.len() < wanted && start <= now {
-                let end = start + span - 1;
-                let mut rows = read(trader, instrument, name, start, end.min(now)).await?;
-                rows.retain(|candle| (start..=end).contains(&candle.open_us));
-                found.append(&mut rows);
-                start = end + 1;
+    let page = most as u32;
+    candles_from(
+        interval,
+        since_us,
+        limit,
+        page,
+        page,
+        |window, count| async move {
+            let (start, end) = window.map_or_else(
+                || {
+                    let now = now_us();
+                    (now - length * most + 1, now)
+                },
+                |window| (window.start_us, window.end_us),
+            );
+            let mut rows = read(trader, instrument, name, start, end).await?;
+            rows.retain(|candle| (start..=end).contains(&candle.open_us));
+            if window.is_none() {
+                newest(&mut rows, count);
             }
-            found.truncate(wanted);
-        }
-        None => {
-            let mut end = now;
-            while found.len() < wanted {
-                let mut rows = read(trader, instrument, name, end - span + 1, end).await?;
-                rows.retain(|candle| candle.open_us <= end);
-                let Some(oldest) = rows.first().map(|candle| candle.open_us) else {
-                    break;
-                };
-                rows.append(&mut found);
-                found = rows;
-                end = oldest - SECOND;
-            }
-            newest(&mut found, limit);
-        }
-    }
-    Ok(found)
+            Ok(rows)
+        },
+    )
+    .await
 }
 
 /// Candles that open between `start` and `end`, oldest first. Both are sent:
