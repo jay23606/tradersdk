@@ -1,899 +1,1057 @@
-//! BingX exchange trader implementation.
-//!
-//! Service-based implementation following the same pattern as bybit/trader.rs.
-//! Delegates all functionality to dedicated services:
-//! - RestService: REST API calls
-//! - MarketStreamService: Public market data streams
-//! - UserDataService: Private user data streams
+//! BingX behind the `Exchange` trait: spot, or perpetuals of both margins.
 
-use anyhow::{Context, Result};
+use std::sync::{Arc, Mutex, PoisonError};
+
 use async_trait::async_trait;
-use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
-use tracing::{info, warn};
-use tradersdk_core::models::{
-    AccountBalance, Balance, ExchangeCapabilities, FundingRateEntry, MarketType, OpenInterestEntry,
-    OrderInfo, OrderResult, OrderSide, OrderType, OrderUpdateEvent, Orderbook, OrderbookLevel,
-    TickerInfo, TimeInForce, WsTestResult,
+use rust_decimal::Decimal;
+use serde::de::IgnoredAny;
+use serde_json::Value;
+use tradersdk_core::exchange::{
+    AccountStream, Amount, AssetBalance, Balances, Candle, Capabilities, Capability,
+    ClientIdFormat, ClientIdRule, EditAck, Exchange, ExchangeConfig, ExchangeError, ExchangeResult,
+    Fill, FundingRate, Instrument, InstrumentBook, InstrumentCache, InstrumentKind, Interval,
+    MarginMode, MarketType, MarketUnit, OpenInterest, Order, OrderAck, OrderBook, OrderId,
+    OrderRules, OrderSide, OrderType, Position, PositionMode, PositionSide, PreparedExit,
+    PreparedOrder, PublicTrade, Ticker, TimeInForce, TriggerBy,
 };
-use tradersdk_core::utils::timestamp_ms;
-use tradersdk_core::ExchangeTrader;
+use tradersdk_core::num::plain;
+use tradersdk_core::Credentials;
 
-use super::config::endpoints;
-use super::helpers::{format_symbol, parse_order_status};
-use super::models::*;
-use super::services::{MarketStreamService, RestService, UserDataService};
+use crate::account;
+use crate::api::{about_position_mode, Api, Params};
+use crate::config::NAME;
+use crate::wire::{
+    unreadable, CoinListed, Depth, Interest, Names, OrderRow, PositionRow, Premium, ServerTime,
+    SpotListed, SpotSymbols, SpotWallet, SwapListed, TickerRow, TradeRow, WalletRow,
+};
 
-/// BingX exchange trader.
-///
-/// Uses service-based architecture for clean separation of concerns:
-/// - `rest`: REST API service for signed and public requests
-/// - `ws_stream`: WebSocket service for market data streams
+const SWAP_ORDER: &str = "/openApi/swap/v2/trade/order";
+const COIN_ORDER: &str = "/openApi/cswap/v1/trade/order";
+const SPOT_ORDER: &str = "/openApi/spot/v1/trade/order";
+
+/// The sizes of book the contract calls accept.
+const BOOK_SIZES: [u32; 7] = [5, 10, 20, 50, 100, 500, 1000];
+
+const SPOT: &[Capability] = &[
+    Capability::Ticker,
+    Capability::OrderBook,
+    Capability::Candles,
+    Capability::PublicTrades,
+    Capability::Balances,
+    Capability::PlaceOrder,
+    Capability::EditOrder,
+    Capability::CancelOrder,
+    Capability::CancelAllOrders,
+    Capability::GetOrder,
+    Capability::OpenOrders,
+    Capability::OrderHistory,
+    Capability::Fills,
+    Capability::AccountEvents,
+];
+
+const SWAP: &[Capability] = &[
+    Capability::FundingRate,
+    Capability::FundingHistory,
+    Capability::OpenInterest,
+    Capability::Positions,
+    Capability::SetLeverage,
+    Capability::SetMarginMode,
+    Capability::PositionMode,
+];
+
+const SPOT_RULES: OrderRules = OrderRules {
+    order_types: &[
+        OrderType::Market,
+        OrderType::Limit,
+        OrderType::StopMarket,
+        OrderType::StopLimit,
+        OrderType::TakeProfitMarket,
+        OrderType::TakeProfitLimit,
+    ],
+    time_in_force: &[
+        TimeInForce::GTC,
+        TimeInForce::IOC,
+        TimeInForce::FOK,
+        TimeInForce::PostOnly,
+    ],
+    trigger_by: &[TriggerBy::Last],
+    spot_market_buy: MarketUnit::Either,
+    spot_market_sell: MarketUnit::Either,
+    reduce_only: false,
+    position_side: false,
+    attached_exits: false,
+    client_id: ClientIdRule::new(ClientIdFormat::Dashed, 40),
+};
+
+const SWAP_RULES: OrderRules = OrderRules {
+    trigger_by: &[TriggerBy::Mark, TriggerBy::Last, TriggerBy::Index],
+    reduce_only: true,
+    position_side: true,
+    attached_exits: true,
+    ..SPOT_RULES
+};
+
+/// BingX. It has no WebSocket to place orders over, so they go over HTTP.
+#[derive(Clone)]
 pub struct BingxTrader {
-    rest: RestService,
-    ws_stream: MarketStreamService,
-    testnet: bool,
-    market_type: MarketType,
+    pub(crate) api: Api,
+    cache: Arc<InstrumentCache>,
+    /// The account's position mode, once read.
+    mode: Arc<Mutex<Option<PositionMode>>>,
 }
 
 impl BingxTrader {
-    /// Create a new BingX trader.
+    /// A trader for the market the configuration names.
     ///
-    /// # Arguments
-    /// * `api_key` - BingX API key
-    /// * `api_secret` - BingX API secret
-    /// * `testnet` - Whether to use testnet (true) or mainnet (false)
-    /// * `market_type` - Market type (Spot or Swap/Perpetual)
+    /// # Errors
+    /// There is no test environment for spot, or the HTTP client does not start.
+    pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        if config.market_type == MarketType::Spot {
+            config.choose(NAME, (), None)?;
+        }
+        Self::build(config)
+    }
+
+    fn build(config: ExchangeConfig) -> ExchangeResult<Self> {
+        Ok(Self {
+            api: Api::new(config)?,
+            cache: Arc::new(InstrumentCache::default()),
+            mode: Arc::default(),
+        })
+    }
+
+    /// A trader with a key and secret; both empty for public data only. Every
+    /// call of a spot trader asked for a test environment fails.
+    ///
+    /// # Panics
+    /// The HTTP client does not start: the system has no TLS.
     pub fn new(api_key: &str, api_secret: &str, testnet: bool, market_type: MarketType) -> Self {
-        Self {
-            rest: RestService::new(api_key, api_secret, testnet, market_type),
-            ws_stream: MarketStreamService::new(testnet, market_type),
-            testnet,
-            market_type,
+        let mut config = ExchangeConfig::new(market_type).testnet(testnet);
+        if !api_key.is_empty() && !api_secret.is_empty() {
+            config = config.credentials(Credentials::new(api_key, api_secret));
+        }
+        Self::build(config).expect("the HTTP client starts")
+    }
+
+    pub(crate) fn spot(&self) -> bool {
+        self.api.config().market_type == MarketType::Spot
+    }
+
+    /// Which contract families a call is about: `true` for coin margined.
+    pub(crate) fn contract_families(&self, instrument: Option<&Instrument>) -> Vec<bool> {
+        match instrument {
+            Some(instrument) => vec![instrument.kind == InstrumentKind::Inverse],
+            // The demo environment has no coin margined contracts.
+            None if self.api.config().testnet => vec![false],
+            None => vec![false, true],
         }
     }
 
-    /// Get current position for a symbol.
-    ///
-    /// Returns `None` for spot trading or if no position exists.
-    async fn get_position(&self, symbol: &str) -> Result<Option<PositionData>> {
-        if self.market_type == MarketType::Spot {
-            return Ok(None);
-        }
+    pub(crate) async fn book(&self) -> ExchangeResult<Arc<InstrumentBook>> {
+        self.instruments().await
+    }
 
-        let params = format!("symbol={}", symbol);
-        let response: BingxResponse<Vec<PositionData>> = self
-            .rest
-            .signed_get(endpoints::SWAP_POSITIONS, &params)
+    async fn contract(&self, symbol: &str) -> ExchangeResult<Arc<Instrument>> {
+        let instrument = self.instrument(symbol).await?;
+        if instrument.market_type == MarketType::Spot {
+            return Err(self.unsupported("a contract call on a spot market"));
+        }
+        Ok(instrument)
+    }
+
+    async fn linear(&self, symbol: &str, call: &str) -> ExchangeResult<Arc<Instrument>> {
+        let instrument = self.contract(symbol).await?;
+        if instrument.kind == InstrumentKind::Inverse {
+            return Err(self.unsupported(call));
+        }
+        Ok(instrument)
+    }
+
+    async fn read_mode(&self) -> ExchangeResult<PositionMode> {
+        if let Some(mode) = *self.mode.lock().unwrap_or_else(PoisonError::into_inner) {
+            return Ok(mode);
+        }
+        let data: Value = self
+            .api
+            .get("/openApi/swap/v1/positionSide/dual", Vec::new())
             .await?;
+        let dual = &data["dualSidePosition"];
+        let mode = if *dual == true || dual == "true" {
+            PositionMode::Hedge
+        } else if *dual == false || dual == "false" {
+            PositionMode::OneWay
+        } else {
+            return Err(unreadable("no position mode in the answer"));
+        };
+        self.keep_mode(Some(mode));
+        Ok(mode)
+    }
 
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
+    fn keep_mode(&self, mode: Option<PositionMode>) {
+        *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
+    }
+
+    /// Forgets the position mode when a refusal shows it is not what we had.
+    fn check_mode<T>(&self, result: ExchangeResult<T>) -> ExchangeResult<T> {
+        if result.as_ref().is_err_and(about_position_mode) {
+            self.keep_mode(None);
         }
+        result
+    }
 
-        if let Some(positions) = response.data {
-            for pos in positions {
-                let size: f64 = pos.position_amt.parse().unwrap_or(0.0);
-                if size.abs() > 0.000001 {
-                    return Ok(Some(pos));
+    async fn premium(&self, instrument: &Instrument) -> ExchangeResult<Premium> {
+        let path = match instrument.kind {
+            InstrumentKind::Inverse => "/openApi/cswap/v1/market/premiumIndex",
+            _ => "/openApi/swap/v2/quote/premiumIndex",
+        };
+        let params = vec![("symbol", instrument.native.clone())];
+        let data: Value = self.api.public(path, params).await?.data;
+        only(data)
+    }
+
+    async fn order_params(&self, order: &PreparedOrder) -> ExchangeResult<Params> {
+        let instrument = &order.instrument;
+        let spot = instrument.market_type == MarketType::Spot;
+        let invalid = |message: &str| ExchangeError::invalid_order(NAME, message);
+        let client_id = order.client_order_id.as_str();
+        if spot && client_id.contains('-') {
+            return Err(invalid("spot client order ids take letters, digits and _"));
+        }
+        let buy = order.side == OrderSide::Buy;
+        let kind = match (order.order_type, spot) {
+            (OrderType::Market, _) => "MARKET",
+            (OrderType::Limit, _) => "LIMIT",
+            (OrderType::StopMarket | OrderType::TakeProfitMarket, true) => "TAKE_STOP_MARKET",
+            (OrderType::StopLimit | OrderType::TakeProfitLimit, true) => "TAKE_STOP_LIMIT",
+            (OrderType::StopMarket, false) => "STOP_MARKET",
+            (OrderType::StopLimit, false) => "STOP",
+            (OrderType::TakeProfitMarket, false) => "TAKE_PROFIT_MARKET",
+            (OrderType::TakeProfitLimit, false) => "TAKE_PROFIT",
+            (OrderType::TrailingStop, _) => return Err(invalid("no trailing stop orders")),
+        };
+        let mut params: Params = vec![
+            ("symbol", instrument.native.clone()),
+            ("side", if buy { "BUY" } else { "SELL" }.to_owned()),
+            ("type", kind.to_owned()),
+        ];
+        match order.amount {
+            Amount::Base(quantity) => {
+                params.push(("quantity", plain(instrument.to_contracts(quantity))));
+            }
+            Amount::Quote(amount) => {
+                if order.order_type != OrderType::Market
+                    || instrument.kind == InstrumentKind::Inverse
+                {
+                    return Err(invalid("a quote amount is for market orders"));
                 }
+                params.push(("quoteOrderQty", plain(amount)));
             }
         }
-
-        Ok(None)
+        if let Some(price) = order.price {
+            params.push(("price", plain(price)));
+        }
+        if let Some(price) = order.trigger_price {
+            params.push(("stopPrice", plain(price)));
+        }
+        if matches!(
+            order.order_type,
+            OrderType::Limit | OrderType::StopLimit | OrderType::TakeProfitLimit
+        ) {
+            let name = match order.time_in_force {
+                TimeInForce::GTC => "GTC",
+                TimeInForce::IOC => "IOC",
+                TimeInForce::FOK => "FOK",
+                // Core turns GTX into PostOnly.
+                TimeInForce::PostOnly | TimeInForce::GTX => "PostOnly",
+            };
+            params.push(("timeInForce", name.to_owned()));
+        }
+        if spot {
+            if order.reduce_only || order.position_side.is_some() {
+                return Err(invalid("spot orders have no position to reduce"));
+            }
+            if order.take_profit.is_some() || order.stop_loss.is_some() {
+                return Err(invalid("spot orders cannot carry exits"));
+            }
+            params.push(("newClientOrderId", client_id.to_owned()));
+            return Ok(params);
+        }
+        params.push(("clientOrderId", client_id.to_owned()));
+        if order.trigger_price.is_some() {
+            params.push(("workingType", working_type(order.trigger_by).to_owned()));
+        }
+        match self.read_mode().await? {
+            PositionMode::OneWay => {
+                if order.position_side.is_some() {
+                    return Err(invalid("the account is in one way mode: no position side"));
+                }
+                params.push(("positionSide", "BOTH".to_owned()));
+                if order.reduce_only {
+                    params.push(("reduceOnly", "true".to_owned()));
+                }
+            }
+            PositionMode::Hedge => {
+                // The position side says what a hedge mode order does.
+                let side = order
+                    .position_side
+                    .unwrap_or(match buy == order.reduce_only {
+                        true => PositionSide::Short,
+                        false => PositionSide::Long,
+                    });
+                let opens = buy == (side == PositionSide::Long);
+                if order.reduce_only && opens {
+                    return Err(invalid("this side of this position does not reduce it"));
+                }
+                let name = match side {
+                    PositionSide::Long => "LONG",
+                    PositionSide::Short => "SHORT",
+                };
+                params.push(("positionSide", name.to_owned()));
+            }
+        }
+        if let Some(exit) = &order.take_profit {
+            params.push(("takeProfit", exit_json("TAKE_PROFIT", exit)));
+        }
+        if let Some(exit) = &order.stop_loss {
+            params.push(("stopLoss", exit_json("STOP", exit)));
+        }
+        Ok(params)
     }
+
+    fn order_path(&self, instrument: &Instrument) -> &'static str {
+        match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => SPOT_ORDER,
+            (_, InstrumentKind::Inverse) => COIN_ORDER,
+            _ => SWAP_ORDER,
+        }
+    }
+
+    async fn read_order(&self, instrument: &Instrument, id: &OrderId) -> ExchangeResult<OrderRow> {
+        let path = match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => "/openApi/spot/v1/trade/query",
+            (_, InstrumentKind::Inverse) => "/openApi/cswap/v1/trade/orderDetail",
+            _ => SWAP_ORDER,
+        };
+        let data: Value = self.api.get(path, named(instrument, id)).await?;
+        single(data)
+    }
+
+    async fn edit_spot(
+        &self,
+        instrument: &Instrument,
+        id: &OrderId,
+        quantity: Option<Decimal>,
+        price: Option<Decimal>,
+    ) -> ExchangeResult<EditAck> {
+        let old = self.read_order(instrument, id).await?;
+        let book = self.book().await?;
+        let old = old.order(Names { book: &book }, Some(instrument))?;
+        self.replace(instrument, id, &old, quantity, price).await
+    }
+
+    /// Cancels an order and places another in one request.
+    async fn replace(
+        &self,
+        instrument: &Instrument,
+        id: &OrderId,
+        old: &Order,
+        quantity: Option<Decimal>,
+        price: Option<Decimal>,
+    ) -> ExchangeResult<EditAck> {
+        let invalid = |message: &str| ExchangeError::invalid_order(NAME, message);
+        if old.order_type != Some(OrderType::Limit) {
+            return Err(invalid("only a resting limit order can be replaced"));
+        }
+        let total = quantity
+            .or(old.quantity)
+            .ok_or_else(|| unreadable("an order without a quantity"))?;
+        let left = instrument.round_qty(total - old.filled);
+        if left <= Decimal::ZERO {
+            return Err(invalid("that quantity is already filled"));
+        }
+        let price = price
+            .or(old.price)
+            .ok_or_else(|| unreadable("a limit order without a price"))?;
+        let spot = instrument.market_type == MarketType::Spot;
+        let client_id = uuid::Uuid::new_v4().simple().to_string();
+        let mut params = named(instrument, id);
+        for (name, _) in &mut params {
+            match *name {
+                "orderId" => *name = "cancelOrderId",
+                "clientOrderId" => *name = "cancelClientOrderId",
+                _ => {}
+            }
+        }
+        let side = match old.side {
+            OrderSide::Buy => "BUY",
+            OrderSide::Sell => "SELL",
+        };
+        params.extend([
+            ("cancelReplaceMode", "STOP_ON_FAILURE".to_owned()),
+            ("side", side.to_owned()),
+            ("type", "LIMIT".to_owned()),
+            ("price", plain(price)),
+            ("quantity", plain(instrument.to_contracts(left))),
+        ]);
+        if let Some(TimeInForce::PostOnly) = old.time_in_force {
+            params.push(("timeInForce", "PostOnly".to_owned()));
+        }
+        let path = if spot {
+            params.push(("newClientOrderId", client_id.clone()));
+            "/openApi/spot/v1/trade/order/cancelReplace"
+        } else {
+            params.push(("clientOrderId", client_id.clone()));
+            match self.read_mode().await? {
+                PositionMode::OneWay => {
+                    params.push(("positionSide", "BOTH".to_owned()));
+                    if old.reduce_only {
+                        params.push(("reduceOnly", "true".to_owned()));
+                    }
+                }
+                PositionMode::Hedge => {
+                    return Err(invalid(
+                        "in hedge mode cancel the order and place a new one: \
+                         its position side is not known here",
+                    ));
+                }
+            }
+            "/openApi/swap/v1/trade/cancelReplace"
+        };
+        let result = self.api.post::<Value>(path, params).await;
+        let data = self.check_mode(result)?;
+        let failed = |field: &str| {
+            data[field]
+                .as_str()
+                .is_some_and(|result| !result.eq_ignore_ascii_case("SUCCESS"))
+        };
+        if failed("cancelResult") {
+            return Err(refused("the order was not cancelled", &data));
+        }
+        if failed("newOrderResult") {
+            return Err(refused(
+                "the order was cancelled and its replacement was refused",
+                &data,
+            ));
+        }
+        let new_id = [&data["newOrderId"], &data["newOrderResponse"]["orderId"]]
+            .into_iter()
+            .find_map(text);
+        EditAck::replaced(NAME, new_id, Some(client_id))
+    }
+}
+
+fn refused(what: &str, data: &Value) -> ExchangeError {
+    ExchangeError::new(
+        tradersdk_core::exchange::ErrorKind::OrderRejected,
+        NAME,
+        format!("{what}: {data}"),
+    )
+}
+
+fn text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) if !text.is_empty() => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
+
+fn working_type(trigger_by: TriggerBy) -> &'static str {
+    match trigger_by {
+        TriggerBy::Last => "CONTRACT_PRICE",
+        TriggerBy::Mark => "MARK_PRICE",
+        TriggerBy::Index => "INDEX_PRICE",
+    }
+}
+
+/// The exit BingX takes as JSON text, with prices as numbers.
+fn exit_json(kind: &str, exit: &PreparedExit) -> String {
+    let (suffix, price) = match exit.order_price {
+        Some(price) => ("", format!(r#","price":{}"#, plain(price))),
+        None => ("_MARKET", String::new()),
+    };
+    format!(
+        r#"{{"type":"{kind}{suffix}","stopPrice":{}{price},"workingType":"{}"}}"#,
+        plain(exit.trigger_price),
+        working_type(exit.trigger_by),
+    )
+}
+
+fn named(instrument: &Instrument, id: &OrderId) -> Params {
+    let id = match id {
+        OrderId::Exchange(id) => ("orderId", id.clone()),
+        OrderId::Client(id) => ("clientOrderId", id.clone()),
+    };
+    vec![("symbol", instrument.native.clone()), id]
+}
+
+/// An order answer: in `data.order`, or `data` itself.
+fn single(mut data: Value) -> ExchangeResult<OrderRow> {
+    if data.get("order").is_some() {
+        data = data["order"].take();
+    }
+    serde_json::from_value(data).map_err(unreadable)
+}
+
+/// A list answer: `data` itself, or a list under `key`.
+pub(crate) fn rows(mut data: Value, key: &str) -> ExchangeResult<Vec<Value>> {
+    if data.get(key).is_some() {
+        data = data[key].take();
+    }
+    match data {
+        Value::Array(rows) => Ok(rows),
+        Value::Null => Ok(Vec::new()),
+        _ => Err(unreadable(format!("no list of {key} in the answer"))),
+    }
+}
+
+/// The one row asked for, which some calls wrap in a list.
+fn only<T: serde::de::DeserializeOwned>(mut data: Value) -> ExchangeResult<T> {
+    if let Value::Array(rows) = &mut data {
+        data = rows.pop().ok_or_else(|| unreadable("an empty answer"))?;
+    }
+    serde_json::from_value(data).map_err(unreadable)
+}
+
+/// Listing rows this crate cannot read are left out, not the whole listing.
+fn listed<T: serde::de::DeserializeOwned>(
+    rows: Vec<Value>,
+    instrument: impl Fn(T) -> ExchangeResult<Instrument>,
+) -> Vec<Instrument> {
+    rows.into_iter()
+        .filter_map(|row| {
+            serde_json::from_value::<T>(row)
+                .map_err(unreadable)
+                .and_then(&instrument)
+                .map_err(|error| tracing::warn!("left a listing out: {error}"))
+                .ok()
+        })
+        .collect()
 }
 
 #[async_trait]
-impl ExchangeTrader for BingxTrader {
-    fn exchange_name(&self) -> &str {
-        "bingx"
+impl Exchange for BingxTrader {
+    fn name(&self) -> &'static str {
+        NAME
     }
 
     fn market_type(&self) -> MarketType {
-        self.market_type
+        self.api.config().market_type
     }
 
-    fn capabilities(&self) -> ExchangeCapabilities {
-        tradersdk_core::exchange_capabilities! {
-            spot: Supported,
-            swap: Supported,
-            create_market_order: Supported,
-            create_limit_order: Supported,
-            cancel_order: Supported,
-            get_order_status: Supported,
-            set_leverage: Supported,
-            close_position: Supported,
-            get_current_price: Supported,
-            get_ticker: Supported,
-            get_orderbook: Supported,
-            get_balance: Supported,
-            get_server_time: Supported,
-            test_connection: Supported,
-            get_funding_rate_history: Supported,
-            get_open_interest_history: Supported,
-            execute_fast_entry: Supported,
-            format_symbol: Supported,
-            ws_orderbook: Supported,
-            ws_trades: Supported,
-            ws_ticker: Supported,
-            ws_orders: Supported,
+    fn capabilities(&self) -> Capabilities {
+        match self.spot() {
+            true => Capabilities::of(SPOT),
+            false => Capabilities::of(SPOT).with(SWAP),
         }
     }
 
-    async fn test_connection(&self) -> Result<bool> {
-        let mut retries = 3;
-        loop {
-            let url = format!("{}{}", self.rest.base_url(), endpoints::SWAP_SERVER_TIME);
-            let result = self.rest.client().get(&url).send().await;
-
-            match result {
-                Ok(response) => return Ok(response.status().is_success()),
-                Err(e) => {
-                    if retries <= 1 {
-                        return Err(e.into());
-                    }
-                    retries -= 1;
-                    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-                }
-            }
+    fn order_rules(&self) -> OrderRules {
+        match self.spot() {
+            true => SPOT_RULES,
+            false => SWAP_RULES,
         }
     }
 
-    async fn get_server_time(&self) -> Result<i64> {
-        let url = format!("{}{}", self.rest.base_url(), endpoints::SWAP_SERVER_TIME);
-        let response: BingxResponse<ServerTimeData> = self.rest.public_get(&url).await?;
-
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
-        }
-
-        response
-            .data
-            .map(|d| d.server_time)
-            .ok_or_else(|| anyhow::anyhow!("Failed to get server time"))
+    fn instrument_cache(&self) -> &InstrumentCache {
+        &self.cache
     }
 
-    async fn get_balance(&self) -> Result<AccountBalance> {
-        match self.market_type {
-            MarketType::Swap => {
-                let response: BingxResponse<SwapBalanceData> =
-                    self.rest.signed_get(endpoints::SWAP_BALANCE, "").await?;
-
-                if !response.is_success() {
-                    anyhow::bail!("BingX API error: {}", response.error_message());
-                }
-
-                if let Some(data) = response.data {
-                    if let Some(balance) = data.balance {
-                        let available = balance
-                            .available_margin
-                            .as_ref()
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .unwrap_or(0.0);
-                        let equity = balance
-                            .equity
-                            .as_ref()
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .unwrap_or(available);
-                        let used_margin = balance
-                            .used_margin
-                            .as_ref()
-                            .and_then(|s| s.parse::<f64>().ok());
-                        let unrealized_pnl = balance
-                            .unrealized_profit
-                            .as_ref()
-                            .and_then(|s| s.parse::<f64>().ok());
-                        let realized_pnl = balance
-                            .realised_profit
-                            .as_ref()
-                            .and_then(|s| s.parse::<f64>().ok());
-
-                        return Ok(AccountBalance {
-                            total_balance: equity,
-                            available_balance: available,
-                            currency: "USDT".to_string(),
-                            margin_balance: Some(equity),
-                            used_margin,
-                            unrealized_pnl,
-                            realized_pnl,
-                            balances: vec![],
-                        });
-                    }
-                }
-
-                Ok(AccountBalance::default())
-            }
-            MarketType::Spot => {
-                let response: BingxResponse<SpotBalanceData> =
-                    self.rest.signed_get(endpoints::SPOT_BALANCE, "").await?;
-
-                if !response.is_success() {
-                    anyhow::bail!("BingX API error: {}", response.error_message());
-                }
-
-                let mut total_usdt = 0.0;
-                let mut available_usdt = 0.0;
-                let mut balances = vec![];
-
-                if let Some(data) = response.data {
-                    for asset in data.balances {
-                        let free: f64 = asset.free.parse().unwrap_or(0.0);
-                        let locked: f64 = asset.locked.parse().unwrap_or(0.0);
-
-                        if asset.asset == "USDT" {
-                            total_usdt = free + locked;
-                            available_usdt = free;
-                        }
-
-                        if free > 0.0 || locked > 0.0 {
-                            balances.push(Balance {
-                                asset: asset.asset,
-                                free,
-                                locked,
-                            });
-                        }
-                    }
-                }
-
-                Ok(AccountBalance {
-                    total_balance: total_usdt,
-                    available_balance: available_usdt,
-                    currency: "USDT".to_string(),
-                    margin_balance: None,
-                    used_margin: None,
-                    unrealized_pnl: None,
-                    realized_pnl: None,
-                    balances,
-                })
-            }
+    async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>> {
+        if self.spot() {
+            let found: SpotSymbols = self
+                .api
+                .public("/openApi/spot/v1/common/symbols", Vec::new())
+                .await?
+                .data;
+            return Ok(listed(found.symbols, SpotListed::instrument));
         }
+        let data: Value = self
+            .api
+            .public("/openApi/swap/v2/quote/contracts", Vec::new())
+            .await?
+            .data;
+        let mut instruments = listed(rows(data, "contracts")?, SwapListed::instrument);
+        if !self.api.config().testnet {
+            let data: Value = self
+                .api
+                .public("/openApi/cswap/v1/market/contracts", Vec::new())
+                .await?
+                .data;
+            instruments.extend(listed(rows(data, "contracts")?, CoinListed::instrument));
+        }
+        Ok(instruments)
     }
 
-    async fn get_current_price(&self, symbol: &str) -> Result<f64> {
-        let formatted_symbol = format_symbol(symbol);
-        let endpoint = match self.market_type {
-            MarketType::Swap => endpoints::SWAP_PRICE,
-            MarketType::Spot => endpoints::SPOT_PRICE,
+    async fn server_time_us(&self) -> ExchangeResult<i64> {
+        let time: ServerTime = self
+            .api
+            .public("/openApi/swap/v2/server/time", Vec::new())
+            .await?
+            .data;
+        Ok(time.server_time)
+    }
+
+    async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let path = match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => "/openApi/spot/v1/ticker/24hr",
+            (_, InstrumentKind::Inverse) => "/openApi/cswap/v1/market/ticker",
+            _ => "/openApi/swap/v2/quote/ticker",
         };
-
-        let url = format!(
-            "{}{}?symbol={}",
-            self.rest.base_url(),
-            endpoint,
-            formatted_symbol
-        );
-        let response: BingxResponse<PriceData> = self.rest.public_get(&url).await?;
-
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
-        }
-
-        let price = response
-            .data
-            .and_then(|d| d.price.parse::<f64>().ok())
-            .ok_or_else(|| anyhow::anyhow!("Failed to get price for {}", symbol))?;
-
-        Ok(price)
+        let params = vec![("symbol", instrument.native.clone())];
+        let answer = self.api.public::<Value>(path, params).await?;
+        let row: TickerRow = only(answer.data)?;
+        Ok(row.ticker(&instrument, answer.time_us))
     }
 
-    async fn get_ticker(&self, symbol: &str) -> Result<TickerInfo> {
-        let formatted_symbol = format_symbol(symbol);
-        let endpoint = match self.market_type {
-            MarketType::Swap => endpoints::SWAP_TICKER,
-            MarketType::Spot => endpoints::SPOT_TICKER,
+    async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
+        let instrument = self.instrument(symbol).await?;
+        let (path, limit) = match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => ("/openApi/spot/v1/market/depth", depth.clamp(1, 1000)),
+            (_, kind) => (
+                match kind {
+                    InstrumentKind::Inverse => "/openApi/cswap/v1/market/depth",
+                    _ => "/openApi/swap/v2/quote/depth",
+                },
+                BOOK_SIZES
+                    .into_iter()
+                    .find(|size| *size >= depth)
+                    .unwrap_or(1000),
+            ),
         };
-
-        let url = format!(
-            "{}{}?symbol={}",
-            self.rest.base_url(),
-            endpoint,
-            formatted_symbol
-        );
-        let response: BingxResponse<TickerData> = self.rest.public_get(&url).await?;
-
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
-        }
-
-        let data = response
-            .data
-            .ok_or_else(|| anyhow::anyhow!("No ticker data"))?;
-
-        Ok(TickerInfo {
-            symbol: formatted_symbol,
-            last_price: data
-                .last_price
-                .as_ref()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0.0),
-            bid_price: data.bid_price.as_ref().and_then(|s| s.parse().ok()),
-            ask_price: data.ask_price.as_ref().and_then(|s| s.parse().ok()),
-            high_24h: data.high_price.as_ref().and_then(|s| s.parse().ok()),
-            low_24h: data.low_price.as_ref().and_then(|s| s.parse().ok()),
-            volume_24h: data.volume.as_ref().and_then(|s| s.parse().ok()),
-            turnover_24h: data.quote_volume.as_ref().and_then(|s| s.parse().ok()),
-            change_24h: data
-                .price_change_percent
-                .as_ref()
-                .and_then(|s| s.parse().ok()),
-            open_interest: data.open_interest.as_ref().and_then(|s| s.parse().ok()),
-            open_interest_value: None,
-            funding_rate: None, // Need separate API call
-            next_funding_time: None,
-            mark_price: None,
-            index_price: None,
-            timestamp: timestamp_ms(),
-        })
+        let params = vec![
+            ("symbol", instrument.native.clone()),
+            ("limit", limit.to_string()),
+        ];
+        let book: Depth = self.api.public(path, params).await?.data;
+        Ok(book.book(&instrument, depth))
     }
 
-    async fn get_orderbook(&self, symbol: &str, depth: u32) -> Result<Orderbook> {
-        let formatted_symbol = format_symbol(symbol);
-        let limit = depth.min(100);
-        let endpoint = match self.market_type {
-            MarketType::Swap => endpoints::SWAP_DEPTH,
-            MarketType::Spot => endpoints::SPOT_DEPTH,
-        };
-
-        let url = format!(
-            "{}{}?symbol={}&limit={}",
-            self.rest.base_url(),
-            endpoint,
-            formatted_symbol,
-            limit
-        );
-        let response: BingxResponse<OrderbookData> = self.rest.public_get(&url).await?;
-
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
-        }
-
-        let data = response
-            .data
-            .ok_or_else(|| anyhow::anyhow!("No orderbook data"))?;
-
-        let bids: Vec<OrderbookLevel> = data
-            .bids
-            .iter()
-            .filter_map(|level| {
-                if level.len() >= 2 {
-                    let price: f64 = level[0].parse().ok()?;
-                    let qty: f64 = level[1].parse().ok()?;
-                    Some(OrderbookLevel {
-                        price,
-                        quantity: qty,
-                    })
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        let asks: Vec<OrderbookLevel> = data
-            .asks
-            .iter()
-            .filter_map(|level| {
-                if level.len() >= 2 {
-                    let price: f64 = level[0].parse().ok()?;
-                    let qty: f64 = level[1].parse().ok()?;
-                    Some(OrderbookLevel {
-                        price,
-                        quantity: qty,
-                    })
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        Ok(Orderbook {
-            symbol: formatted_symbol,
-            bids,
-            asks,
-            timestamp: data.timestamp.unwrap_or_else(timestamp_ms),
-        })
-    }
-
-    async fn set_leverage(&self, symbol: Option<&str>, leverage: u32) -> Result<bool> {
-        if self.market_type == MarketType::Spot {
-            return Ok(true);
-        }
-
-        let symbol = symbol.ok_or_else(|| anyhow::anyhow!("Symbol required for leverage"))?;
-        let formatted_symbol = format_symbol(symbol);
-        let params = format!(
-            "symbol={}&side=BOTH&leverage={}",
-            formatted_symbol, leverage
-        );
-
-        let response: BingxResponse<LeverageData> = self
-            .rest
-            .signed_post(endpoints::SWAP_LEVERAGE, &params)
-            .await?;
-
-        if !response.is_success() {
-            // 80014 = leverage not changed (already at requested level)
-            if response.code == 80014 {
-                return Ok(true);
-            }
-            warn!("Failed to set leverage: {}", response.error_message());
-            return Ok(false);
-        }
-
-        info!(
-            "BingX leverage set to {}x for {}",
-            leverage, formatted_symbol
-        );
-        Ok(true)
-    }
-
-    async fn execute_fast_entry(
+    async fn candles(
         &self,
         symbol: &str,
-        direction: &str,
-        usdt_amount: f64,
-        leverage: u32,
-        _tp_percent: Option<f64>,
-        _sl_percent: Option<f64>,
-        current_price: Option<f64>,
-    ) -> Result<OrderResult> {
-        let formatted_symbol = format_symbol(symbol);
-
-        let price = match current_price {
-            Some(p) => p,
-            None => self.get_current_price(&formatted_symbol).await?,
-        };
-
-        let quantity = if self.market_type == MarketType::Swap {
-            usdt_amount / price * leverage as f64
-        } else {
-            usdt_amount / price
-        };
-
-        if self.market_type == MarketType::Swap {
-            let _ = self.set_leverage(Some(&formatted_symbol), leverage).await;
-        }
-
-        let side = if direction.to_lowercase() == "long" {
-            OrderSide::Buy
-        } else {
-            OrderSide::Sell
-        };
-
-        self.place_market_order(&formatted_symbol, side, quantity)
-            .await
-    }
-
-    async fn place_market_order(
-        &self,
-        symbol: &str,
-        side: OrderSide,
-        quantity: f64,
-    ) -> Result<OrderResult> {
-        let formatted_symbol = format_symbol(symbol);
-        let side_str = match side {
-            OrderSide::Buy => "BUY",
-            OrderSide::Sell => "SELL",
-        };
-
-        let endpoint = match self.market_type {
-            MarketType::Swap => endpoints::SWAP_ORDER,
-            MarketType::Spot => endpoints::SPOT_ORDER,
-        };
-
-        let params = format!(
-            "symbol={}&side={}&type=MARKET&quantity={:.8}",
-            formatted_symbol, side_str, quantity
-        );
-
-        let response: BingxResponse<OrderData> = self.rest.signed_post(endpoint, &params).await?;
-
-        if !response.is_success() {
-            return Ok(OrderResult::failure(
-                formatted_symbol,
-                side,
-                response.error_message(),
-            ));
-        }
-
-        let order_id = response
-            .data
-            .map(|d| d.order_id_string())
-            .unwrap_or_default();
-
-        info!("BingX market order placed: {}", order_id);
-
-        Ok(OrderResult {
-            success: true,
-            order_id: Some(order_id),
-            symbol: formatted_symbol,
-            side,
-            order_type: OrderType::Market,
-            quantity: Some(quantity),
-            entry_price: None,
-            position_size: Some(quantity),
-            position_usdt: None,
-            error: None,
-            raw_response: None,
-        })
-    }
-
-    async fn place_limit_order(
-        &self,
-        symbol: &str,
-        side: OrderSide,
-        quantity: f64,
-        price: f64,
-        _reduce_only: bool,
-    ) -> Result<OrderResult> {
-        let formatted_symbol = format_symbol(symbol);
-        let side_str = match side {
-            OrderSide::Buy => "BUY",
-            OrderSide::Sell => "SELL",
-        };
-
-        let endpoint = match self.market_type {
-            MarketType::Swap => endpoints::SWAP_ORDER,
-            MarketType::Spot => endpoints::SPOT_ORDER,
-        };
-
-        let params = format!(
-            "symbol={}&side={}&type=LIMIT&quantity={:.8}&price={:.8}",
-            formatted_symbol, side_str, quantity, price
-        );
-
-        let response: BingxResponse<OrderData> = self.rest.signed_post(endpoint, &params).await?;
-
-        if !response.is_success() {
-            return Ok(OrderResult::failure(
-                formatted_symbol,
-                side,
-                response.error_message(),
-            ));
-        }
-
-        let order_id = response
-            .data
-            .map(|d| d.order_id_string())
-            .unwrap_or_default();
-
-        info!("BingX limit order placed: {}", order_id);
-
-        Ok(OrderResult {
-            success: true,
-            order_id: Some(order_id),
-            symbol: formatted_symbol,
-            side,
-            order_type: OrderType::Limit,
-            quantity: Some(quantity),
-            entry_price: Some(price),
-            position_size: Some(quantity),
-            position_usdt: Some(quantity * price),
-            error: None,
-            raw_response: None,
-        })
-    }
-
-    async fn cancel_order(&self, symbol: &str, order_id: &str) -> Result<bool> {
-        let formatted_symbol = format_symbol(symbol);
-
-        let endpoint = match self.market_type {
-            MarketType::Swap => endpoints::SWAP_ORDER,
-            MarketType::Spot => endpoints::SPOT_CANCEL,
-        };
-
-        let params = format!("symbol={}&orderId={}", formatted_symbol, order_id);
-
-        let response: BingxResponse<serde_json::Value> =
-            self.rest.signed_delete(endpoint, &params).await?;
-
-        if !response.is_success() {
-            warn!(
-                "Failed to cancel order {}: {}",
-                order_id,
-                response.error_message()
-            );
-            return Ok(false);
-        }
-
-        info!("BingX order cancelled: {}", order_id);
-        Ok(true)
-    }
-
-    async fn get_order_status(&self, symbol: &str, order_id: &str) -> Result<OrderInfo> {
-        let formatted_symbol = format_symbol(symbol);
-
-        let endpoint = match self.market_type {
-            MarketType::Swap => endpoints::SWAP_ORDER,
-            MarketType::Spot => endpoints::SPOT_QUERY,
-        };
-
-        let params = format!("symbol={}&orderId={}", formatted_symbol, order_id);
-
-        let response: BingxResponse<OrderData> = self.rest.signed_get(endpoint, &params).await?;
-
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
-        }
-
-        let data = response
-            .data
-            .ok_or_else(|| anyhow::anyhow!("Order not found"))?;
-
-        let status_str = data.status.as_deref().unwrap_or("NEW");
-        let status = parse_order_status(status_str);
-
-        let side_str = data.side.as_deref().unwrap_or("BUY");
-        let side = if side_str == "SELL" {
-            OrderSide::Sell
-        } else {
-            OrderSide::Buy
-        };
-
-        let order_type_str = data.order_type.as_deref().unwrap_or("MARKET");
-        let order_type = if order_type_str == "LIMIT" {
-            OrderType::Limit
-        } else {
-            OrderType::Market
-        };
-
-        let price = data
-            .price
-            .as_ref()
-            .and_then(|p| p.parse::<f64>().ok())
-            .unwrap_or(0.0);
-
-        let quantity = data
-            .orig_qty
-            .as_ref()
-            .and_then(|q| q.parse::<f64>().ok())
-            .unwrap_or(0.0);
-
-        let filled_quantity = data
-            .executed_qty
-            .as_ref()
-            .and_then(|q| q.parse::<f64>().ok())
-            .unwrap_or(0.0);
-
-        let avg_price = data.avg_price.as_ref().and_then(|p| p.parse::<f64>().ok());
-
-        let timestamp = data.time.unwrap_or(0);
-
-        Ok(OrderInfo {
-            order_id: order_id.to_string(),
-            client_order_id: data.client_order_id,
-            symbol: formatted_symbol,
-            status,
-            side,
-            order_type,
-            price,
-            quantity,
-            filled_quantity,
-            remaining_quantity: quantity - filled_quantity,
-            avg_price,
-            timestamp,
-            time_in_force: TimeInForce::GTC,
-            reduce_only: false,
-        })
-    }
-
-    async fn close_position(&self, symbol: &str) -> Result<OrderResult> {
-        if self.market_type == MarketType::Spot {
-            anyhow::bail!("Close position not supported for spot trading");
-        }
-
-        let formatted_symbol = format_symbol(symbol);
-
-        // First try to get position info
-        let position = self.get_position(&formatted_symbol).await?;
-
-        match position {
-            Some(pos) => {
-                let size: f64 = pos
-                    .position_amt
-                    .parse()
-                    .context("Failed to parse position size")?;
-                if size.abs() < 0.000001 {
-                    return Ok(OrderResult::failure(
-                        formatted_symbol,
-                        OrderSide::Sell,
-                        "No position to close".to_string(),
-                    ));
-                }
-
-                // BingX has a one-click close all positions endpoint for a symbol
-                let params = format!("symbol={}", formatted_symbol);
-
-                let response: BingxResponse<CloseAllPositionsData> = self
-                    .rest
-                    .signed_post(endpoints::SWAP_CLOSE_ALL_POSITIONS, &params)
-                    .await?;
-
-                if !response.is_success() {
-                    return Ok(OrderResult::failure(
-                        formatted_symbol,
-                        OrderSide::Sell,
-                        response.error_message(),
-                    ));
-                }
-
-                // Get the order IDs from the response
-                let order_ids = response.data.and_then(|d| d.success).unwrap_or_default();
-
-                let order_id = order_ids
-                    .first()
-                    .map(|v| match v {
-                        serde_json::Value::String(s) => s.clone(),
-                        serde_json::Value::Number(n) => n.to_string(),
-                        _ => String::new(),
-                    })
-                    .unwrap_or_default();
-
-                info!(
-                    "BingX position closed for {}: order_id={}",
-                    formatted_symbol, order_id
-                );
-
-                let close_side = if pos.position_side == "LONG" {
-                    OrderSide::Sell
-                } else {
-                    OrderSide::Buy
-                };
-
-                Ok(OrderResult {
-                    success: true,
-                    order_id: Some(order_id),
-                    symbol: formatted_symbol,
-                    side: close_side,
-                    order_type: OrderType::Market,
-                    quantity: Some(size.abs()),
-                    entry_price: None,
-                    position_size: Some(0.0),
-                    position_usdt: None,
-                    error: None,
-                    raw_response: None,
-                })
-            }
-            None => Ok(OrderResult::failure(
-                formatted_symbol,
-                OrderSide::Sell,
-                "No position found".to_string(),
-            )),
-        }
-    }
-
-    fn format_symbol(&self, base_symbol: &str) -> String {
-        format_symbol(base_symbol)
-    }
-
-    async fn get_funding_rate_history(
-        &self,
-        symbol: &str,
+        interval: Interval,
+        since_us: Option<i64>,
         limit: u32,
-    ) -> Result<Vec<FundingRateEntry>> {
-        if self.market_type != MarketType::Swap {
-            anyhow::bail!("Funding rate only available for perpetual futures");
-        }
-
-        let formatted_symbol = format_symbol(symbol);
-        let url = format!(
-            "{}{}?symbol={}&limit={}",
-            self.rest.base_url(),
-            endpoints::SWAP_FUNDING_RATE,
-            formatted_symbol,
-            limit.min(100)
-        );
-        let response: BingxResponse<Vec<FundingRateData>> = self.rest.public_get(&url).await?;
-
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
-        }
-
-        let entries: Vec<FundingRateEntry> = response
-            .data
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|e| {
-                Some(FundingRateEntry {
-                    symbol: e.symbol.clone().unwrap_or_else(|| formatted_symbol.clone()),
-                    funding_rate: e.funding_rate.parse().ok()?,
-                    funding_time: e.funding_time,
-                })
-            })
-            .collect();
-
-        Ok(entries)
-    }
-
-    async fn get_open_interest_history(
-        &self,
-        symbol: &str,
-        _interval: &str,
-        _limit: u32,
-    ) -> Result<Vec<OpenInterestEntry>> {
-        if self.market_type != MarketType::Swap {
-            anyhow::bail!("Open interest only available for perpetual futures");
-        }
-
-        let formatted_symbol = format_symbol(symbol);
-
-        // BingX provides current OI only, not history
-        let url = format!(
-            "{}{}?symbol={}",
-            self.rest.base_url(),
-            endpoints::SWAP_OPEN_INTEREST,
-            formatted_symbol
-        );
-        let response: BingxResponse<OpenInterestData> = self.rest.public_get(&url).await?;
-
-        if !response.is_success() {
-            anyhow::bail!("BingX API error: {}", response.error_message());
-        }
-
-        let oi = response
-            .data
-            .and_then(|d| d.open_interest.parse().ok())
-            .unwrap_or(0.0);
-
-        Ok(vec![OpenInterestEntry {
-            symbol: formatted_symbol,
-            open_interest: oi,
-            open_interest_value: 0.0,
-            timestamp: timestamp_ms(),
-        }])
-    }
-
-    async fn test_ws_orderbook(
-        &self,
-        symbol: &str,
-        depth: u32,
-        timeout_ms: u64,
-    ) -> Result<WsTestResult> {
-        self.ws_stream
-            .test_ws_orderbook(symbol, depth, timeout_ms)
+    ) -> ExchangeResult<Vec<Candle>> {
+        let instrument = self.instrument(symbol).await?;
+        self.read_candles(&instrument, interval, since_us, limit)
             .await
     }
 
-    async fn test_ws_trades(&self, symbol: &str, timeout_ms: u64) -> Result<WsTestResult> {
-        self.ws_stream.test_ws_trades(symbol, timeout_ms).await
+    async fn public_trades(&self, symbol: &str, limit: u32) -> ExchangeResult<Vec<PublicTrade>> {
+        let instrument = self.instrument(symbol).await?;
+        let (path, most) = match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => ("/openApi/spot/v1/market/trades", 500),
+            (_, InstrumentKind::Inverse) => {
+                return Err(self.unsupported("public trades of coin margined contracts"))
+            }
+            _ => ("/openApi/swap/v2/quote/trades", 1000),
+        };
+        let params = vec![
+            ("symbol", instrument.native.clone()),
+            ("limit", limit.clamp(1, most).to_string()),
+        ];
+        let found: Vec<TradeRow> = self.api.public(path, params).await?.data;
+        let mut trades: Vec<PublicTrade> = found
+            .into_iter()
+            .map(|row| row.trade(&instrument))
+            .collect();
+        trades.sort_by_key(|trade| trade.ts_us);
+        let extra = trades.len().saturating_sub(limit as usize);
+        trades.drain(..extra);
+        Ok(trades)
     }
 
-    async fn test_ws_ticker(&self, symbol: &str, timeout_ms: u64) -> Result<WsTestResult> {
-        self.ws_stream.test_ws_ticker(symbol, timeout_ms).await
+    async fn funding_rate(&self, symbol: &str) -> ExchangeResult<FundingRate> {
+        let instrument = self.contract(symbol).await?;
+        self.premium(&instrument).await?.funding(&instrument.symbol)
     }
 
-    async fn subscribe_order_updates(
+    async fn funding_history(
         &self,
-        sender: broadcast::Sender<OrderUpdateEvent>,
-    ) -> Result<JoinHandle<()>> {
-        let user_data_service = UserDataService::new(
-            self.rest.api_key(),
-            self.rest.api_secret(),
-            self.testnet,
-            Some(self.rest.base_url()),
-        );
-
-        user_data_service.subscribe_order_updates(sender)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_format_symbol() {
-        assert_eq!(format_symbol("BTC"), "BTC-USDT");
-        assert_eq!(format_symbol("BTCUSDT"), "BTC-USDT");
-        assert_eq!(format_symbol("BTC/USDT"), "BTC-USDT");
-        assert_eq!(format_symbol("BTC-USDT"), "BTC-USDT");
-        assert_eq!(format_symbol("eth"), "ETH-USDT");
+        symbol: &str,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<FundingRate>> {
+        let instrument = self
+            .linear(symbol, "funding history of coin margined contracts")
+            .await?;
+        self.read_funding(&instrument, since_us, limit).await
     }
 
-    #[test]
-    fn test_trader_creation() {
-        let trader = BingxTrader::new("key", "secret", true, MarketType::Swap);
-        assert_eq!(trader.exchange_name(), "bingx");
-        assert_eq!(trader.market_type(), MarketType::Swap);
+    async fn open_interest(&self, symbol: &str) -> ExchangeResult<OpenInterest> {
+        let instrument = self.contract(symbol).await?;
+        let inverse = instrument.kind == InstrumentKind::Inverse;
+        let path = match inverse {
+            true => "/openApi/cswap/v1/market/openInterest",
+            false => "/openApi/swap/v2/quote/openInterest",
+        };
+        let params = vec![("symbol", instrument.native.clone())];
+        let row: Interest = only(self.api.public::<Value>(path, params).await?.data)?;
+        // BingX counts money (linear) or coins (coin margined), so the size
+        // needs the mark price.
+        let mark = self
+            .premium(&instrument)
+            .await?
+            .mark_price
+            .filter(|mark| !mark.is_zero())
+            .ok_or_else(|| unreadable(format!("no mark price for {}", instrument.symbol)))?;
+        let (quantity, value) = match inverse {
+            true => (row.open_interest * mark, None),
+            false => (row.open_interest / mark, Some(row.open_interest)),
+        };
+        Ok(OpenInterest {
+            symbol: instrument.symbol.clone(),
+            quantity: instrument.round_qty(quantity),
+            value,
+            // The coin margined call gives the next funding moment here.
+            ts_us: row.ts_us.filter(|_| !inverse),
+        })
+    }
+
+    async fn balances(&self) -> ExchangeResult<Balances> {
+        if self.spot() {
+            let wallet: SpotWallet = self
+                .api
+                .get("/openApi/spot/v1/account/balance", Vec::new())
+                .await?;
+            return Ok(Balances {
+                assets: wallet
+                    .balances
+                    .into_iter()
+                    .map(AssetBalance::from)
+                    .collect(),
+                ..Balances::default()
+            });
+        }
+        let mut balances = Balances::default();
+        for coin in self.contract_families(None) {
+            let path = match coin {
+                true => "/openApi/cswap/v1/user/balance",
+                false => "/openApi/swap/v3/user/balance",
+            };
+            let data: Value = self.api.get(path, Vec::new()).await?;
+            for value in rows(data, "balance")? {
+                let row: WalletRow = serde_json::from_value(value).map_err(unreadable)?;
+                if !coin && (row.asset == "USDT" || row.asset == "VST") {
+                    balances.currency = Some(row.asset.clone());
+                    balances.equity = row.equity;
+                    balances.available = row.available_margin;
+                }
+                balances.assets.push(AssetBalance::from(&row));
+            }
+        }
+        Ok(balances)
+    }
+
+    async fn positions(&self, symbol: Option<&str>) -> ExchangeResult<Vec<Position>> {
+        if self.spot() {
+            return Err(self.unsupported("positions on spot"));
+        }
+        let book = self.book().await?;
+        let names = Names { book: &book };
+        let instrument = symbol.map(|symbol| names.find(symbol)).transpose()?;
+        let mode = self.read_mode().await?;
+        let mut positions = Vec::new();
+        for coin in self.contract_families(instrument.as_deref()) {
+            let path = match coin {
+                true => "/openApi/cswap/v1/user/positions",
+                false => "/openApi/swap/v2/user/positions",
+            };
+            let params: Params = instrument
+                .iter()
+                .map(|instrument| ("symbol", instrument.native.clone()))
+                .collect();
+            let data: Value = self.api.get(path, params).await?;
+            for value in rows(data, "positions")? {
+                let row: PositionRow = serde_json::from_value(value).map_err(unreadable)?;
+                if instrument.as_ref().is_some_and(|i| i.native != row.symbol) {
+                    continue;
+                }
+                positions.extend(row.position(names, mode)?);
+            }
+        }
+        Ok(positions)
+    }
+
+    async fn set_leverage(&self, symbol: &str, leverage: u32) -> ExchangeResult<()> {
+        let instrument = self.contract(symbol).await?;
+        let path = match instrument.kind {
+            InstrumentKind::Inverse => "/openApi/cswap/v1/trade/leverage",
+            _ => "/openApi/swap/v2/trade/leverage",
+        };
+        let sides: &[&str] = match self.read_mode().await? {
+            PositionMode::Hedge => &["LONG", "SHORT"],
+            PositionMode::OneWay => &["BOTH"],
+        };
+        for side in sides {
+            let params = vec![
+                ("symbol", instrument.native.clone()),
+                ("side", (*side).to_owned()),
+                ("leverage", leverage.to_string()),
+            ];
+            let result = self.api.post::<IgnoredAny>(path, params).await;
+            self.check_mode(result)?;
+        }
+        Ok(())
+    }
+
+    async fn set_margin_mode(&self, symbol: &str, mode: MarginMode) -> ExchangeResult<()> {
+        let instrument = self.contract(symbol).await?;
+        let path = match instrument.kind {
+            InstrumentKind::Inverse => "/openApi/cswap/v1/trade/marginType",
+            _ => "/openApi/swap/v2/trade/marginType",
+        };
+        let mode = match mode {
+            MarginMode::Cross => "CROSSED",
+            MarginMode::Isolated => "ISOLATED",
+        };
+        let params = vec![
+            ("symbol", instrument.native.clone()),
+            ("marginType", mode.to_owned()),
+        ];
+        self.api.post::<IgnoredAny>(path, params).await?;
+        Ok(())
+    }
+
+    async fn position_mode(&self, symbol: &str) -> ExchangeResult<PositionMode> {
+        self.contract(symbol).await?;
+        self.keep_mode(None);
+        self.read_mode().await
+    }
+
+    async fn set_position_mode(&self, symbol: &str, mode: PositionMode) -> ExchangeResult<()> {
+        self.contract(symbol).await?;
+        self.keep_mode(None);
+        let dual = (mode == PositionMode::Hedge).to_string();
+        let params = vec![("dualSidePosition", dual)];
+        self.api
+            .post::<IgnoredAny>("/openApi/swap/v1/positionSide/dual", params)
+            .await?;
+        Ok(())
+    }
+
+    async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
+        let instrument = &order.instrument;
+        let params = self.order_params(order).await?;
+        let result = self
+            .api
+            .post::<Value>(self.order_path(instrument), params)
+            .await;
+        // Whatever cannot be read after sending leaves the order in doubt.
+        let unknown = |message: String| {
+            ExchangeError::new(
+                tradersdk_core::exchange::ErrorKind::OutcomeUnknown,
+                NAME,
+                message,
+            )
+            .with_client_order_id(&order.client_order_id)
+        };
+        let data = match self.check_mode(result) {
+            Ok(data) => data,
+            Err(error) if error.kind() == tradersdk_core::exchange::ErrorKind::InvalidResponse => {
+                return Err(unknown(error.to_string()))
+            }
+            Err(error) => return Err(error),
+        };
+        let row = single(data).map_err(|error| unknown(error.to_string()))?;
+        let id = row
+            .id()
+            .ok_or_else(|| unknown("the answer has no order id".to_owned()))?;
+        let mut ack = OrderAck::new(order, id);
+        let (status, raw) = row.status();
+        if !raw.is_empty() {
+            ack.status = status;
+        }
+        ack.filled = row.filled(instrument);
+        ack.avg_price = row.average();
+        ack.ts_us = row.time_us();
+        Ok(ack)
+    }
+
+    async fn edit_order(
+        &self,
+        symbol: &str,
+        id: &OrderId,
+        quantity: Option<Decimal>,
+        price: Option<Decimal>,
+    ) -> ExchangeResult<EditAck> {
+        let instrument = self.instrument(symbol).await?;
+        if quantity.is_none() && price.is_none() {
+            return Err(ExchangeError::invalid_order(NAME, "nothing to change"));
+        }
+        let price = price.map(|price| instrument.nearest_price(price));
+        let quantity = quantity.map(|quantity| instrument.round_qty(quantity));
+        match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => self.edit_spot(&instrument, id, quantity, price).await,
+            (_, InstrumentKind::Inverse) => Err(self.unsupported("changing a coin margined order")),
+            _ => {
+                let row = self.read_order(&instrument, id).await?;
+                let book = self.book().await?;
+                let old = row.order(Names { book: &book }, Some(&instrument))?;
+                // Only a smaller size keeps the order and its place in the queue.
+                let smaller = quantity
+                    .zip(old.quantity)
+                    .is_some_and(|(new, old)| new < old);
+                if price.is_some_and(|price| old.price != Some(price)) || !smaller {
+                    return self.replace(&instrument, id, &old, quantity, price).await;
+                }
+                let mut params = named(&instrument, id);
+                if let Some(quantity) = quantity {
+                    params.push(("quantity", plain(quantity)));
+                }
+                let data: Value = self
+                    .api
+                    .post("/openApi/swap/v1/trade/amend", params)
+                    .await?;
+                EditAck::kept(
+                    NAME,
+                    id,
+                    text(&data["orderId"]),
+                    text(&data["clientOrderId"]),
+                )
+            }
+        }
+    }
+
+    async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
+        let instrument = self.instrument(symbol).await?;
+        let params = named(&instrument, id);
+        match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => {
+                self.api
+                    .post::<IgnoredAny>("/openApi/spot/v1/trade/cancel", params)
+                    .await?;
+            }
+            (_, InstrumentKind::Inverse) => {
+                self.api
+                    .delete::<IgnoredAny>("/openApi/cswap/v1/trade/cancelOrder", params)
+                    .await?;
+            }
+            _ => {
+                self.api.delete::<IgnoredAny>(SWAP_ORDER, params).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn cancel_all_orders(&self, symbol: Option<&str>) -> ExchangeResult<()> {
+        let instrument = match symbol {
+            Some(symbol) => Some(self.instrument(symbol).await?),
+            None => None,
+        };
+        let params: Params = instrument
+            .iter()
+            .map(|instrument| ("symbol", instrument.native.clone()))
+            .collect();
+        if self.spot() {
+            let path = "/openApi/spot/v1/trade/cancelOpenOrders";
+            self.api.post::<IgnoredAny>(path, params).await?;
+            return Ok(());
+        }
+        for coin in self.contract_families(instrument.as_deref()) {
+            if !coin {
+                let data: Value = self
+                    .api
+                    .delete("/openApi/swap/v2/trade/allOpenOrders", params.clone())
+                    .await?;
+                if let Some(failed) = data["failed"].as_array().filter(|f| !f.is_empty()) {
+                    return Err(refused(
+                        "some orders were not cancelled",
+                        &failed.len().into(),
+                    ));
+                }
+                continue;
+            }
+            // The coin margined call takes one symbol at a time.
+            let natives: Vec<String> = match &instrument {
+                Some(instrument) => vec![instrument.native.clone()],
+                None => {
+                    let data: Value = self
+                        .api
+                        .get("/openApi/cswap/v1/trade/openOrders", Vec::new())
+                        .await?;
+                    let mut natives = rows(data, "orders")?
+                        .iter()
+                        .map(|row| {
+                            text(&row["symbol"])
+                                .ok_or_else(|| unreadable("an order without a symbol"))
+                        })
+                        .collect::<ExchangeResult<Vec<_>>>()?;
+                    natives.sort();
+                    natives.dedup();
+                    natives
+                }
+            };
+            for native in natives {
+                let path = "/openApi/cswap/v1/trade/allOpenOrders";
+                self.api
+                    .post::<IgnoredAny>(path, vec![("symbol", native)])
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<Order> {
+        let instrument = self.instrument(symbol).await?;
+        let row = self.read_order(&instrument, id).await?;
+        let book = self.book().await?;
+        row.order(Names { book: &book }, Some(&instrument))
+    }
+
+    async fn open_orders(&self, symbol: Option<&str>) -> ExchangeResult<Vec<Order>> {
+        let book = self.book().await?;
+        let names = Names { book: &book };
+        let instrument = symbol.map(|symbol| names.find(symbol)).transpose()?;
+        let params: Params = instrument
+            .iter()
+            .map(|instrument| ("symbol", instrument.native.clone()))
+            .collect();
+        let paths: Vec<&str> = match self.spot() {
+            true => vec!["/openApi/spot/v1/trade/openOrders"],
+            false => self
+                .contract_families(instrument.as_deref())
+                .into_iter()
+                .map(|coin| match coin {
+                    true => "/openApi/cswap/v1/trade/openOrders",
+                    false => "/openApi/swap/v2/trade/openOrders",
+                })
+                .collect(),
+        };
+        let mut orders = Vec::new();
+        for path in paths {
+            let data: Value = self.api.get(path, params.clone()).await?;
+            for value in rows(data, "orders")? {
+                let row: OrderRow = serde_json::from_value(value).map_err(unreadable)?;
+                orders.push(row.order(names, instrument.as_deref())?);
+            }
+        }
+        orders.sort_by_key(|order| order.created_us);
+        Ok(orders)
+    }
+
+    async fn order_history(
+        &self,
+        symbol: Option<&str>,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Order>> {
+        self.read_order_history(symbol, since_us, limit).await
+    }
+
+    async fn fills(
+        &self,
+        symbol: Option<&str>,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Fill>> {
+        self.read_fills(symbol, since_us, limit).await
+    }
+
+    async fn account_events(&self, buffer: usize) -> ExchangeResult<AccountStream> {
+        account::events(self.clone(), buffer).await
     }
 }

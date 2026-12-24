@@ -1,12 +1,17 @@
-//! BingX exchange adapter.
+//! BingX adapter: spot, linear perpetuals and coin margined perpetuals behind
+//! the `Exchange` trait, and public market streams.
+//!
+//! BingX has no WebSocket to place or cancel orders over, so orders go over
+//! HTTP and there is no `ConnectOrders` capability. Orders and fills of the
+//! account come from its listen key stream.
 
-mod client;
+mod account;
+mod api;
 pub mod config;
-pub mod helpers;
-pub mod models;
-pub mod services;
+mod history;
+pub mod market_stream;
 mod trader;
+mod wire;
 
-pub use models::*;
-pub use services::{MarketStreamService, RestService, UserDataService};
+pub use market_stream::MarketStreamService;
 pub use trader::BingxTrader;
