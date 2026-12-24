@@ -28,6 +28,8 @@ struct Fake {
     balances: ExchangeResult<Balances>,
     /// `None`: this exchange does not tell its mode.
     mode: Option<PositionMode>,
+    /// Whether the exchange has a setting of leverage.
+    sets_leverage: bool,
     answers: Mutex<Vec<Answer>>,
     sent: Mutex<Vec<PreparedOrder>>,
     calls: Mutex<Vec<String>>,
@@ -56,6 +58,7 @@ impl Fake {
             leverage: Ok(()),
             balances: Ok(Balances::default()),
             mode: None,
+            sets_leverage: true,
             answers: Mutex::default(),
             sent: Mutex::default(),
             calls: Mutex::default(),
@@ -129,13 +132,11 @@ impl Exchange for Fake {
             Capability::CancelOrder,
             Capability::AccountEvents,
         ]);
-        const SWAP: Capabilities = SPOT.with(&[
-            Capability::Positions,
-            Capability::SetLeverage,
-            Capability::FundingRate,
-        ]);
+        const FIXED: Capabilities = SPOT.with(&[Capability::Positions, Capability::FundingRate]);
+        const SWAP: Capabilities = FIXED.with(&[Capability::SetLeverage]);
         match self.market {
             MarketType::Spot => SPOT,
+            MarketType::Swap if !self.sets_leverage => FIXED,
             MarketType::Swap if self.mode.is_some() => SWAP.with(&[Capability::PositionMode]),
             MarketType::Swap => SWAP,
         }
@@ -420,6 +421,21 @@ async fn a_refused_leverage_stops_the_entry() {
         .unwrap_err();
     assert_eq!(error.message(), "too high");
     assert!(fake.sent().is_empty());
+}
+
+/// Some exchanges have no setting of leverage: it is only in the size there.
+#[tokio::test]
+async fn an_entry_works_without_a_setting_of_leverage() {
+    let mut fake = Fake::swap();
+    fake.sets_leverage = false;
+    fake.open_position(&entry(PositionSide::Short))
+        .await
+        .unwrap();
+    assert_eq!(fake.calls(), ["ticker BTC/USDT:USDT", "order"]);
+    assert_eq!(fake.sent()[0].quantity(), Some(d("1")));
+    let old = old(fake).capabilities();
+    assert_eq!(old.execute_fast_entry, CapabilityStatus::Supported);
+    assert_eq!(old.set_leverage, CapabilityStatus::NotSupported);
 }
 
 #[tokio::test]

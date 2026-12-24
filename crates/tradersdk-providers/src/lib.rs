@@ -127,8 +127,9 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// HTX, Hyperliquid, KuCoin, MEXC, OKX, Phemex and WEEX have moved.
+/// Adapters move to this interface one at a time. Binance, BingX, Bitfinex,
+/// Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, KuCoin, MEXC, OKX, Phemex
+/// and WEEX have moved.
 ///
 /// # Errors
 ///
@@ -167,6 +168,15 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
 
+        #[cfg(feature = "bitfinex")]
+        "bitfinex" => Ok(Arc::new(bitfinex::BitfinexTrader::with_config(config)?)),
+
+        #[cfg(feature = "bingx")]
+        "bingx" => Ok(Arc::new(bingx::BingxTrader::with_config(config)?)),
+
+        #[cfg(feature = "deribit")]
+        "deribit" => Ok(Arc::new(deribit::DeribitTrader::with_config(config)?)),
+
         #[cfg(feature = "weex")]
         "weex" => Ok(Arc::new(weex::WeexTrader::with_config(config)?)),
 
@@ -184,9 +194,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 /// Whether the adapter sends its requests to a test environment when asked to.
 fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
     match exchange {
-        "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex" => {
-            true
-        }
+        // Bitfinex has its test pairs on the same hosts, only those are listed then.
+        "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex"
+        | "bitfinex" => true,
         "bingx" | "kraken" | "weex" => market_type == MarketType::Swap,
         _ => false,
     }
@@ -457,28 +467,28 @@ mod tests {
         }
     }
 
+    /// The adapters with only the old interface. One that moves leaves this
+    /// list, and the test below then asks for its line in `create_exchange`.
+    const NOT_MOVED: [&str; 5] = ["bitmart", "kraken", "lbank", "ourbit", "xt"];
+
     #[test]
     fn exchanges_are_created_by_name() {
         let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
         for name in supported_exchanges() {
             match create(name) {
-                Ok(exchange) => assert_eq!(exchange.name(), name),
+                Ok(exchange) => {
+                    assert_eq!(exchange.name(), name);
+                    assert!(!NOT_MOVED.contains(&name), "{name} has moved");
+                }
                 Err(error) => {
                     assert_eq!(error.kind(), ErrorKind::Unsupported);
                     assert!(error.message().contains("create_trader"), "{error}");
+                    assert!(NOT_MOVED.contains(&name), "{name} is not created");
                 }
             }
         }
         #[cfg(feature = "bybit")]
         assert!(create("Bybit").is_ok());
-        #[cfg(feature = "binance")]
-        assert!(create("binance").is_ok());
-        #[cfg(feature = "bitget")]
-        assert!(create("bitget").is_ok());
-        #[cfg(feature = "phemex")]
-        assert!(create("phemex").is_ok());
-        #[cfg(feature = "weex")]
-        assert!(create("weex").is_ok());
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
