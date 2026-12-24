@@ -140,6 +140,8 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
     match name.as_str() {
         #[cfg(feature = "bybit")]
         "bybit" => Ok(Arc::new(bybit::BybitTrader::with_config(config)?)),
+        #[cfg(feature = "htx")]
+        "htx" => Ok(Arc::new(htx::HtxTrader::with_config(config)?)),
         #[cfg(feature = "gate")]
         "gate" => Ok(Arc::new(gate::GateTrader::with_config(config)?)),
         #[cfg(feature = "binance")]

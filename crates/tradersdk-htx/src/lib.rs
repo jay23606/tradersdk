@@ -1,14 +1,13 @@
-//! HTX (formerly Huobi) exchange adapter.
-//!
-//! This module provides trading functionality for the HTX exchange.
-//! Supports both Spot and USDT-M Futures (Swap) markets.
-//!
-//! # API Endpoints
-//! - Spot: https://api.huobi.pro
-//! - Futures: https://api.hbdm.com
-//! - WebSocket Spot: wss://api.huobi.pro/ws
-//! - WebSocket Futures: wss://api.hbdm.com/linear-swap-ws
+//! HTX for tradersdk: spot, USDT-margined and coin-margined perpetuals.
 
-mod client;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
+mod orders;
+mod trader;
+mod wire;
 
-pub use client::HtxTrader;
+pub use market_stream::MarketStreamService;
+pub use trader::HtxTrader;
