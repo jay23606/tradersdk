@@ -194,6 +194,7 @@ pub(crate) fn refusal(code: Option<i64>, message: &str) -> ExchangeError {
         _ if has("symbol: invalid") || has("pair: invalid") => ErrorKind::SymbolNotFound,
         _ if has("order") && has("not found") => ErrorKind::OrderNotFound,
         _ if has("not enough") && (has("balance") || has("margin")) => ErrorKind::InsufficientFunds,
+        _ if has("available balance is only") => ErrorKind::InsufficientFunds,
         _ if has("maintenance") => ErrorKind::Unavailable,
         _ if has("invalid order") || has("minimum size") || has("maximum size") => {
             ErrorKind::InvalidOrder

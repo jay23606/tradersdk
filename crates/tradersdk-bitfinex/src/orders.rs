@@ -303,7 +303,9 @@ fn new_order(order: &PreparedOrder, leverage: Option<u32>) -> ExchangeResult<Val
                 }
             }
         }
-        (OrderType::StopMarket, TimeInForce::GTC) => {
+        // A stop order to the market comes here as "immediate or cancel",
+        // which is what it becomes when its price is reached.
+        (OrderType::StopMarket, TimeInForce::GTC | TimeInForce::IOC) => {
             body["price"] = json!(price(order.trigger_price)?);
             "STOP"
         }
@@ -414,6 +416,8 @@ impl BitfinexTrader {
         let live = order.order_type != OrderType::Market
             && !matches!(order.time_in_force, TimeInForce::IOC | TimeInForce::FOK);
         if let Some(raw) = row[13].as_str() {
+            // An order that was just taken is open, whatever its kind.
+            let live = live || raw.starts_with("ACTIVE");
             ack.status = wire::status(raw, filled.unwrap_or_default(), live);
         }
         ack.filled = filled;
