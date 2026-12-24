@@ -123,7 +123,8 @@ struct Margin {
 /// - Orders and cancellations go over a WebSocket when it is open, see
 ///   [`connect_orders`](Exchange::connect_orders). These stay on REST: trigger
 ///   orders, entries with a take profit or a stop loss, changes of an order,
-///   cancelling all, and the cancel of a spot trigger order.
+///   cancelling all, and the cancel of an order that the WebSocket does not
+///   find, which may be a trigger order.
 #[derive(Clone)]
 pub struct KucoinTrader {
     api: Api,
@@ -489,14 +490,22 @@ impl KucoinTrader {
 
     // `path` is where the same cancel goes over HTTP.
     async fn cancel_first(&self, native: &str, id: &OrderId, path: &str) -> ExchangeResult<()> {
-        let op = match self.market_type() {
-            MarketType::Spot => "spot.cancel",
-            MarketType::Swap => "futures.cancel",
+        let futures = self.market_type() == MarketType::Swap;
+        let op = match futures {
+            true => "futures.cancel",
+            false => "spot.cancel",
         };
         let args = json!({ "symbol": native, id_field(id): id.as_str() });
-        match self.api.over_socket::<Value>(op, &args).await {
-            Some(answer) => cancelled(&answer?),
-            None => self.cancel_at(path).await,
+        let Some(answer) = self.api.over_socket::<Value>(op, &args).await else {
+            return self.cancel_at(path).await;
+        };
+        match answer.and_then(|answer| cancelled(&answer)) {
+            // It may be an untriggered stop order. HTTP cancels those too, and
+            // KuCoin does not say that the WebSocket does.
+            Err(error) if futures && error.kind() == ErrorKind::OrderNotFound => {
+                self.cancel_at(path).await
+            }
+            answer => answer,
         }
     }
 }

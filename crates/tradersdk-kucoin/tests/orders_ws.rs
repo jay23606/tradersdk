@@ -213,10 +213,16 @@ async fn a_cancel_of_nothing_is_an_error() {
     let ws = socket(done(json!({ "cancelledOrderIds": [] }))).await;
     let (server, trader) = with_socket(MarketType::Swap, &ws).await;
     let id = OrderId::Exchange("7310042".into());
+    let path = "/api/v1/orders/7310042";
+    server.on("DELETE", path, ok(json!({ "cancelledOrderIds": [] })));
     let error = trader.cancel_order(SWAP, &id).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::OrderNotFound);
-    let again = server.requests_to("DELETE", "/api/v1/orders/7310042");
-    assert!(again.is_empty());
+    assert_eq!(operations(&ws), ["futures.cancel"]);
+    // The WebSocket may not know an untriggered stop order, HTTP does.
+    assert_eq!(server.requests_to("DELETE", path).len(), 1);
+    let cancelled = json!({ "cancelledOrderIds": ["7310042"] });
+    server.on("DELETE", path, ok(cancelled));
+    trader.cancel_order(SWAP, &id).await.unwrap();
 }
 
 #[tokio::test]
