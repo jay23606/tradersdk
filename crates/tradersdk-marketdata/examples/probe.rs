@@ -30,7 +30,7 @@ fn sanity(tickers: &[tradersdk_marketdata::Ticker]) -> String {
         .filter_map(|t| {
             let (base, quote) = (t.base_vol?, t.quote_vol?);
             let measurable = t.last > 0.0 && base > 0.0 && quote > 0.0;
-            measurable.then(|| (quote / (base * t.last), t.symbol.as_str()))
+            measurable.then_some((quote / (base * t.last), t.symbol.as_str()))
         })
         .collect();
     let off: Vec<&str> = ratios

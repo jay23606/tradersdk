@@ -406,7 +406,7 @@ impl Rows<'_> {
         let (base, quote) = (read(base_path), read(quote_path));
         let (base_vol, quote_vol) = match (base, quote) {
             (Some(b), None) => (Some(b), Some(b * last)),
-            (None, Some(q)) => ((last > 0.0).then(|| q / last), Some(q)),
+            (None, Some(q)) => ((last > 0.0).then_some(q / last), Some(q)),
             both => both,
         };
         Some(Ticker {
