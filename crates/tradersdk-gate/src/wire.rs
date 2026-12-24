@@ -114,8 +114,6 @@ pub(crate) struct TickerRow {
     volume_24h_base: Option<Decimal>,
     #[serde(default, with = "num::dec_opt")]
     volume_24h_quote: Option<Decimal>,
-    #[serde(default, with = "num::dec_opt")]
-    volume_24h_settle: Option<Decimal>,
     /// Open contracts.
     #[serde(default, with = "num::dec_opt")]
     total_size: Option<Decimal>,
@@ -128,11 +126,11 @@ impl TickerRow {
             .ok_or_else(|| invalid(format!("{} has no last price", instrument.symbol)))?;
         let (volume, turnover) = match instrument.market_type {
             MarketType::Spot => (self.base_volume, self.quote_volume),
-            // Of an inverse contract the coins are what it settles in.
-            MarketType::Swap if is_inverse(instrument) => (
-                self.volume_24h.map(|v| instrument.from_contracts(v)),
-                self.volume_24h_settle,
-            ),
+            // An inverse contract is sized in dollars. Its value in the quote
+            // currency is the same number, and Gate sends none: coins are not it.
+            MarketType::Swap if is_inverse(instrument) => {
+                (self.volume_24h.map(|v| instrument.from_contracts(v)), None)
+            }
             MarketType::Swap => (self.volume_24h_base, self.volume_24h_quote),
         };
         Ok(Ticker {
@@ -161,10 +159,10 @@ impl TickerRow {
             .total_size
             .ok_or_else(|| invalid(format!("{} has no open interest", instrument.symbol)))?;
         let quantity = instrument.from_contracts(contracts);
-        let value = match is_inverse(instrument) {
-            true => Some(quantity),
-            false => nonzero(self.mark_price).map(|mark| quantity * mark),
-        };
+        // Inverse: the size is already in dollars, and Gate sends no value.
+        let value = nonzero(self.mark_price)
+            .filter(|_| !is_inverse(instrument))
+            .map(|mark| quantity * mark);
         Ok(OpenInterest {
             symbol: instrument.symbol.clone(),
             quantity,

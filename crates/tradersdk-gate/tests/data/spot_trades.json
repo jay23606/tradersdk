@@ -1,0 +1,32 @@
+[
+ {
+  "id": "244584710",
+  "create_time": "1798106384",
+  "create_time_ms": "1798106384526.603000",
+  "currency_pair": "BTC_USDT",
+  "side": "sell",
+  "amount": "0.093255",
+  "price": "48249.7",
+  "sequence_id": "244584710"
+ },
+ {
+  "id": "244584709",
+  "create_time": "1798106383",
+  "create_time_ms": "1798106383982.391000",
+  "currency_pair": "BTC_USDT",
+  "side": "buy",
+  "amount": "0.000207",
+  "price": "48249.8",
+  "sequence_id": "244584709"
+ },
+ {
+  "id": "244584708",
+  "create_time": "1798106383",
+  "create_time_ms": "1798106383452.807000",
+  "currency_pair": "BTC_USDT",
+  "side": "buy",
+  "amount": "0.451183",
+  "price": "48249.8",
+  "sequence_id": "244584708"
+ }
+]

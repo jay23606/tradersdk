@@ -127,7 +127,8 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Binance, Bitget and Bybit have moved.
+/// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate and
+/// KuCoin have moved.
 ///
 /// # Errors
 ///
@@ -139,7 +140,8 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
     match name.as_str() {
         #[cfg(feature = "bybit")]
         "bybit" => Ok(Arc::new(bybit::BybitTrader::with_config(config)?)),
-
+        #[cfg(feature = "gate")]
+        "gate" => Ok(Arc::new(gate::GateTrader::with_config(config)?)),
         #[cfg(feature = "binance")]
         "binance" => Ok(Arc::new(binance::BinanceTrader::with_config(config)?)),
 
@@ -163,7 +165,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 /// Whether the adapter sends its requests to a test environment when asked to.
 fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
     match exchange {
-        "binance" | "bitget" | "bybit" | "okx" | "deribit" | "hyperliquid" | "phemex" => true,
+        "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex" => {
+            true
+        }
         "bingx" | "kraken" => market_type == MarketType::Swap,
         _ => false,
     }
@@ -473,7 +477,7 @@ mod tests {
                 refused.push((name, market));
             }
         }
-        for name in ["gate", "kucoin", "mexc", "htx", "lbank", "xt"] {
+        for name in ["kucoin", "mexc", "htx", "lbank", "xt"] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
             }

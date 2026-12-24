@@ -507,3 +507,6 @@ async fn deliver(
 ) -> Result<(), End> {
     output.send(event).await.map_err(|_| End::Gone)
 }
+
+#[cfg(test)]
+mod tests;
