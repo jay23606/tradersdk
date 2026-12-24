@@ -39,6 +39,9 @@ const READER: Duration = Duration::from_secs(5);
 
 /// Most levels of a side of the book.
 const BOOK_DEPTH: u32 = 20;
+/// Levels of a side of the book the exchange sends often. The whole book comes
+/// only every several seconds, so it is asked for only by a deeper request.
+const FAST_DEPTH: u32 = 5;
 
 /// Reasons of a lost connection, as observers get them.
 const SEND_FAILED: &str = "subscribe_send_failed";
@@ -46,9 +49,10 @@ const LOOP_ENDED: &str = "read_or_write_loop_ended";
 
 /// Public trades and order books of Hyperliquid.
 ///
-/// Every update of a book is a whole book of at most 20 levels a side, without
-/// sequence numbers: a lost update cannot be seen, and the next one repairs the
-/// book. Events name an instrument as the exchange does: `BTC`, `PURR/USDC`,
+/// Every update of a book is a whole book, without sequence numbers: a lost
+/// update cannot be seen, and the next one repairs the book. The book has 5
+/// levels a side and comes about twice a second. A `book_depth` above 5 gives
+/// up to 20 levels, which the exchange sends only every several seconds. Events name an instrument as the exchange does: `BTC`, `PURR/USDC`,
 /// `@107`.
 ///
 /// The stream connects again by itself and then passes on the latest trades it
@@ -140,14 +144,15 @@ impl MarketStreamService {
                 topics.push(Topic::new("l2Book", &coin));
             }
         }
+        let depth = subscription
+            .book_depth
+            .unwrap_or(FAST_DEPTH)
+            .clamp(1, BOOK_DEPTH);
         let reader = output.clone();
         let stream = Stream {
             url: self.url.clone(),
             silence: self.silence,
-            depth: subscription
-                .book_depth
-                .unwrap_or(BOOK_DEPTH)
-                .clamp(1, BOOK_DEPTH) as usize,
+            depth: depth as usize,
             topics,
             output,
             connected_before: false,
@@ -439,10 +444,13 @@ impl Stream {
         let mut snapshots = HashSet::new();
         for (index, topic) in self.topics.iter().enumerate() {
             let id = format!("initial-{index}");
-            let request = json!({
+            let mut request = json!({
                 "method": "subscribe",
                 "subscription": { "type": topic.kind, "coin": topic.coin },
             });
+            if topic.kind == "l2Book" && self.depth <= FAST_DEPTH as usize {
+                request["subscription"]["fast"] = json!(true);
+            }
             let sent = socket.send(request.to_string()).await;
             sent.map_err(|_| End::Lost(SEND_FAILED))?;
             if topic.kind == "trades" {
@@ -642,5 +650,36 @@ mod tests {
         ));
         assert!(socket.connections().len() >= 2);
         task.abort();
+    }
+
+    /// The whole book comes too rarely to be what a caller gets by default.
+    #[tokio::test]
+    async fn the_frequent_book_is_asked_for_unless_more_levels_are_wanted() {
+        let server = MockHttp::start().await;
+        server.on_fn("POST", "/info", |request| {
+            let name = match request.json()["type"].as_str() {
+                Some("meta") => "meta",
+                _ => "meta_ctxs",
+            };
+            let path = format!("{}/tests/data/{name}.json", env!("CARGO_MANIFEST_DIR"));
+            Answer::text(200, std::fs::read_to_string(path).unwrap())
+        });
+        for (depth, fast) in [(None, json!(true)), (Some(20), Value::Null)] {
+            let (asked, mut frames) = mpsc::unbounded_channel();
+            let socket = MockWs::start(move |frame| {
+                let _ = asked.send(frame.clone());
+                vec![json!({ "channel": "subscriptionResponse", "data": frame })]
+            })
+            .await;
+            let stream = MarketStreamService::new(false, MarketType::Swap)
+                .with_http_url(server.url())
+                .with_ws_url(socket.url());
+            let mut wanted = MarketDataSubscription::trades_and_book(&["BTC"]);
+            (wanted.trades, wanted.book_depth) = (false, depth);
+            let (_events, task) = stream.subscribe(wanted, 16).await.unwrap();
+            let sent = tokio::time::timeout(Duration::from_secs(5), frames.recv()).await;
+            assert_eq!(sent.unwrap().unwrap()["subscription"]["fast"], fast);
+            task.abort();
+        }
     }
 }
