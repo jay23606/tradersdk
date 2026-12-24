@@ -1,0 +1,145 @@
+{
+ "ch": "market.BTC-USDT.trade.detail",
+ "ts": 1798126683734,
+ "status": "ok",
+ "data": [
+  {
+   "id": 100138616270682,
+   "ts": 1798126678087,
+   "data": [
+    {
+     "amount": 2,
+     "quantity": 0.002,
+     "trade_turnover": 98.7198,
+     "ts": 1798126678087,
+     "id": 1001386162706820000,
+     "price": 49359.9,
+     "direction": "buy",
+     "is_rpi_trade": false
+    }
+   ]
+  },
+  {
+   "id": 100138616270945,
+   "ts": 1798126678606,
+   "data": [
+    {
+     "amount": 132,
+     "quantity": 0.132,
+     "trade_turnover": 6515.4936,
+     "ts": 1798126678606,
+     "id": 1001386162709450000,
+     "price": 49359.8,
+     "direction": "sell",
+     "is_rpi_trade": false
+    }
+   ]
+  },
+  {
+   "id": 100138616273206,
+   "ts": 1798126679220,
+   "data": [
+    {
+     "amount": 132,
+     "quantity": 0.132,
+     "trade_turnover": 6515.124,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 132,
+     "quantity": 0.132,
+     "trade_turnover": 6515.124,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 132,
+     "quantity": 0.132,
+     "trade_turnover": 6515.124,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 2,
+     "quantity": 0.002,
+     "trade_turnover": 98.714,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 264,
+     "quantity": 0.264,
+     "trade_turnover": 13030.248,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 80,
+     "quantity": 0.08,
+     "trade_turnover": 3948.56,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 118,
+     "quantity": 0.118,
+     "trade_turnover": 5824.126,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 212,
+     "quantity": 0.212,
+     "trade_turnover": 10463.684,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 830,
+     "quantity": 0.83,
+     "trade_turnover": 40966.31,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    },
+    {
+     "amount": 692,
+     "quantity": 0.692,
+     "trade_turnover": 34155.044,
+     "ts": 1798126679220,
+     "id": 1001386162732060000,
+     "price": 49357,
+     "direction": "buy",
+     "is_rpi_trade": false
+    }
+   ]
+  }
+ ]
+}

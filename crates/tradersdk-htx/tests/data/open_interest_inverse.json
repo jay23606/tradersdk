@@ -1,0 +1,15 @@
+{
+ "status": "ok",
+ "data": [
+  {
+   "volume": 146401,
+   "amount": 296.51435978450195,
+   "symbol": "BTC",
+   "contract_code": "BTC-USD",
+   "trade_amount": 117.71275228205431,
+   "trade_volume": 56102,
+   "trade_turnover": 5610200
+  }
+ ],
+ "ts": 1798126685926
+}

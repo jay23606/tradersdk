@@ -1,0 +1,14 @@
+{
+ "code": 200,
+ "message": "Success",
+ "data": {
+  "amount": "1542.909",
+  "volume": "1542909",
+  "value": "76153359.513",
+  "contract_code": "BTC-USDT",
+  "trade_amount": "7196.094",
+  "trade_volume": "7196094",
+  "trade_turnover": "345243182.1646"
+ },
+ "ts": 1798126685350
+}
