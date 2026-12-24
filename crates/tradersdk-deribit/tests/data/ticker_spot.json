@@ -1,0 +1,35 @@
+{
+ "jsonrpc": "2.0",
+ "result": {
+  "timestamp": 1798139314271,
+  "state": "open",
+  "stats": {
+   "high": 47399,
+   "low": 47339,
+   "volume": 0.0003,
+   "price_change": -0.1266,
+   "volume_delayed": 0,
+   "volume_realtime": 0.0003,
+   "volume_delayed_usd": 0,
+   "volume_realtime_usd": 14.19,
+   "volume_usd": 14.19,
+   "volume_delayed_notional": 0,
+   "volume_notional": 14.2077,
+   "volume_realtime_notional": 14.2077
+  },
+  "index_price": 48471.153,
+  "instrument_name": "BTC_USDT",
+  "last_price": 47339,
+  "min_price": 47501,
+  "max_price": 49441,
+  "mark_price": 48471.153,
+  "best_ask_price": 50554,
+  "best_bid_price": 47982,
+  "best_ask_amount": 0.1,
+  "best_bid_amount": 0.1
+ },
+ "usIn": 1798139314367972,
+ "usOut": 1798139314368153,
+ "usDiff": 181,
+ "testnet": false
+}
