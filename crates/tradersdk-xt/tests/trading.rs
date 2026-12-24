@@ -264,7 +264,9 @@ async fn spot_orders_carry_what_xt_requires() {
     let spend = OrderRequest::market(SPOT, OrderSide::Buy, Amount::Quote(d("100")));
     let sell = OrderRequest::market(SPOT, OrderSide::Sell, Amount::Base(d("0.002")));
     let rest = limit(SPOT, OrderSide::Buy, "0.002", "47000.1");
-    for request in [spend, sell, rest] {
+    let spend_gtc = spend.clone().time_in_force(TimeInForce::GTC);
+    let spend_fok = spend.clone().time_in_force(TimeInForce::FOK);
+    for request in [spend, sell, rest, spend_gtc, spend_fok] {
         xt.place_order(&request).await.unwrap();
     }
     let bodies = sent(&server, SPOT_ORDER);
@@ -277,6 +279,8 @@ async fn spot_orders_carry_what_xt_requires() {
     assert!(bodies[1].get("quoteQty").is_none());
     assert_eq!(bodies[2]["type"], "LIMIT");
     assert_eq!(bodies[2]["timeInForce"], "GTC");
+    assert_eq!(bodies[3]["timeInForce"], "IOC");
+    assert_eq!(bodies[4]["timeInForce"], "FOK");
 }
 
 /// The order of the documentation of `/future/trade/v1/order/detail`: the
@@ -330,6 +334,13 @@ async fn a_refusal_shows_the_code_and_the_client_id() {
     assert_eq!(error.code(), Some("invalid_price"));
     assert_eq!(error.client_order_id(), Some("mine1234"));
     assert_eq!(sent(&server, CREATE)[0]["clientOrderId"], "mine1234");
+
+    // A code nobody knows is not a missing key.
+    let unknown = refused("something_new", "?").with_status(400);
+    server.on("POST", CREATE, unknown);
+    let error = xt.place_order(&request).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Exchange);
+    assert_eq!(error.code(), Some("something_new"));
 }
 
 /// XT cancels by its own id only.

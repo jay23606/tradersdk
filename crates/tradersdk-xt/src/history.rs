@@ -4,28 +4,22 @@ use std::collections::{HashMap, HashSet};
 
 use tradersdk_core::exchange::*;
 use tradersdk_core::models::OrderSide;
-use tradersdk_core::utils::timestamp_ms;
 
 use crate::api::Access;
 use crate::config::NAME;
 use crate::trader::XtTrader;
 use crate::wire::*;
 
-const SECOND: i64 = 1_000_000;
 const MILLI: i64 = 1_000;
 
 /// Candles of one request.
-const CANDLES: i64 = 1000;
+const CANDLES: u32 = 1000;
 const FUNDING_PAGE: usize = 100;
 /// Rows of one page of orders and trades.
 const PAGE: usize = 100;
 /// Pages of one call. A list that goes on past them is an error, so that a
 /// part of it is never taken for the whole.
 const MOST_PAGES: usize = 500;
-
-fn now_us() -> i64 {
-    timestamp_ms() * 1000
-}
 
 /// Keep the last `limit` entries of a list that is oldest first.
 pub(crate) fn newest<T>(list: &mut Vec<T>, limit: u32) {
@@ -49,63 +43,18 @@ fn too_long() -> ExchangeError {
     )
 }
 
-/// XT's name of an interval and its length.
-fn intervals(interval: Interval) -> (&'static str, i64) {
-    let minute = 60 * SECOND;
+/// XT's name of an interval.
+fn interval_name(interval: Interval) -> &'static str {
     match interval {
-        Interval::M1 => ("1m", minute),
-        Interval::M5 => ("5m", 5 * minute),
-        Interval::M15 => ("15m", 15 * minute),
-        Interval::M30 => ("30m", 30 * minute),
-        Interval::H1 => ("1h", 60 * minute),
-        Interval::H4 => ("4h", 240 * minute),
-        Interval::D1 => ("1d", 1440 * minute),
-        Interval::W1 => ("1w", 7 * 1440 * minute),
+        Interval::M1 => "1m",
+        Interval::M5 => "5m",
+        Interval::M15 => "15m",
+        Interval::M30 => "30m",
+        Interval::H1 => "1h",
+        Interval::H4 => "4h",
+        Interval::D1 => "1d",
+        Interval::W1 => "1w",
     }
-}
-
-/// Candles that open between `start` and `end`, oldest first: the last ones XT
-/// has of them, and whether earlier ones may be left.
-///
-/// XT gives only candles that have closed by `endTime`, or the one still
-/// forming when that lies ahead, so it is asked for more than the range.
-/// Contracts ignore `startTime` when there is an `endTime`.
-async fn read_candles(
-    trader: &XtTrader,
-    instrument: &Instrument,
-    (interval, length): (&str, i64),
-    start_us: Option<i64>,
-    end_us: i64,
-) -> ExchangeResult<(Vec<Candle>, bool)> {
-    // Twice, as a month may be longer than the length it goes by.
-    let asked = end_us.saturating_add(length.saturating_mul(2));
-    let mut query = vec![
-        ("symbol", instrument.native.clone()),
-        ("interval", interval.to_owned()),
-        ("limit", CANDLES.to_string()),
-        ("endTime", (asked / MILLI).to_string()),
-    ];
-    if let Some(start) = start_us {
-        query.push(("startTime", (start / MILLI).to_string()));
-    }
-    let path = match trader.is_spot() {
-        true => "/v4/public/kline",
-        false => "/future/market/v1/public/q/kline",
-    };
-    let rows: Vec<Kline> = trader.public(path, &query).await?;
-    let mut candles = rows
-        .into_iter()
-        .map(|row| row.candle(instrument))
-        .collect::<ExchangeResult<Vec<_>>>()?;
-    candles.sort_by_key(|candle| candle.open_us);
-    let more = candles.len() as i64 >= CANDLES
-        && candles
-            .first()
-            .is_some_and(|oldest| start_us.is_none_or(|start| oldest.open_us > start));
-    candles.retain(|candle| {
-        candle.open_us <= end_us && start_us.is_none_or(|start| candle.open_us >= start)
-    });
-    Ok((candles, more))
 }
 
 pub(crate) async fn candles(
@@ -115,69 +64,45 @@ pub(crate) async fn candles(
     since_us: Option<i64>,
     limit: u32,
 ) -> ExchangeResult<Vec<Candle>> {
-    let (name, length) = intervals(interval);
-    let now = now_us();
-    let wanted = limit as usize;
-    let mut found: Vec<Candle> = Vec::new();
-    let mut pages = 0;
-    let Some(since) = since_us else {
-        let mut end = now;
-        while found.len() < wanted {
-            pages += 1;
-            if pages > MOST_PAGES {
-                return Err(too_long());
-            }
-            let (mut rows, _) = read_candles(trader, instrument, (name, length), None, end).await?;
-            let Some(oldest) = rows.first().map(|candle| candle.open_us) else {
-                break;
-            };
-            rows.append(&mut found);
-            found = rows;
-            end = oldest - MILLI;
-        }
-        newest(&mut found, limit);
-        return Ok(found);
+    let path = match trader.is_spot() {
+        true => "/v4/public/kline",
+        false => "/future/market/v1/public/q/kline",
     };
-    // XT answers with the last candles of a range, so a range is no longer
-    // than what is still wanted, and it is read from its end backwards.
-    let mut start = since.max(0);
-    let mut widen = 1;
-    while found.len() < wanted && start <= now {
-        let missing = (wanted - found.len()) as i64;
-        let span = length
-            .saturating_mul(missing.min(CANDLES))
-            .saturating_mul(widen);
-        let end = start.saturating_add(span - MILLI).min(now);
-        let mut window: Vec<Candle> = Vec::new();
-        let mut before = end;
-        loop {
-            pages += 1;
-            if pages > MOST_PAGES {
-                return Err(too_long());
+    let length_ms = i64::try_from(interval.to_seconds()).unwrap_or(0) * 1000;
+    // One less in a window, see below.
+    let page = CANDLES - 1;
+    candles_from(interval, since_us, limit, CANDLES, page, |window, count| {
+        let mut query = vec![
+            ("symbol", instrument.native.clone()),
+            ("interval", interval_name(interval).to_owned()),
+        ];
+        match &window {
+            None => query.push(("limit", count.to_string())),
+            // XT answers with the last candles that have closed by `endTime`, so
+            // it is asked one candle further. When that lies ahead, the candle
+            // still forming comes on top, and it may open after the window.
+            // Contracts ignore `startTime` when there is an `endTime`.
+            Some(window) => {
+                let (start, end) = window.ms();
+                query.push(("limit", (count + 1).to_string()));
+                query.push(("startTime", start.to_string()));
+                query.push(("endTime", (end + length_ms).to_string()));
             }
-            let (mut rows, more) =
-                read_candles(trader, instrument, (name, length), Some(start), before).await?;
-            let Some(oldest) = rows.first().map(|candle| candle.open_us) else {
-                break;
-            };
-            rows.append(&mut window);
-            window = rows;
-            if !more {
-                break;
-            }
-            before = oldest - MILLI;
         }
-        // Nothing there: the market is younger than the start, so look further.
-        widen = if window.is_empty() {
-            widen.saturating_mul(2)
-        } else {
-            1
-        };
-        found.append(&mut window);
-        start = end + MILLI;
-    }
-    found.truncate(wanted);
-    Ok(found)
+        async move {
+            let rows: Vec<Kline> = trader.public(path, &query).await?;
+            let mut candles = rows
+                .into_iter()
+                .map(|row| row.candle(instrument))
+                .collect::<ExchangeResult<Vec<_>>>()?;
+            if let Some(window) = window {
+                candles
+                    .retain(|candle| (window.start_us..=window.end_us).contains(&candle.open_us));
+            }
+            Ok(candles)
+        }
+    })
+    .await
 }
 
 pub(crate) async fn funding(

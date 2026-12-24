@@ -286,6 +286,8 @@ fn decode<T: DeserializeOwned>(
             let kind = match kind_of(&code) {
                 Some(kind) => kind,
                 None if reply.is_success() => ErrorKind::Exchange,
+                // A code that is not known yet, not a missing key.
+                None if reply.status == 400 && !code.is_empty() => ErrorKind::Exchange,
                 None => by_status(reply.status),
             };
             let message = format!("{message} (HTTP {} on {path})", reply.status);

@@ -290,13 +290,26 @@ async fn candles_are_read_over_pages() {
         let all = xt.candles(symbol, Interval::H1, None, 2_500).await.unwrap();
         assert_eq!(all[0].volume, Decimal::TWO, "{market:?}");
         assert_eq!(hours(all), (0..2_500).collect::<Vec<_>>(), "{market:?}");
-        for (from, limit, to) in [(200, 1_500, 1_700), (0, 5, 5), (2_495, 10, 2_500)] {
-            let since = (first + from * HOUR) * 1000;
+        for (since, limit, from, to) in [
+            (200, 1_500, 200, 1_700),
+            (0, 5, 0, 5),
+            (2_495, 10, 2_495, 2_500),
+            // The window ends with the last closed candle, and the one still
+            // forming comes on top.
+            (1_500, 999, 1_500, 2_499),
+            // Years before the first candle.
+            (-50_000, 5, 0, 5),
+        ] {
+            let since = (first + since * HOUR) * 1000;
             let part = xt
                 .candles(symbol, Interval::H1, Some(since), limit)
                 .await
                 .unwrap();
-            assert_eq!(hours(part), (from..to).collect::<Vec<_>>(), "{market:?}");
+            assert_eq!(
+                hours(part),
+                (from..to).collect::<Vec<_>>(),
+                "{market:?} {from}"
+            );
         }
     }
 }

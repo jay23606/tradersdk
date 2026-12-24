@@ -72,7 +72,30 @@ const FUTURES_DEPTH: u32 = 500;
 /// Rows of one page when an order is looked up by its client id.
 const LOOKUP_PAGE: usize = 100;
 
-/// XT spot or USDT margined perpetual contracts.
+/// XT: the spot market, or the USDT margined perpetual contracts.
+///
+/// Clones share the connections, the request limit and the instrument list.
+///
+/// What is special about XT:
+///
+/// - Orders go over HTTP: the exchange has no WebSocket method for them. Their
+///   statuses and fills come from the private stream.
+/// - Longs and shorts of a contract are always held apart. A sell without
+///   `reduce_only` and without a position side opens a short position, a buy a
+///   long one. An order that only reduces names the position it closes.
+/// - A take profit and a stop loss go with a contract order. They leave at the
+///   market price and watch the last price. Spot orders cannot have them.
+/// - A market buy on spot is ordered in quote money, a market sell in coins.
+/// - A client id has 4 to 22 letters, digits or `_`. Contracts are cancelled and
+///   changed by the id of the exchange only, so a client id costs one more read.
+/// - [`edit_order`](Exchange::edit_order) of a contract order sends its take
+///   profit and stop loss again, so that they stay.
+/// - Cancelling all orders covers plain orders. The documentation does not say
+///   whether it covers trigger orders, which have cancel calls of their own.
+/// - The private stream may leave out the id of a contract fill. Such a fill
+///   gets an id made of its order, time, price and size, which differs from the
+///   id in [`fills`](Exchange::fills). Fills of the spot stream have no fee.
+/// - There is no test network and no history of open interest.
 #[derive(Clone)]
 pub struct XtTrader {
     api: Api,
@@ -256,11 +279,12 @@ impl XtTrader {
         body.insert("bizType".into(), json!("SPOT"));
         let time_in_force = match order.order_type {
             OrderType::Limit => tif_word(order.time_in_force),
-            // A market order takes what the book has. All or nothing unless
-            // the caller accepts a part.
+            // A market order takes what the book has. The symbols that say what
+            // they accept name GTC and IOC, so all or nothing is sent only when
+            // the caller asks for it.
             OrderType::Market => match order.time_in_force {
-                TimeInForce::IOC => "IOC",
-                _ => "FOK",
+                TimeInForce::FOK => "FOK",
+                _ => "IOC",
             },
             _ => return Err(self.unsupported("this order type")),
         };
