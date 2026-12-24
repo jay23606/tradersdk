@@ -135,7 +135,7 @@ impl OrderProtocol for Protocol {
         // says no is the last.
         let received = message.ack
             && message.data.errs.is_none()
-            && message.header.status.as_deref().is_some_and(done);
+            && message.header.status.as_deref().is_none_or(done);
         if message.request_id.is_empty() || received {
             return Incoming::Other;
         }
@@ -185,6 +185,8 @@ fn result(text: &str) -> ExchangeResult<Value> {
             let done = message.data.result.filter(|_| !message.ack);
             return done.ok_or_else(|| unreadable(&"an answer without a result"));
         }
+        // It does not say no, so the order may be there.
+        None if status.is_empty() => return Err(unreadable(&"an answer without a status")),
         None if status == "429" => refusal("TOO_MANY_REQUESTS", ""),
         None => {
             let text = format!("order connection: status {status:?}");
@@ -276,7 +278,13 @@ mod tests {
     fn only_the_last_answer_answers() {
         let echo = json!({ "result": { "req_id": "abc", "req_param": {} } });
         let answered = Incoming::Answer("abc".to_owned());
-        assert_eq!(protocol().read(&answer(true, "200", echo)), Incoming::Other);
+        assert_eq!(
+            protocol().read(&answer(true, "200", echo.clone())),
+            Incoming::Other
+        );
+        let mut bare: Value = serde_json::from_str(&answer(true, "200", echo)).unwrap();
+        bare["header"] = json!({});
+        assert_eq!(protocol().read(&bare.to_string()), Incoming::Other);
         let order = json!({ "result": { "id": "1" } });
         assert_eq!(protocol().read(&answer(false, "200", order)), answered);
         // A refusal is the last word, also when it is marked as the first.
@@ -305,6 +313,7 @@ mod tests {
             answer(true, "200", order.clone()),
             answer(false, "200", json!({ "result": { "req_id": "abc" } })),
             answer(false, "200", json!({})),
+            answer(false, "", order.clone()),
         ] {
             assert_eq!(kind(text), ErrorKind::InvalidResponse);
         }
