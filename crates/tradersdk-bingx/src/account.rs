@@ -298,3 +298,32 @@ async fn subscribe(socket: &mut WsConnection) -> ExchangeResult<()> {
         )),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use tradersdk_core::exchange::{ExchangeConfig, MarketType};
+    use tradersdk_testkit::{credentials, Answer, MockHttp};
+
+    use super::*;
+
+    /// Issue 58: a refused renewal looked like a renewed key.
+    #[tokio::test]
+    async fn a_renewal_with_an_error_code_fails() {
+        let server = MockHttp::start().await;
+        let config = ExchangeConfig::new(MarketType::Spot)
+            .credentials(credentials())
+            .http_host(server.url());
+        let trader = BingxTrader::with_config(config).unwrap();
+        let body = serde_json::json!({"code": 100001, "msg": "no such key"});
+        server.on(
+            "PUT",
+            "/openApi/user/auth/userDataStream",
+            Answer::json(body),
+        );
+        let error = trader.api.renew_listen_key("key").await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Authentication);
+        let empty = Answer::text(200, "");
+        server.on("PUT", "/openApi/user/auth/userDataStream", empty);
+        trader.api.renew_listen_key("key").await.unwrap();
+    }
+}

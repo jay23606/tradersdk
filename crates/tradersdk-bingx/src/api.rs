@@ -258,7 +258,7 @@ fn check(reply: &Reply, path: &str, mode: Mode) -> ExchangeResult<()> {
 
 /// The `Retry-After` header, or the unblock time 109429 writes into its text.
 fn retry_after(reply: &Reply, message: &str) -> Option<Duration> {
-    if let Some(seconds) = reply.header("Retry-After").and_then(|v| v.parse().ok()) {
+    if let Some(seconds) = reply.header("retry-after").and_then(|v| v.parse().ok()) {
         return Some(Duration::from_secs(seconds));
     }
     let at: i64 = message
