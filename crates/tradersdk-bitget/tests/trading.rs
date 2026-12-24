@@ -90,6 +90,9 @@ async fn an_entry_carries_its_exits_to_the_right_side_of_the_price() {
     }
 }
 
+/// The sides agree with the request vectors of ccxt (MIT),
+/// `ts/src/test/static/request/bitget.json`: in a hedged account a closing buy
+/// is sent as `sell` and `close`.
 #[tokio::test]
 async fn a_hedged_account_opens_and_closes_by_trade_side() {
     for (side, name) in [(PositionSide::Long, "buy"), (PositionSide::Short, "sell")] {
