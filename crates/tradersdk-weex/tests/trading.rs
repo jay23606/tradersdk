@@ -318,6 +318,28 @@ async fn spot_cancels_all_one_symbol_at_a_time() {
     let sent = server.requests_to("DELETE", "/api/v3/openOrders");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].field("symbol").as_deref(), Some("BTCUSDT"));
+
+    let stays = Answer::json(json!([not_done("FAILED_PRECONDITION", "busy")]));
+    server.on("DELETE", "/api/v3/openOrders", stays);
+    let error = spot.cancel_all_orders(Some(SPOT)).await.unwrap_err();
+    assert!(error.message().contains("77"), "{error}");
+}
+
+#[tokio::test]
+async fn a_lost_change_names_the_new_order() {
+    let (server, spot) = weex(MarketType::Spot).await;
+    server.on("GET", SPOT_ORDER, Answer::json(spot_order("1", "NEW")));
+    let path = "/api/v3/order/cancelReplace";
+    server.on("POST", path, Answer::Drop);
+    let id = OrderId::Exchange("1".into());
+    let error = spot
+        .edit_order(SPOT, &id, None, Some(d("50000")))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown, "{error}");
+    let sent = only_body(&server, path);
+    assert_eq!(error.client_order_id(), sent["newClientOrderId"].as_str());
+    assert!(error.client_order_id().is_some());
 }
 
 fn held(side: &str, size: &str) -> Value {

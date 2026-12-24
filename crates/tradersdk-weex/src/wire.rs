@@ -466,7 +466,7 @@ fn status(text: &str, filled: Decimal) -> OrderStatus {
     };
     match text {
         // A cancel that is under way has not happened yet.
-        "NEW" | "PENDING" | "UNTRIGGERED" | "CANCELING" => open,
+        "NEW" | "PENDING" | "UNTRIGGERED" | "UNACTIVATED" | "CANCELING" => open,
         "PARTIALLY_FILLED" => OrderStatus::PartiallyFilled,
         "FILLED" => OrderStatus::Filled,
         "CANCELED" | "CANCELLED" => OrderStatus::Cancelled,

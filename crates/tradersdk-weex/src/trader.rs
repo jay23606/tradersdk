@@ -76,7 +76,11 @@ const SWAP: Capabilities = SIM.with(&[Capability::AccountEvents]);
 /// - A sell without `reduce_only` and without a position side opens a short
 ///   position, a buy a long one.
 /// - [`edit_order`](Exchange::edit_order) exists on spot only, for plain limit
-///   orders. It puts a new order in the place of the old one.
+///   orders. It puts a new order in the place of the old one, with the same time
+///   in force. The exchange refuses it for an order with a take profit or a stop
+///   loss. The error of a lost answer has the client id of the new order.
+/// - Cancelling all orders covers trigger orders on the futures market. For spot
+///   the documentation does not say whether they are cancelled too.
 /// - Whether positions are held apart for both sides cannot be changed through
 ///   the API.
 /// - The test network is the futures market only, without streams.
@@ -248,8 +252,9 @@ impl WeexTrader {
     }
 
     /// Cancel every order a list of contracts names, and fail if one stays.
-    async fn cancel_contracts(&self, path: &str, scope: &str) -> ExchangeResult<()> {
-        let rows: Vec<Value> = self.api.delete(path, scope, 10).await?;
+    /// Cancel all orders of a scope. An error names the ones that stay.
+    async fn cancel_scope(&self, path: &str, scope: &str) -> ExchangeResult<()> {
+        let rows: Vec<Value> = self.api.delete(path, scope, 5).await?;
         let mut failed = Vec::new();
         let mut first = None;
         for row in wire::rows::<Answered>(rows, path)? {
@@ -860,8 +865,11 @@ impl Exchange for WeexTrader {
             "newClientOrderId": client_order_id,
         });
         let path = "/api/v3/order/cancelReplace";
-        let answer: Answered = self.api.post(path, &body, 1).await?;
-        let answer = answer.accepted(path)?;
+        let sent: ExchangeResult<Answered> = self.api.post(path, &body, 1).await;
+        // After a lost answer the new order can be looked up by its id.
+        let answer = sent
+            .and_then(|answer| answer.accepted(path))
+            .map_err(|error| error.with_client_order_id(&client_order_id))?;
         EditAck::replaced(NAME, answer.order_id, Some(client_order_id))
     }
 
@@ -906,12 +914,8 @@ impl Exchange for WeexTrader {
         if self.swap() {
             // Both are asked, so that a failure of one leaves no orders of the
             // other in the market.
-            let plain = self
-                .cancel_contracts("/capi/v3/allOpenOrders", &scope)
-                .await;
-            let waiting = self
-                .cancel_contracts("/capi/v3/algoOpenOrders", &scope)
-                .await;
+            let plain = self.cancel_scope("/capi/v3/allOpenOrders", &scope).await;
+            let waiting = self.cancel_scope("/capi/v3/algoOpenOrders", &scope).await;
             return plain.and(waiting);
         }
         // Spot cancels one symbol at a time.
@@ -923,11 +927,10 @@ impl Exchange for WeexTrader {
                 symbols.collect()
             }
         };
-        let path = "/api/v3/openOrders";
         let mut outcome = Ok(());
         for scope in scopes {
-            let sent: ExchangeResult<Vec<Value>> = self.api.delete(path, &scope, 1).await;
-            outcome = outcome.and(sent.map(drop));
+            let cancelled = self.cancel_scope("/api/v3/openOrders", &scope).await;
+            outcome = outcome.and(cancelled);
         }
         outcome
     }
