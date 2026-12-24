@@ -64,6 +64,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 - Oldest first, at most `limit` entries, as many pages as this takes.
 - With `since_us`: the first `limit` entries from that moment on. Most exchanges answer with the newest entries of a period; `history_from` finds the oldest ones. In the `Part` it asks for, `complete` is `false` as soon as anything was left out, also what you cut off yourself.
+- Candles go through `candles_from`. It asks only for windows that hold no more candles than an answer, and finds the first candle of a market when the start lies years before it. Check with the live exchange what it answers to a start long before the listing: some send candles of another time.
 - Without `since_us`: the newest `limit` entries of the period that the exchange looks back by default.
 - An order, position or fill that cannot be read is an error. A missing one is money that nobody watches.
 - When a list exists by settlement coin or kind of order only, ask for each and join them.

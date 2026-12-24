@@ -7,7 +7,9 @@
 use std::future::Future;
 use std::time::Duration;
 
+use super::{Candle, Interval};
 use crate::error::ExchangeResult;
+use crate::utils::timestamp_us;
 
 /// A stretch of time in microseconds, both ends included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,9 +140,102 @@ where
     Ok((low < steps).then_some(since_us + low * step))
 }
 
+/// Candles since a moment, or the newest ones, oldest first.
+///
+/// `fetch` reads the candles that open inside a window, at most as many as the
+/// number says, and without a window the newest ones. An answer holds up to
+/// `newest` candles without a window and up to `page` with one. No window is
+/// longer than `page` candles, so an answer is always whole. Exchanges leave
+/// candles out without a word when a window holds more of them.
+///
+/// Years before the first candle cost about twenty requests, see
+/// [`first_filled`].
+pub async fn candles_from<F, R>(
+    interval: Interval,
+    since_us: Option<i64>,
+    limit: u32,
+    newest: u32,
+    page: u32,
+    fetch: F,
+) -> ExchangeResult<Vec<Candle>>
+where
+    F: Fn(Option<Window>, u32) -> R,
+    R: Future<Output = ExchangeResult<Vec<Candle>>>,
+{
+    let opened = |candle: &Candle| candle.open_us;
+    let last = |mut candles: Vec<Candle>| {
+        candles.sort_by_key(opened);
+        let extra = candles.len().saturating_sub(limit as usize);
+        candles.drain(..extra);
+        candles
+    };
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    if since_us.is_none() && limit <= newest {
+        return Ok(last(fetch(None, limit).await?));
+    }
+    let length = i64::try_from(interval.to_seconds()).unwrap_or(i64::MAX / 1_000_000) * 1_000_000;
+    let longest = length.saturating_mul(page.max(1).into());
+    let window = |start_us: i64, until_us: i64| Window {
+        start_us,
+        end_us: start_us.saturating_add(longest - 1).min(until_us),
+    };
+    let mut until = timestamp_us();
+    // One more than asked for: the oldest of them opened before the start.
+    let (mut since, wanted) = match since_us {
+        Some(since) => (since, limit),
+        None => (
+            until.saturating_sub(length.saturating_mul(limit.into())),
+            limit.saturating_add(1),
+        ),
+    };
+    if since > until {
+        return Ok(Vec::new());
+    }
+    let first = window(since, until);
+    let mut ready = Some(fetch(Some(first), page).await?);
+    if ready.as_ref().is_some_and(Vec::is_empty) && first.end_us < until {
+        // The history begins later. Up to its last candle no page is empty.
+        let Some(newest) = fetch(None, 1).await?.iter().map(opened).max() else {
+            return Ok(Vec::new());
+        };
+        until = newest;
+        let step = Duration::from_micros(length.unsigned_abs());
+        let filled = |start| {
+            let found = fetch(Some(window(start, until)), 1);
+            async move { Ok(!found.await?.is_empty()) }
+        };
+        let Some(start) = first_filled(since, until, step, filled).await? else {
+            return Ok(Vec::new());
+        };
+        since = start;
+        ready = None;
+    }
+    let longest = Duration::from_micros(longest.unsigned_abs());
+    let found = history_from(since, until, longest, wanted, opened, |window| {
+        let ready = ready.take();
+        let page = ready.is_none().then(|| fetch(Some(window), page));
+        async move {
+            let mut entries = match page {
+                Some(page) => page.await?,
+                None => ready.unwrap_or_default(),
+            };
+            entries.sort_by_key(opened);
+            Ok(Part {
+                entries,
+                complete: true,
+            })
+        }
+    })
+    .await?;
+    Ok(last(found))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_decimal::Decimal;
     use std::sync::Mutex;
 
     /// An exchange with entries at these moments and pages of `page` entries.
@@ -231,6 +326,82 @@ mod tests {
             assert_eq!(found, expected, "{first}");
             assert!(*asked.lock().unwrap() <= 17, "{first}");
         }
+    }
+
+    const MINUTE: i64 = 60_000_000;
+
+    /// An exchange with a candle a minute from `first` on. An answer holds 20
+    /// candles, 50 without a window. Returns the opening times and the number
+    /// of requests.
+    async fn minutes(first: i64, since: Option<i64>, limit: u32) -> (Vec<i64>, usize) {
+        let asked = Mutex::new(0);
+        let now = timestamp_us();
+        let candle = |open_us| Candle {
+            open_us,
+            open: Decimal::ONE,
+            high: Decimal::ONE,
+            low: Decimal::ONE,
+            close: Decimal::ONE,
+            volume: Decimal::ONE,
+            turnover: None,
+        };
+        let found = candles_from(Interval::M1, since, limit, 50, 20, |window, most| {
+            *asked.lock().unwrap() += 1;
+            let (start, end, page) = match window {
+                Some(window) => (window.start_us, window.end_us, 20),
+                None => (first, now, 50),
+            };
+            assert!(most <= page, "{most} candles");
+            assert!(window.is_none_or(|_| end - start < 20 * MINUTE));
+            let start = start.max(first).div_euclid(MINUTE)
+                + i64::from(start.max(first).rem_euclid(MINUTE) > 0);
+            let end = end.min(now).div_euclid(MINUTE);
+            // Newest first, as many exchanges answer.
+            let candles = (start..=end)
+                .rev()
+                .take(most as usize)
+                .map(|minute| candle(minute * MINUTE))
+                .collect();
+            async move { Ok(candles) }
+        })
+        .await
+        .unwrap();
+        let times = found.iter().map(|candle| candle.open_us).collect();
+        (times, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn candles_come_oldest_first_and_without_holes() {
+        let year = 365 * 24 * 60 * MINUTE;
+        let last = timestamp_us().div_euclid(MINUTE) * MINUTE;
+        let first = last - year;
+        let row = |from: i64, count: i64| (0..count).map(|i| from + i * MINUTE).collect::<Vec<_>>();
+        // The newest ones, in one request and in several.
+        let (found, asked) = minutes(first, None, 50).await;
+        assert_eq!((found.len(), asked), (50, 1));
+        assert!(found.windows(2).all(|pair| pair[1] - pair[0] == MINUTE));
+        let (found, asked) = minutes(first, None, 130).await;
+        assert_eq!(found.len(), 130);
+        assert!(*found.last().unwrap() >= last);
+        assert!(found.windows(2).all(|pair| pair[1] - pair[0] == MINUTE));
+        assert!(asked <= 8, "{asked} requests");
+        // From a moment inside the history, and from one between two candles.
+        assert_eq!(
+            minutes(first, Some(first + 90 * MINUTE), 45).await,
+            (row(first + 90 * MINUTE, 45), 3)
+        );
+        assert_eq!(
+            minutes(first, Some(first + 1), 5).await.0,
+            row(first + MINUTE, 5)
+        );
+        // From ten years before the first candle.
+        let (found, asked) = minutes(first, Some(first - 10 * year), 45).await;
+        assert_eq!(found, row(first, 45));
+        assert!(asked < 35, "{asked} requests");
+        // Nothing yet, nothing wanted.
+        assert!(minutes(last + year, Some(first), 5).await.0.is_empty());
+        assert_eq!(minutes(first, Some(last + year), 5).await, (vec![], 0));
+        assert_eq!(minutes(first, None, 0).await, (vec![], 0));
     }
 
     #[test]
