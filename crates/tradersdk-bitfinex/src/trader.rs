@@ -69,7 +69,8 @@ const SWAP: Capabilities = SPOT.with(&[
 /// - There is no time request, so [`server_time_us`](Exchange::server_time_us)
 ///   is the time of the last perpetual status, up to a few seconds old.
 /// - A client order id is a number, unique for a UTC day.
-/// - An order can carry a stop loss, but not a take profit.
+/// - There are no take-profit orders. A stop loss is an order of its own: that
+///   of an entry is sent right after it.
 /// - Closed orders are kept for two weeks. There are no four hour candles, and
 ///   the history of the open interest is not offered here.
 /// - Funding rates come from records of every minute. One request holds about

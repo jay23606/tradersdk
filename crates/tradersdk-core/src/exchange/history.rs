@@ -105,6 +105,39 @@ where
     Ok(found)
 }
 
+/// The first moment since which there are entries, in steps from `since_us`.
+///
+/// Exchanges keep some histories for a limited time. Walking through the empty
+/// years before them takes thousands of requests, and this search about twenty.
+/// `filled` says whether the page that begins at a moment has entries. That has
+/// to hold for every page from the first entry up to `until_us`. `None` when no
+/// page has any.
+pub async fn first_filled<F, R>(
+    since_us: i64,
+    until_us: i64,
+    step: Duration,
+    mut filled: F,
+) -> ExchangeResult<Option<i64>>
+where
+    F: FnMut(i64) -> R,
+    R: Future<Output = ExchangeResult<bool>>,
+{
+    if since_us > until_us {
+        return Ok(None);
+    }
+    let step = i64::try_from(step.as_micros()).unwrap_or(i64::MAX).max(1);
+    let steps = until_us.saturating_sub(since_us) / step + 1;
+    let (mut low, mut high) = (0, steps);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        match filled(since_us + middle * step).await? {
+            true => high = middle,
+            false => low = middle + 1,
+        }
+    }
+    Ok((low < steps).then_some(since_us + low * step))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +209,28 @@ mod tests {
         assert_eq!(read(&[1, 2], 10, 0, 0).await, (vec![], vec![]));
         assert_eq!(read(&[1, 2], 10, 1_000_000_001, 5).await, (vec![], vec![]));
         assert_eq!(read(&[1, 2, 3], 10, 2, 1).await.0, [2]);
+    }
+
+    #[tokio::test]
+    async fn the_first_page_with_entries_is_searched() {
+        let step = Duration::from_micros(10);
+        for (first, since, expected) in [
+            (0, 5, Some(5)),
+            (123_456, 5, Some(123_455)),
+            (999_995, 5, Some(999_995)),
+            (2_000_000, 5, None),
+            (0, 1_000_001, None),
+        ] {
+            let asked = Mutex::new(0);
+            let found = first_filled(since, 1_000_000, step, |start| {
+                *asked.lock().unwrap() += 1;
+                async move { Ok(start + 9 >= first) }
+            })
+            .await
+            .unwrap();
+            assert_eq!(found, expected, "{first}");
+            assert!(*asked.lock().unwrap() <= 17, "{first}");
+        }
     }
 
     #[test]

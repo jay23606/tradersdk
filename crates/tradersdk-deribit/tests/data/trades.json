@@ -1,0 +1,87 @@
+{
+ "jsonrpc": "2.0",
+ "result": {
+  "trades": [
+   {
+    "timestamp": 1798139322544,
+    "price": 48417.5,
+    "direction": "buy",
+    "index_price": 48428.64,
+    "instrument_name": "BTC-PERPETUAL",
+    "trade_seq": 348234422,
+    "amount": 1740,
+    "mark_price": 48429.73,
+    "tick_direction": 1,
+    "starbase_match_id": 261933121065201660,
+    "trade_id": "497498424",
+    "contracts": 174,
+    "starbase_timestamp": 1798139322544160300
+   },
+   {
+    "timestamp": 1798139322544,
+    "price": 48417.5,
+    "direction": "buy",
+    "index_price": 48428.64,
+    "instrument_name": "BTC-PERPETUAL",
+    "trade_seq": 348234421,
+    "amount": 6060,
+    "mark_price": 48429.73,
+    "tick_direction": 1,
+    "starbase_match_id": 261933121065201660,
+    "trade_id": "497498423",
+    "contracts": 606,
+    "starbase_timestamp": 1798139322544160300
+   },
+   {
+    "timestamp": 1798139322540,
+    "price": 48417.5,
+    "direction": "buy",
+    "index_price": 48428.64,
+    "instrument_name": "BTC-PERPETUAL",
+    "trade_seq": 348234420,
+    "amount": 7800,
+    "mark_price": 48429.73,
+    "tick_direction": 0,
+    "starbase_match_id": 261933121048424450,
+    "trade_id": "497498422",
+    "contracts": 780,
+    "starbase_timestamp": 1798139322540688000
+   },
+   {
+    "timestamp": 1798139322536,
+    "price": 48416,
+    "direction": "buy",
+    "index_price": 48428.64,
+    "instrument_name": "BTC-PERPETUAL",
+    "trade_seq": 348234419,
+    "amount": 110,
+    "mark_price": 48429.73,
+    "tick_direction": 1,
+    "starbase_match_id": 261933121031647230,
+    "trade_id": "497498421",
+    "contracts": 11,
+    "starbase_timestamp": 1798139322536711200
+   },
+   {
+    "timestamp": 1798139322531,
+    "price": 48416,
+    "direction": "buy",
+    "index_price": 48428.64,
+    "instrument_name": "BTC-PERPETUAL",
+    "trade_seq": 348234418,
+    "amount": 6800,
+    "mark_price": 48429.73,
+    "tick_direction": 0,
+    "starbase_match_id": 261933121010675700,
+    "trade_id": "497498420",
+    "contracts": 680,
+    "starbase_timestamp": 1798139322531801000
+   }
+  ],
+  "has_more": true
+ },
+ "usIn": 1798139322556527,
+ "usOut": 1798139322557028,
+ "usDiff": 501,
+ "testnet": false
+}

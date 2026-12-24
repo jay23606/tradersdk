@@ -1,0 +1,87 @@
+{
+ "jsonrpc": "2.0",
+ "result": {
+  "trades": [
+   {
+    "timestamp": 1798139323884,
+    "price": 48415.6,
+    "direction": "buy",
+    "index_price": 48417.97,
+    "instrument_name": "BTC_USDC-PERPETUAL",
+    "trade_seq": 60937930,
+    "amount": 0.2529,
+    "mark_price": 48419.79,
+    "tick_direction": 0,
+    "starbase_match_id": 261933126685569020,
+    "trade_id": "USDC-199490086",
+    "contracts": 2529,
+    "starbase_timestamp": 1798139323884008700
+   },
+   {
+    "timestamp": 1798139323680,
+    "price": 48415.4,
+    "direction": "sell",
+    "index_price": 48417.97,
+    "instrument_name": "BTC_USDC-PERPETUAL",
+    "trade_seq": 60937929,
+    "amount": 0.0768,
+    "mark_price": 48419.79,
+    "tick_direction": 0,
+    "starbase_match_id": 261933125829931000,
+    "trade_id": "USDC-199490084",
+    "contracts": 768,
+    "starbase_timestamp": 1798139323680466200
+   },
+   {
+    "timestamp": 1798139322931,
+    "price": 48413,
+    "direction": "sell",
+    "index_price": 48428.64,
+    "instrument_name": "BTC_USDC-PERPETUAL",
+    "trade_seq": 60937928,
+    "amount": 0.1452,
+    "mark_price": 48430.6,
+    "tick_direction": 3,
+    "starbase_match_id": 261933122688397300,
+    "trade_id": "USDC-199490083",
+    "contracts": 1452,
+    "starbase_timestamp": 1798139322931720400
+   },
+   {
+    "timestamp": 1798139322931,
+    "price": 48413,
+    "direction": "sell",
+    "index_price": 48428.64,
+    "instrument_name": "BTC_USDC-PERPETUAL",
+    "trade_seq": 60937927,
+    "amount": 0.1077,
+    "mark_price": 48430.6,
+    "tick_direction": 2,
+    "starbase_match_id": 261933122688397300,
+    "trade_id": "USDC-199490082",
+    "contracts": 1077,
+    "starbase_timestamp": 1798139322931720400
+   },
+   {
+    "timestamp": 1798139322550,
+    "price": 48417.5,
+    "direction": "buy",
+    "index_price": 48428.64,
+    "instrument_name": "BTC_USDC-PERPETUAL",
+    "trade_seq": 60937926,
+    "amount": 0.188,
+    "mark_price": 48430.6,
+    "tick_direction": 0,
+    "starbase_match_id": 261933121090367500,
+    "trade_id": "USDC-199490074",
+    "contracts": 1880,
+    "starbase_timestamp": 1798139322550736000
+   }
+  ],
+  "has_more": true
+ },
+ "usIn": 1798139324177929,
+ "usOut": 1798139324178300,
+ "usDiff": 371,
+ "testnet": false
+}
