@@ -50,8 +50,8 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 | Bitfinex | Bitmart | LBank | Phemex |
 | XT | WEEX | Ourbit | |
 
-`testnet: true` works for Binance, Bitget, Bybit, OKX, Deribit, Hyperliquid and Phemex, and for
-swaps on BingX and Kraken. Elsewhere `create_trader` returns an error, so an order meant
+`testnet: true` works for Binance, Bitget, Bybit, Gate, OKX, Deribit, Hyperliquid and Phemex, and
+for swaps on BingX and Kraken. Elsewhere `create_trader` returns an error, so an order meant
 for a test never reaches the real market.
 
 What only one adapter has, such as its stream types, is in its own module:
@@ -111,15 +111,15 @@ pub trait ExchangeTrader: Send + Sync {
 KuCoin the take profit and the stop loss are part of that order. On Binance they are two
 reduce-only orders right after it, and when one of them is refused, `error` of the result
 says why. On Phemex they are set right after it, and a failure to set them is only
-logged. **The other adapters ignore
-`tp_percent` and `sl_percent` for now:** place the stop loss yourself, or use the new
-trait below, which refuses what it cannot do.
+logged. On Gate an entry with one of them is refused, and nothing is sent. **The other
+adapters ignore `tp_percent` and `sl_percent` for now:** place the stop loss yourself, or
+use the new trait below, which refuses what it cannot do.
 
 ## The new trait: `Exchange`
 
-`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance, Bitget, Bybit and KuCoin have moved. For the others `create_exchange` returns `Unsupported`.
+`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance, Bitget, Bybit, Gate and KuCoin have moved. For the others `create_exchange` returns `Unsupported`.
 
-Orders and account events of these adapters are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [Bitget](https://github.com/suenot/tradersdk/issues/115), [Bybit](https://github.com/suenot/tradersdk/issues/109), [KuCoin](https://github.com/suenot/tradersdk/issues/118)): start on the test network, then with small sizes. KuCoin has no test network, so start there with the smallest size. Public data and live streams are checked on the real exchanges. The Bitget adapter needs a classic account, not a unified one.
+Orders and account events of these adapters are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [Bitget](https://github.com/suenot/tradersdk/issues/115), [Bybit](https://github.com/suenot/tradersdk/issues/109), [Gate](https://github.com/suenot/tradersdk/issues/128), [KuCoin](https://github.com/suenot/tradersdk/issues/118)): start on the test network, then with small sizes. KuCoin has no test network, so start there with the smallest size. Public data and live streams are checked on the real exchanges. The Bitget adapter needs a classic account, not a unified one.
 
 ```rust
 use tradersdk::exchange::{Amount, Exchange, ExchangeConfig, ExitTrigger, OrderRequest};

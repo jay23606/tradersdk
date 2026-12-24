@@ -3,17 +3,24 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: bitget 0.2.0, kucoin 0.2.0.
+Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0.
 ### Added
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
 - Bitget: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 500 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#85)
 - Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
+- `create_exchange("gate", ..)`: spot pairs and perpetuals settled in USDT, BTC and USD1, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, leverage, margin mode, position mode and an account stream with orders and fills. Trigger orders are not offered: at Gate they carry no client order id, so one whose answer is lost could not be found again. Not run on a real account yet: #128. (#26, #27)
+- Gate: `testnet: true` sends every request to the test network. Before, `create_trader` refused it. (#28)
 - `create_exchange("kucoin", ..)`: spot pairs and perpetual futures in USDT, USDC and coins, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits on spot, leverage, margin mode, position mode and an account stream with orders and fills. Not run on a real account yet: #118. (#32, #33)
 - KuCoin: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. Without keys a spot book starts from the best 100 levels, because KuCoin gives the full one to signed requests only. (#86)
 ### Changed
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
 - Bitget: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#29)
+- Gate: an entry with a take profit or a stop loss is refused. Before, both were ignored, and the position stayed without a stop. (#26)
+- Gate: an entry is not sent when the leverage cannot be set. (#26)
+- Gate: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#26)
+- Gate: orders go over REST until #127 brings them back to the WebSocket. (#26)
+- Gate: `MarketStreamService` starts a book from the WebSocket and not from a REST request. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#28)
 - KuCoin: a take profit and a stop loss travel with the futures entry. Before, both were ignored. (#32)
 - KuCoin: an entry is not sent when the leverage cannot be applied. (#32)
 - KuCoin: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#32)
@@ -21,6 +28,7 @@ Crate versions: bitget 0.2.0, kucoin 0.2.0.
 - KuCoin: requests are signed for API keys of version 3. For an older key use `KucoinTrader::with_key_version("2")`. (#34)
 ### Removed
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
+- `tradersdk-gate`: `GateTraderLegacy`, `RestService`, `UserDataService`, `WsTradingService` and the config, helper and model modules. Use `GateTrader` and `MarketStreamService`.
 - `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
 ### Fixed
 - A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
@@ -31,6 +39,16 @@ Crate versions: bitget 0.2.0, kucoin 0.2.0.
 - Bitget: order updates have the size, the price and the fill. Before, they were zero. (#29)
 - Bitget: the total and the free balance were swapped, and an error was read as zero. (#30)
 - Bitget: the sign-in message with the key and the passphrase no longer goes to the debug log. (#31)
+- Gate: orders, changes and cancellations. Gate refused all of them, because they were sent without a sign-in and in a wrong format. (#26)
+- Gate: a contract size in coins is converted to contracts. Before, 5 BTC was sent as 5 contracts, which is 0.0005 BTC. (#26)
+- Gate: a spot market buy is sent in the quote currency, as Gate reads it. (#26)
+- Gate: orders have their real status and filled size, both when asked for and in the order stream. Before, every order looked new. (#26, #28)
+- Gate: `close_position` closes the side of a hedged account that is open, and a close that was not filled is no longer reported as done. (#26)
+- Gate: private requests are signed as Gate asks. Before, the balance, the order status and the leverage were refused. (#28)
+- Gate: futures balances, order books, the ticker and the open interest are read, with sizes in coins. (#27)
+- Gate: symbols with other quotes than USDT are read correctly. (#27)
+- Gate: a missing price is an error. Before, it was zero, and an entry was sized with it. (#27)
+- Gate: the key and the signature of an order no longer go to the debug log. (#28)
 - KuCoin: a futures size in coins is converted to contracts. Before, 1000 DOGE was sent as 1000 contracts, which is 100,000 DOGE. (#32)
 - KuCoin: `testnet: true` no longer sends orders to the real market. KuCoin has no test environment, so every call is refused. (#32)
 - KuCoin: `set_leverage` sets the leverage. Before, it changed the risk limit. (#32)

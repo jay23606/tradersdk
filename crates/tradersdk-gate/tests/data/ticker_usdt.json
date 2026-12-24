@@ -1,0 +1,25 @@
+[
+ {
+  "last": "48222.5",
+  "low_24h": "46106.9",
+  "high_24h": "48345.7",
+  "volume_24h": "648157565",
+  "change_percentage": "2.54",
+  "change_price": "1194.6",
+  "funding_rate_indicative": "0.0001",
+  "index_price": "48244.39",
+  "volume_24h_base": "64815",
+  "volume_24h_quote": "3059110447",
+  "contract": "BTC_USDT",
+  "volume_24h_settle": "3059110447",
+  "funding_rate": "0.0001",
+  "mark_price": "48223.88",
+  "total_size": "867400186",
+  "highest_bid": "48228.3",
+  "highest_size": "94228",
+  "lowest_ask": "48228.4",
+  "lowest_size": "45731",
+  "quanto_multiplier": "0.0001",
+  "cur_time": 1798106408507
+ }
+]

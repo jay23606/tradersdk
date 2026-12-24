@@ -1,0 +1,15 @@
+[
+ {
+  "currency_pair": "BTC_USDT",
+  "last": "48249.7",
+  "lowest_ask": "48249.8",
+  "lowest_size": "1.169561",
+  "highest_bid": "48249.7",
+  "highest_size": "1.990038",
+  "change_percentage": "2.27",
+  "base_volume": "16027.26767",
+  "quote_volume": "756790723.4645332",
+  "high_24h": "48355.3",
+  "low_24h": "46136.3"
+ }
+]
