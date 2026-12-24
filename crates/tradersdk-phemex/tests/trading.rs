@@ -260,11 +260,18 @@ async fn every_order_gets_its_own_id() {
 #[tokio::test]
 async fn a_business_error_fails_the_order() {
     let (server, phemex) = phemex(MarketType::Swap).await;
-    let data = json!({"bizError": 11003, "orderID": "0", "ordStatus": "Rejected"});
-    server.on("POST", "/g-orders", ok(data));
     let request = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(d("0.01")));
-    let error = phemex.place_order(&request).await.unwrap_err();
-    assert_eq!(error.code(), Some("11003"));
+    for (code, kind) in [
+        (11003, ErrorKind::InsufficientFunds),
+        // A code that no list names.
+        (11999, ErrorKind::OrderRejected),
+    ] {
+        let data = json!({"bizError": code, "orderID": "0", "ordStatus": "Rejected"});
+        server.on("POST", "/g-orders", ok(data));
+        let error = phemex.place_order(&request).await.unwrap_err();
+        assert_eq!(error.kind(), kind);
+        assert_eq!(error.code(), Some(code.to_string().as_str()));
+    }
 }
 
 /// Inverse contracts are sized in the quote currency here, and sent as a count

@@ -32,7 +32,8 @@ async fn server(market: MarketType, refused: &'static str) -> Server {
             Some("server.ping") if quiet.load(Ordering::SeqCst) => Vec::new(),
             Some("server.ping") => vec![json!({"error": null, "id": id, "result": "pong"})],
             Some(method) if method == refused => {
-                let error = json!({"code": 6012, "message": "invalid login token"});
+                // A code that no list names.
+                let error = json!({"code": 6999, "message": "refused"});
                 vec![json!({"error": error, "id": id, "result": null})]
             }
             _ => vec![json!({"error": null, "id": id, "result": {"status": "success"}})],

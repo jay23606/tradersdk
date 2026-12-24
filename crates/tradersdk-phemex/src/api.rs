@@ -183,21 +183,35 @@ fn kind(code: i64) -> ErrorKind {
         401 | 6012 => ErrorKind::Authentication,
         403 | 11022 => ErrorKind::PermissionDenied,
         429 => ErrorKind::RateLimited,
+        // The matching engine was not reached, or an HTTP status as a code.
+        11107 | 500..=599 => ErrorKind::Unavailable,
         10002 => ErrorKind::OrderNotFound,
-        11001
-        | 11003
-        | 11005
-        | 11010
-        | 11095..=11097
-        | 11100
-        | 11101
-        | 11105
-        | 11106
-        | 116
-        | 117 => ErrorKind::InsufficientFunds,
-        11027 | 11028 => ErrorKind::SymbolNotFound,
-        11053..=11058 | 11111 | 11114 | 11115 => ErrorKind::InvalidOrder,
-        _ => ErrorKind::OrderRejected,
+        11001 | 11003 | 11005 | 11010 | 11082 | 11100 | 11101 | 11105 | 11106 | 116 | 117 => {
+            ErrorKind::InsufficientFunds
+        }
+        11006 | 11013 | 11017 | 11057 | 11059 => ErrorKind::PositionNotFound,
+        11027 | 11028 | 11070 => ErrorKind::SymbolNotFound,
+        11053..=11056 | 11058 | 11111 | 11114 | 11115 => ErrorKind::InvalidOrder,
+        100
+        | 101
+        | 10001
+        | 10003..=10005
+        | 11011
+        | 11012
+        | 11014
+        | 11015
+        | 11023
+        | 11024
+        | 11031..=11052
+        | 11060..=11068
+        | 11071
+        | 11074..=11081
+        | 11083..=11096
+        | 11108..=11110
+        | 11112
+        | 11116..=11150
+        | 19999 => ErrorKind::OrderRejected,
+        _ => ErrorKind::Exchange,
     }
 }
 
@@ -257,5 +271,9 @@ mod tests {
         assert_eq!(kind(11001), ErrorKind::InsufficientFunds);
         assert_eq!(kind(6012), ErrorKind::Authentication);
         assert_eq!(kind(11011), ErrorKind::OrderRejected);
+        assert_eq!(kind(11095), ErrorKind::OrderRejected);
+        assert_eq!(kind(11107), ErrorKind::Unavailable);
+        // A code that no list names says nothing about an order.
+        assert_eq!(kind(30000), ErrorKind::Exchange);
     }
 }

@@ -214,6 +214,24 @@ async fn a_broken_book_is_asked_for_again() {
     }
 }
 
+/// A book that cannot be asked for again does not end the stream.
+#[tokio::test]
+async fn a_refused_repair_connects_again() {
+    let server = server("orderbook_p.unsubscribe").await;
+    let mut events = subscribed(&server, MarketType::Swap, SWAP, None).await;
+    server.1.push(linear("snapshot", 100, "99", "101"));
+    book(&mut events).await;
+    server.1.push(linear("incremental", 99, "99", ""));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Gap { .. }
+    ));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Reconnected { .. }
+    ));
+}
+
 #[tokio::test]
 async fn a_lost_connection_is_told_and_made_again() {
     let server = server("").await;

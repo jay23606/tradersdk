@@ -533,7 +533,15 @@ fn taken(data: &Value) -> ExchangeResult<()> {
         None | Some(0) => Ok(()),
         Some(code) => {
             let status = data["ordStatus"].as_str().unwrap_or("refused");
-            Err(refusal(code, &format!("the order was {status}")))
+            let text = format!("the order was {status}");
+            let error = refusal(code, &text);
+            Err(match error.kind() {
+                // Here the code is about this order, also one that no list names.
+                ErrorKind::Exchange | ErrorKind::Unavailable => {
+                    ExchangeError::new(ErrorKind::OrderRejected, NAME, text).with_code(code)
+                }
+                _ => error,
+            })
         }
     }
 }

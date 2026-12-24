@@ -119,9 +119,11 @@ async fn ask(
     let refused = refusal(code, &text);
     // A sign-in that is refused does not get better by trying again.
     match (method, refused.kind()) {
-        ("user.auth", ErrorKind::Other | ErrorKind::InvalidOrder) => {
-            Err(ExchangeError::new(ErrorKind::Authentication, NAME, text)
-                .with_code(code.to_string()))
+        (_, ErrorKind::RateLimited | ErrorKind::Unavailable | ErrorKind::PermissionDenied) => {
+            Err(refused)
+        }
+        ("user.auth", _) => {
+            Err(ExchangeError::new(ErrorKind::Authentication, NAME, text).with_code(code))
         }
         _ => Err(refused),
     }

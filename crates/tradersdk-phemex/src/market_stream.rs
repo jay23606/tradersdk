@@ -324,6 +324,7 @@ impl Stream {
         }
         self.connected_before = true;
         let mut books: HashMap<String, Book> = HashMap::new();
+        let mut repairing = false;
         loop {
             let frame = match asked.ids.is_empty() {
                 true => socket.next().await,
@@ -354,6 +355,11 @@ impl Stream {
                     asked.ids.swap_remove(at);
                     if !message["error"].is_null() {
                         let reason = message["error"]["message"].as_str().unwrap_or("no reason");
+                        if repairing {
+                            // The subscription was good before: start over.
+                            warn!("phemex: a book is not sent again, connecting again: {reason}");
+                            return Err(End::Lost);
+                        }
                         return Err(End::Refused(format!("a subscription is refused: {reason}")));
                     }
                 }
@@ -394,6 +400,7 @@ impl Stream {
                 let method = format!("{}.subscribe", channel.topic);
                 let second = self.request(&mut socket, method, &channel.params).await?;
                 asked.ids.extend([first, second]);
+                repairing = true;
                 asked.until = Instant::now() + ANSWER;
             }
         }
