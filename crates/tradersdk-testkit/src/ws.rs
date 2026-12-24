@@ -19,7 +19,8 @@ type Reply = dyn Fn(&Value) -> Vec<Value> + Send + Sync;
 struct State {
     connections: Vec<String>,
     frames: Vec<Value>,
-    clients: Vec<mpsc::UnboundedSender<Message>>,
+    /// Path and query of each open connection, and the way to it.
+    clients: Vec<(String, mpsc::UnboundedSender<Message>)>,
 }
 
 /// A local WebSocket server. Clones share one server.
@@ -69,12 +70,18 @@ impl MockWs {
 
     /// Send a frame to all clients.
     pub fn push(&self, frame: Value) {
-        self.send(Message::text(as_text(&frame)));
+        self.push_to("", frame);
+    }
+
+    /// Send a frame to the clients whose path begins with `path`, for an
+    /// exchange that has several kinds of data on several addresses.
+    pub fn push_to(&self, path: &str, frame: Value) {
+        self.send(path, &Message::text(as_text(&frame)));
     }
 
     /// Close all connections. Clients may connect again.
     pub fn disconnect(&self) {
-        self.send(Message::Close(None));
+        self.send("", &Message::Close(None));
         lock(&self.state).clients.clear();
     }
 
@@ -96,10 +103,12 @@ impl MockWs {
         }
     }
 
-    fn send(&self, message: Message) {
-        for client in &lock(&self.state).clients {
-            // A client that has left is not an error here.
-            let _ = client.send(message.clone());
+    fn send(&self, path: &str, message: &Message) {
+        for (target, client) in &lock(&self.state).clients {
+            if target.starts_with(path) {
+                // A client that has left is not an error here.
+                let _ = client.send(message.clone());
+            }
         }
     }
 }
@@ -124,8 +133,8 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, reply: Arc<Reply>) {
     let (sender, mut outgoing) = mpsc::unbounded_channel();
     {
         let mut state = lock(&state);
-        state.connections.push(target);
-        state.clients.push(sender);
+        state.connections.push(target.clone());
+        state.clients.push((target, sender));
     }
     loop {
         tokio::select! {
@@ -190,8 +199,11 @@ mod tests {
         assert_eq!(server.frames()[1], json!("ping"));
         assert_eq!(server.connections(), ["/v1?token=t"]);
 
+        server.push_to("/v2", json!("for another address"));
         server.push(json!("pong"));
         assert_eq!(text(&mut connection).await, "pong");
+        server.push_to("/v1", json!("for this address"));
+        assert_eq!(text(&mut connection).await, "for this address");
         server.disconnect();
         assert!(connection.next().await.is_err());
     }

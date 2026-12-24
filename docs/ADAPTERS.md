@@ -1,6 +1,6 @@
 # How an adapter is written
 
-An adapter is one crate, `crates/tradersdk-<exchange>`, with one type that implements `tradersdk_core::exchange::Exchange`. `crates/tradersdk-bybit` is the reference: when this page and your exchange leave a question open, do what Bybit does.
+An adapter is one crate, `crates/tradersdk-<exchange>`, with one type that implements `tradersdk_core::exchange::Exchange`. `crates/tradersdk-bybit` is the reference: when this page and your exchange leave a question open, do what Bybit does. `crates/tradersdk-binance` shows what Bybit does not have: conditional orders that live apart from the others, exits placed after the entry, and an order book that starts with a request.
 
 The core does the work that is the same everywhere: rounding, checks of an order, exits, closing, retries, rate limits, reconnects. The adapter translates. If you are about to round a size, sleep before a retry or generate an order id, the core has it already.
 
@@ -37,7 +37,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 **Answers to orders.** `HttpClient::send` with `Mode::Write` never repeats a request and turns a lost or unreadable answer into `OutcomeUnknown` with the client id. Do not catch it. An answer that is accepted but has no order id is unknown as well; the core sees to that.
 
-**Statuses.** Map every status of the documentation. One that is not there is `OrderStatus::Unknown` and keeps its text in `raw_status`. An order that was filled in part and then cancelled is `Cancelled` with the filled size.
+**Statuses.** Map every status of the documentation. One that is not there is `OrderStatus::Unknown` and keeps its text in `raw_status`. An order that was filled in part and then cancelled is `Cancelled` with the filled size. `Expired` is for an exchange that has its own status for an order ended by its own terms: the rest of an `IOC`, a `FOK` that does not fit.
 
 **Errors.** The HTTP status and the code of the exchange are checked in one place, `api.rs`. Every code that the documentation lists for the calls you use gets its `ErrorKind`; the rest is `Exchange`. Keep the code (`with_code`) and the message. Pay attention to these:
 
@@ -46,7 +46,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - `OrderNotFound` when an order to cancel is not open, `SymbolNotFound`, `InsufficientFunds`, `Authentication`, `PermissionDenied`: callers act on them.
 - A setting that has the wanted value already (leverage, margin mode, position mode) is a success, also when the exchange calls it an error.
 
-**Capabilities.** `capabilities()` lists exactly the calls that work on this market. All others return `Unsupported`, before a request is sent. Implement every call that the exchange has.
+**Capabilities.** `capabilities()` lists exactly the calls that work on this market. All others return `Unsupported`, before a request is sent. Implement every call that the exchange has. When the exchange gives a list for one symbol only (`order_history`, `fills`), the call works, and without a symbol it is `Unsupported` with that reason.
 
 **Lists.**
 
@@ -58,7 +58,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 **Private stream.** Implement `AccountFeed` and return `run_account_feed(feed, buffer).await`. `open` connects, signs in, subscribes and **waits for the answers**: a refused key is `Authentication`, a refused subscription is `PermissionDenied`. Payments of funding and other rows that are not trades are not fills. A row that cannot be read becomes `Unreadable`; the rows after it still arrive.
 
-**Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot.
+**Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot. Subscribe to a symbol that does not exist on the live exchange: some accept it and stay silent, and then the adapter has to compare the symbols with a list first.
 
 **Secrets.** Keys come from `config.require_credentials(NAME)` and are opened with `expose()` only where a request is signed. No request, header or sign-in frame goes to the log.
 
@@ -85,6 +85,9 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - Write the functions of the `Subject` that read a request (`read_order`, `signature`) from the documentation of the exchange, not from your code. Otherwise both make the same mistake.
 - Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).
 - Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss.
+- `MockWs::push` sends to every connection. When the exchange splits its streams between addresses, use `push_to`.
+- After an answer that a limit was reached the client holds the next requests. Test what a refusal does with another code.
+- Follow live order books, one busy and one of a small coin, for ten minutes, and compare them with requests. A book has to be equal to the answer with the same number. An answer between two updates proves nothing: a level can change twice in between.
 - Test every point of the issues that the change closes.
 - Run the live test before you open the pull request: `cargo test -p tradersdk-<exchange> --test live -- --ignored --nocapture`. Compare tick, step, contract size and volume with the site of the exchange.
 - Never place an order on a real exchange from a test. No test needs a key.

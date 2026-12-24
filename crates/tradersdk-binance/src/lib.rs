@@ -1,34 +1,15 @@
-//! Binance exchange adapter.
+//! Binance adapter for tradersdk: spot pairs and USD-margined perpetuals.
 //!
-//! This module provides a unified interface for trading on Binance exchange,
-//! supporting both spot and futures (perpetual) markets.
-//!
-//! ## Module Structure
-//!
-//! ```text
-//! tradersdk-binance/
-//! ├── lib.rs           - Module exports and documentation
-//! ├── config.rs        - API URLs, endpoints, constants
-//! ├── helpers.rs       - Helper functions (parsing, formatting)
-//! ├── models/          - API response models
-//! │   ├── mod.rs       - Model exports
-//! │   ├── rest.rs      - REST API response models
-//! │   └── ws.rs        - WebSocket models
-//! ├── services/        - API services
-//! │   ├── mod.rs       - Service exports
-//! │   ├── rest.rs      - REST API client
-//! │   ├── ws_trading.rs    - WebSocket trading (orders)
-//! │   ├── ws_stream.rs     - Public market data streams
-//! │   └── ws_private.rs    - Private user data stream
-//! └── trader.rs        - BinanceTrader + ExchangeTrader impl
-//! ```
+//! [`BinanceTrader`] is the account and market side, [`MarketStreamService`] the
+//! live trades and order books.
 
-pub mod config;
-pub mod helpers;
-pub mod models;
-pub mod services;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
 mod trader;
+mod wire;
 
-pub use models::*;
-pub use services::{MarketStreamService, RestService, UserDataService, WsTradingService};
+pub use market_stream::MarketStreamService;
 pub use trader::BinanceTrader;
