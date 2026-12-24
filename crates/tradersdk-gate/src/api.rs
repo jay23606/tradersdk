@@ -7,13 +7,16 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha512};
-use tradersdk_core::exchange::{ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult};
+use tradersdk_core::exchange::{
+    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, MarketType, OrderSocket,
+};
 use tradersdk_core::http::{
     percent_encode, ApiRequest, HttpClient, Method, Mode, RateLimit, Reply,
 };
 use tradersdk_core::utils::{timestamp_ms, timestamp_us};
 
-use crate::config::{HTTP, HTTP_TEST, NAME, ROOT};
+use crate::config::{HTTP, HTTP_TEST, NAME, ROOT, SETTLES};
+use crate::orders::{self, Protocol};
 
 /// Gate allows 200 requests in 10 seconds to each public endpoint.
 const LIMIT: RateLimit = RateLimit::per_second(20);
@@ -25,12 +28,15 @@ pub(crate) enum Access {
     Signed,
 }
 
-/// The HTTP API.
+/// The HTTP API and the order WebSockets.
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
     base: String,
+    /// The connections that take orders, by settlement coin: `None` on the spot
+    /// market, the USDT one first on the contracts.
+    orders: Vec<(Option<&'static str>, OrderSocket)>,
 }
 
 /// One request. The path is the part after [`ROOT`].
@@ -87,11 +93,53 @@ impl Call {
 impl Api {
     pub fn new(config: ExchangeConfig) -> ExchangeResult<Self> {
         let base = config.choose(NAME, HTTP, Some(HTTP_TEST))?;
+        let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        let settles = match config.market_type {
+            MarketType::Spot => vec![None],
+            MarketType::Swap => SETTLES.into_iter().map(Some).collect(),
+        };
+        let orders = settles
+            .into_iter()
+            .filter(|settle| orders::address(*settle, config.testnet).is_some())
+            .map(|settle| {
+                let protocol = Protocol {
+                    config: config.clone(),
+                    settle,
+                };
+                (settle, OrderSocket::new(&http, protocol))
+            })
+            .collect();
         Ok(Self {
-            http: HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?,
+            http,
             base: config.http_url(base),
             config,
+            orders,
         })
+    }
+
+    /// Open the order WebSocket of the spot market, or that of the USDT
+    /// contracts. Those of other coins open with their first order.
+    pub async fn connect_orders(&self) -> ExchangeResult<()> {
+        match self.orders.first() {
+            Some((_, socket)) => socket.open().await,
+            None => Err(ExchangeError::unsupported(NAME, "no order WebSocket")),
+        }
+    }
+
+    /// Ask the order WebSocket of a settlement coin, `None` for spot, about one
+    /// order. `name` is the end of the channel, `param` what the HTTP API takes.
+    ///
+    /// `None` means that Gate has not got the request. Send it over HTTP then.
+    pub async fn over_socket<T: DeserializeOwned>(
+        &self,
+        settle: Option<&str>,
+        name: &str,
+        param: &Value,
+    ) -> Option<ExchangeResult<T>> {
+        let (_, socket) = self.orders.iter().find(|(coin, _)| *coin == settle)?;
+        let channel = orders::channel(self.config.market_type, name);
+        let build = |id: &str| Ok(orders::request(id, &channel, param));
+        socket.call(build, orders::decode).await
     }
 
     pub fn config(&self) -> &ExchangeConfig {
