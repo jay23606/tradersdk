@@ -311,3 +311,38 @@ fn kind(code: &str, message: &str) -> ErrorKind {
         _ => ErrorKind::Exchange,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The expected values come from `openssl dgst -sha256 -hmac` over the same
+    /// lines.
+    #[test]
+    fn signatures_match_openssl() {
+        let spot = "accessKey=0000-key&signatureMethod=HmacSHA256&signatureVersion=2.1\
+                    &timestamp=2026-12-24T11%3A22%3A33";
+        assert_eq!(
+            sign("test-secret", "GET", "api.huobi.pro", "/ws/v2", spot),
+            "QOtap+vhXg7hlJ7eAYnh68v7gKng7XEVOCyrAoT3uAU="
+        );
+        let contracts = "AccessKeyId=0000-key&SignatureMethod=HmacSHA256&SignatureVersion=2\
+                         &Timestamp=2026-12-24T11%3A22%3A33";
+        assert_eq!(
+            sign(
+                "test-secret",
+                "POST",
+                "api.hbdm.com",
+                "/v5/trade/order",
+                contracts
+            ),
+            "V235Yz1zxkI8ZJ7w8Ait0CLHWupl3bOquDhwGiHInhY="
+        );
+    }
+
+    #[test]
+    fn times_are_written_as_htx_reads_them() {
+        assert_eq!(utc(1_798_111_353_999), "2026-12-24T11:22:33");
+        assert_eq!(utc(951_827_696_000), "2000-02-29T12:34:56");
+    }
+}
