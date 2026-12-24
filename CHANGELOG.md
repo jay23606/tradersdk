@@ -4,6 +4,13 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-24
+### Added
+- The `tradersdk` crate exports `Symbol` and `SymbolError`. (#105)
+
+## [0.8.1] - 2026-12-24
+Do not use it: the tag was put on the code of 0.8.0 by mistake. Take 0.8.2.
+
 ## [0.8.0] - 2026-12-24
 The helper crates (symbols, PnL, caches, signals, streams, history, connections, market lists) give right numbers and report what they could not do. Several of them have a new interface: see Changed. The adapters are as in 0.7.0.
 
@@ -11,7 +18,7 @@ New crate versions: core 0.8.0, stream and trading 0.3.0, history, leverage-cach
 ### Added
 
 - The `tradersdk` crate exports `trading`, `signal`, `price_cache`, `leverage_cache`, `monitoring`, `proxy` and `warming`. Their features existed but gave no way to use the crates. (#11)
-- `Symbol` in the core reads a pair in any spelling: `BTCUSDT`, `BTC-USDT-SWAP`, `BTC/USDT:USDT`, `XBTUSDTM`. The other crates use it instead of their own parsers. (#9)
+- `Symbol` in the core reads a pair in the common spellings: `BTCUSDT`, `BTC-USDT`, `BTC-USDT-SWAP`, `BTC/USDT:USDT`. The other crates use it instead of their own parsers. (#9)
 - `tradersdk-signal`: `SignalProcessor::open` keeps the processed messages in a file, so a signal that comes again after a restart is a duplicate. `SignalConfig::max_age` refuses signals published too long ago, and `DedupKey` says whether messages are compared by text, by source and text, or by message id. (#11)
 - `tradersdk-price-cache`: `get_price_within`, `is_stale` and `refresh_prices`. (#10)
 - `timestamp_us`, `file::write_atomic` and `file::write_atomic_sync` in the core.
