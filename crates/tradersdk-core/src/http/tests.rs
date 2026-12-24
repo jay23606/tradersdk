@@ -34,6 +34,10 @@ impl Server {
                 let Some(request) = read_request(&mut stream).await else {
                     continue;
                 };
+                // Some desktop tools ask every open local port who it is.
+                if request.starts_with("OPTIONS") {
+                    continue;
+                }
                 let number = {
                     let mut seen = lock(&seen);
                     seen.push(request);

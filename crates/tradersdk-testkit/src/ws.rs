@@ -1,0 +1,198 @@
+//! A local WebSocket server.
+
+use crate::lock;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::handshake::server::{
+    ErrorResponse, Request as Upgrade, Response,
+};
+use tokio_tungstenite::tungstenite::Message;
+
+type Reply = dyn Fn(&Value) -> Vec<Value> + Send + Sync;
+
+#[derive(Default)]
+struct State {
+    connections: Vec<String>,
+    frames: Vec<Value>,
+    clients: Vec<mpsc::UnboundedSender<Message>>,
+}
+
+/// A local WebSocket server. Clones share one server.
+///
+/// It answers a frame with what the reply function returns, remembers every
+/// frame, and sends more on request.
+#[derive(Clone)]
+pub struct MockWs {
+    url: String,
+    state: Arc<Mutex<State>>,
+}
+
+impl MockWs {
+    /// Longest wait in [`MockWs::until`].
+    pub const PATIENCE: Duration = Duration::from_secs(5);
+
+    /// Start a server on a free port. `reply` gets each text frame: parsed, or
+    /// as a string when it is not JSON.
+    pub async fn start(reply: impl Fn(&Value) -> Vec<Value> + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        let url = format!("ws://{}", listener.local_addr().expect("an address"));
+        let state = Arc::new(Mutex::new(State::default()));
+        let shared = state.clone();
+        let reply: Arc<Reply> = Arc::new(reply);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serve(stream, shared.clone(), reply.clone()));
+            }
+        });
+        Self { url, state }
+    }
+
+    /// Address for `ExchangeConfig::ws_host`.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// Path and query of every connection so far.
+    pub fn connections(&self) -> Vec<String> {
+        lock(&self.state).connections.clone()
+    }
+
+    /// Every text frame received so far.
+    pub fn frames(&self) -> Vec<Value> {
+        lock(&self.state).frames.clone()
+    }
+
+    /// Send a frame to all clients.
+    pub fn push(&self, frame: Value) {
+        self.send(Message::text(as_text(&frame)));
+    }
+
+    /// Close all connections. Clients may connect again.
+    pub fn disconnect(&self) {
+        self.send(Message::Close(None));
+        lock(&self.state).clients.clear();
+    }
+
+    /// Wait until something has happened on the server.
+    ///
+    /// # Panics
+    ///
+    /// When it does not happen within [`MockWs::PATIENCE`].
+    pub async fn until(&self, what: &str, happened: impl Fn(&Self) -> bool) {
+        let started = Instant::now();
+        while !happened(self) {
+            assert!(
+                started.elapsed() < Self::PATIENCE,
+                "waited in vain for {what}; connections {:?}, frames {:?}",
+                self.connections(),
+                self.frames()
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn send(&self, message: Message) {
+        for client in &lock(&self.state).clients {
+            // A client that has left is not an error here.
+            let _ = client.send(message.clone());
+        }
+    }
+}
+
+fn as_text(frame: &Value) -> String {
+    match frame {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, reply: Arc<Reply>) {
+    let mut target = String::new();
+    #[allow(clippy::result_large_err)] // The type belongs to tungstenite.
+    let upgrade = |request: &Upgrade, response: Response| -> Result<Response, ErrorResponse> {
+        target = request.uri().to_string();
+        Ok(response)
+    };
+    let Ok(mut socket) = tokio_tungstenite::accept_hdr_async(stream, upgrade).await else {
+        return;
+    };
+    let (sender, mut outgoing) = mpsc::unbounded_channel();
+    {
+        let mut state = lock(&state);
+        state.connections.push(target);
+        state.clients.push(sender);
+    }
+    loop {
+        tokio::select! {
+            message = outgoing.recv() => {
+                let last = matches!(message, None | Some(Message::Close(_)));
+                let sent = match message {
+                    Some(message) => socket.send(message).await,
+                    None => Ok(()),
+                };
+                if last || sent.is_err() {
+                    return;
+                }
+            }
+            message = socket.next() => {
+                let Some(Ok(message)) = message else {
+                    return;
+                };
+                let Message::Text(text) = message else {
+                    continue;
+                };
+                let frame = serde_json::from_str(text.as_str())
+                    .unwrap_or_else(|_| Value::String(text.to_string()));
+                lock(&state).frames.push(frame.clone());
+                for answer in reply(&frame) {
+                    if socket.send(Message::text(as_text(&answer))).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tradersdk_core::ws::{Frame, WsConfig, WsConnection};
+
+    async fn text(connection: &mut WsConnection) -> String {
+        match connection.next().await.unwrap() {
+            Frame::Text(text) => text,
+            Frame::Binary(_) => panic!("a binary frame"),
+        }
+    }
+
+    #[tokio::test]
+    async fn it_replies_pushes_and_disconnects() {
+        let server = MockWs::start(|frame| match frame["op"].as_str() {
+            Some("subscribe") => vec![json!({"ok": true})],
+            _ => Vec::new(),
+        })
+        .await;
+        let config = WsConfig::new("test", format!("{}/v1?token=t", server.url()));
+        let mut connection = WsConnection::connect(config).await.unwrap();
+        connection.send(r#"{"op":"subscribe"}"#).await.unwrap();
+        assert_eq!(text(&mut connection).await, r#"{"ok":true}"#);
+        connection.send("ping").await.unwrap();
+        server
+            .until("the ping", |server| server.frames().len() == 2)
+            .await;
+        assert_eq!(server.frames()[1], json!("ping"));
+        assert_eq!(server.connections(), ["/v1?token=t"]);
+
+        server.push(json!("pong"));
+        assert_eq!(text(&mut connection).await, "pong");
+        server.disconnect();
+        assert!(connection.next().await.is_err());
+    }
+}

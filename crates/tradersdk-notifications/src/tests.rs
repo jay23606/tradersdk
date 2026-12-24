@@ -24,6 +24,12 @@ async fn server(
             let n = socket.read(&mut chunk).await.unwrap();
             assert!(n > 0, "the request ended early");
             data.extend_from_slice(&chunk[..n]);
+            // Some desktop tools ask every open local port who it is.
+            if data.starts_with(b"OPTIONS") {
+                (socket, _) = listener.accept().await.unwrap();
+                data.clear();
+                continue;
+            }
             let text = String::from_utf8_lossy(&data);
             if let Some((_, body)) = text.split_once("\r\n\r\n") {
                 if let Ok(body) = serde_json::from_str(body) {

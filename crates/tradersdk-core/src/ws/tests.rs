@@ -15,9 +15,15 @@ async fn listen() -> (TcpListener, String) {
     (listener, url)
 }
 
+/// The next WebSocket client. Some desktop tools ask every open local port who it
+/// is with a plain request: they are passed over.
 async fn accept(listener: &TcpListener) -> Socket {
-    let (stream, _) = listener.accept().await.unwrap();
-    tokio_tungstenite::accept_async(stream).await.unwrap()
+    loop {
+        let (stream, _) = listener.accept().await.unwrap();
+        if let Ok(socket) = tokio_tungstenite::accept_async(stream).await {
+            return socket;
+        }
+    }
 }
 
 #[tokio::test]
