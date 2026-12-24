@@ -207,6 +207,32 @@ async fn a_limit_stops_every_client_of_the_host() {
 }
 
 #[tokio::test]
+async fn a_limit_keeps_what_the_exchange_says_of_it() {
+    const BODY: &str = "\"slow down, the-key-1234\"";
+    const SHORT: &[Answer] = &[Answer::Reply(429, "retry-after: 2\r\n", BODY)];
+    const LONG: &[Answer] = &[Answer::Reply(429, "retry-after: 30\r\n", BODY)];
+    // The body says nine seconds. The longer of the two counts.
+    for (answers, waits) in [(SHORT, 9), (LONG, 30)] {
+        let server = Server::start(answers).await;
+        let decode = |reply: &Reply| -> ExchangeResult<()> {
+            let error = ExchangeError::new(ErrorKind::Exchange, "test", reply.json::<String>()?);
+            Err(error
+                .with_code("50011")
+                .with_retry_after(Duration::from_secs(9)))
+        };
+        let build = || Ok(ApiRequest::new(Method::Post, &server.url));
+        let error = client().send(Mode::Write, build, decode).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::RateLimited);
+        assert_eq!(error.code(), Some("50011"));
+        assert_eq!(error.retry_after(), Some(Duration::from_secs(waits)));
+        assert!(error.message().starts_with("slow down"), "{error}");
+        assert!(!error.to_string().contains("1234"), "{error}");
+        assert!(call(&client(), Mode::Read, &server).await.is_err());
+        assert_eq!(server.requests().len(), 1);
+    }
+}
+
+#[tokio::test]
 async fn a_limit_of_the_account_stops_only_its_client() {
     let server = Server::start(&[OK]).await;
     let limited = client();

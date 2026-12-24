@@ -4,12 +4,12 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{mount, ok, order, refused, signature, spot_order};
+use common::{mount, ok, order, refused, settings, signature, spot_order};
 use serde_json::json;
 use tradersdk_bitget::BitgetTrader;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
 use tradersdk_testkit::{
-    check, credentials, Answer, EditSubject, Request, Subject, WireAmount, WireOrder,
+    check, credentials, Answer, EditSubject, HedgeSubject, Request, Subject, WireAmount, WireOrder,
 };
 
 /// Every status of the documentation, and one that Bitget does not have yet.
@@ -128,6 +128,10 @@ fn swap() -> Subject {
             server.on("GET", common::ORDER_DETAIL, ok(row));
         },
         statuses: STATUSES,
+        hedged: Some(HedgeSubject {
+            mount: |server| server.on("GET", common::SETTINGS, settings("crossed", "hedge_mode")),
+            named: true,
+        }),
         signature,
         socket: None,
     }
@@ -157,6 +161,7 @@ fn spot() -> Subject {
             server.on("GET", "/api/v2/spot/trade/orderInfo", ok(rows));
         },
         statuses: SPOT_STATUSES,
+        hedged: None,
         ..swap()
     }
 }

@@ -354,9 +354,10 @@ impl HttpClient {
     /// Send a request and decode the answer.
     ///
     /// `build` is called again for every attempt, so a repeated read has a new
-    /// timestamp and signature. `decode` gets every answer except a rate limit
-    /// and a server error. It returns the typed error of the exchange when the
-    /// answer holds one, whatever the HTTP status is.
+    /// timestamp and signature. `decode` gets every answer except a server
+    /// error. It returns the typed error of the exchange when the answer holds
+    /// one, whatever the HTTP status is. The status 429 or 418 is a rate limit
+    /// whatever `decode` makes of it; code, message and time to wait are kept.
     pub async fn send<T>(
         &self,
         mode: Mode,
@@ -401,10 +402,21 @@ impl HttpClient {
         let reply = answer?;
 
         if matches!(reply.status, 418 | 429) {
-            let wait = retry_after(&reply).unwrap_or(DEFAULT_BLOCK);
+            // The body may say which limit it is and for how long.
+            let named = decode(&reply)
+                .err()
+                .filter(|error| error.kind() != ErrorKind::InvalidResponse);
+            let wait = named.as_ref().and_then(ExchangeError::retry_after);
+            let wait = wait.max(retry_after(&reply)).unwrap_or(DEFAULT_BLOCK);
             self.block_host(&host, wait);
-            let error = ExchangeError::rate_limited(exchange, Some(wait));
-            return Err(error.with_code(reply.status));
+            let error = named.filter(|error| error.code().is_some()).map(|error| {
+                error
+                    .with_kind(ErrorKind::RateLimited)
+                    .with_retry_after(wait)
+            });
+            return Err(error.unwrap_or_else(|| {
+                ExchangeError::rate_limited(exchange, Some(wait)).with_code(reply.status)
+            }));
         }
         let lost = |message: String| {
             ExchangeError::new(
@@ -554,11 +566,7 @@ impl HttpClient {
     pub(crate) fn require_credentials(&self) -> ExchangeResult<()> {
         match self.shared.credentials {
             Some(_) => Ok(()),
-            None => Err(ExchangeError::new(
-                ErrorKind::Authentication,
-                self.shared.exchange,
-                "this call needs an API key",
-            )),
+            None => Err(ExchangeError::no_credentials(self.shared.exchange)),
         }
     }
 

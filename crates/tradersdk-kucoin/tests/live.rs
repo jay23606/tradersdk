@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::Receiver;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
-use tradersdk_core::exchange::{Exchange, ExchangeConfig, MarketType};
+use tradersdk_core::exchange::{ExchangeConfig, MarketType};
 use tradersdk_core::models::{
     BookUpdate, BookUpdateKind, MarketDataEvent, MarketDataSubscription, OrderbookLevel,
 };
@@ -27,19 +27,7 @@ async fn public_data_is_readable() {
     read(MarketType::Spot, "BTC/USDT").await;
     read(MarketType::Swap, "BTC/USDT:USDT").await;
     read(MarketType::Swap, "BTC/USDC:USDC").await;
-    read_inverse("BTC/USD:BTC").await;
-}
-
-// The testkit's checks take value to be size times price, which does not hold
-// where the size is already in the quote currency.
-async fn read_inverse(symbol: &str) {
-    let trader = KucoinTrader::with_config(ExchangeConfig::new(MarketType::Swap)).unwrap();
-    let book = trader.order_book(symbol, 20).await.expect("a book");
-    let ticker = trader.ticker(symbol).await.expect("a ticker");
-    let open = trader.open_interest(symbol).await.expect("open interest");
-    println!("{ticker:?}\n{open:?}\nbest bid {:?}", book.bids.first());
-    assert_eq!(ticker.turnover_24h, ticker.volume_24h);
-    assert_eq!(open.value, Some(open.quantity));
+    read(MarketType::Swap, "BTC/USD:BTC").await;
 }
 
 // Price bits to size. The order of the bits is the order of the prices.

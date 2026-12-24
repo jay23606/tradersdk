@@ -55,6 +55,9 @@ pub struct Subject {
     pub cancel_requests: usize,
     /// How an order is changed, for a market with `Capability::EditOrder`.
     pub edit: Option<EditSubject>,
+    /// An account with a long and a short at once, for a market with
+    /// `OrderRules::position_side`.
+    pub hedged: Option<HedgeSubject>,
     /// Mount an order with a given status for `Exchange::order`.
     pub mount_order: fn(&MockHttp, &str),
     /// Every status in the documentation and its meaning, and one the exchange
@@ -64,6 +67,17 @@ pub struct Subject {
     pub signature: fn(&Request, &Credentials) -> Signature,
     /// The order WebSocket, for a market with `Capability::ConnectOrders`.
     pub socket: Option<SocketSubject>,
+}
+
+/// How an exchange takes the orders of a hedged account.
+#[derive(Clone, Copy)]
+pub struct HedgeSubject {
+    /// Make the account hedged: mount what the adapter reads of its mode before
+    /// an order. Nothing to do where an order says it all.
+    pub mount: fn(&MockHttp),
+    /// Whether an order names the position it is for. Where it does not, its
+    /// side and `reduce_only` choose the position.
+    pub named: bool,
 }
 
 /// How an exchange answers a change of an order.

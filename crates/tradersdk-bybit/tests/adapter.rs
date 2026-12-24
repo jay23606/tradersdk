@@ -10,7 +10,8 @@ use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, Po
 use tradersdk_core::utils::{hmac_sign, timestamp_ms};
 use tradersdk_core::Credentials;
 use tradersdk_testkit::{
-    check, credentials, EditSubject, Heard, Request, SocketSubject, Subject, WireAmount, WireOrder,
+    check, credentials, EditSubject, Heard, HedgeSubject, Request, SocketSubject, Subject,
+    WireAmount, WireOrder,
 };
 
 const CREATE: (&str, &str) = ("POST", "/v5/order/create");
@@ -186,6 +187,10 @@ fn swap() -> Subject {
             server.on("GET", "/v5/order/realtime", list(rows));
         },
         statuses: STATUSES,
+        hedged: Some(HedgeSubject {
+            mount: |_| {},
+            named: true,
+        }),
         signature,
         socket: Some(SOCKET),
     }
@@ -204,6 +209,7 @@ fn spot() -> Subject {
         cancel_unknown: || refused(170_213, "Order does not exist."),
         // Plain orders, stop orders, and orders with a take profit or a stop loss.
         cancel_requests: 3,
+        hedged: None,
         ..swap()
     }
 }

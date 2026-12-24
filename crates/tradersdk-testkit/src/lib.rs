@@ -24,7 +24,8 @@ pub use checks::{check, failures};
 pub use http::{Answer, MockHttp, Request};
 pub use logs::Logs;
 pub use subject::{
-    credentials, EditSubject, Heard, Signature, SocketSubject, Subject, WireAmount, WireOrder,
+    credentials, EditSubject, Heard, HedgeSubject, Signature, SocketSubject, Subject, WireAmount,
+    WireOrder,
 };
 pub use ws::MockWs;
 

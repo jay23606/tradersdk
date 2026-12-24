@@ -7,7 +7,9 @@ use serde_json::json;
 use std::sync::Arc;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
 use tradersdk_kucoin::KucoinTrader;
-use tradersdk_testkit::{check, EditSubject, Request, Subject, WireAmount, WireOrder};
+use tradersdk_testkit::{
+    check, EditSubject, HedgeSubject, Request, Subject, WireAmount, WireOrder,
+};
 
 /// An order as the documentation of both order calls reads it.
 fn read_order(request: &Request) -> Result<WireOrder, String> {
@@ -84,6 +86,10 @@ fn swap() -> Subject {
             ("done", OrderStatus::Filled),
             ("teleported", OrderStatus::Unknown),
         ],
+        hedged: Some(HedgeSubject {
+            mount: |server| common::position_mode(server, 1),
+            named: true,
+        }),
         signature,
         socket: None,
     }
@@ -144,6 +150,7 @@ fn spot() -> Subject {
             ("TRIGGERED", OrderStatus::New),
             ("TELEPORTED", OrderStatus::Unknown),
         ],
+        hedged: None,
         ..swap()
     }
 }

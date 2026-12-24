@@ -10,8 +10,8 @@ use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, Po
 use tradersdk_core::utils::{hmac_sign, timestamp_ms};
 use tradersdk_core::Credentials;
 use tradersdk_testkit::{
-    check, credentials, Answer, EditSubject, Heard, Request, SocketSubject, Subject, WireAmount,
-    WireOrder,
+    check, credentials, Answer, EditSubject, Heard, HedgeSubject, Request, SocketSubject, Subject,
+    WireAmount, WireOrder,
 };
 
 const SPOT_ORDER: &str = "/api/v3/order";
@@ -181,6 +181,10 @@ fn swap() -> Subject {
             server.on("GET", SWAP_ORDER, row);
         },
         statuses: STATUSES,
+        hedged: Some(HedgeSubject {
+            mount: |server| common::hedged(server, true),
+            named: true,
+        }),
         signature,
         socket: Some(SWAP_SOCKET),
     }
@@ -209,6 +213,7 @@ fn spot() -> Subject {
             server.on("GET", SPOT_ORDER, row);
         },
         socket: Some(SPOT_SOCKET),
+        hedged: None,
         ..swap()
     }
 }

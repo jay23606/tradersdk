@@ -57,7 +57,8 @@ pub trait ExchangeTrader: Send + Sync {
     // CONNECTION & ACCOUNT
     // ═══════════════════════════════════════════════════════════════════
 
-    /// Test the connection to the exchange.
+    /// Test the connection to the exchange, and the API key when there is one.
+    /// It changes nothing.
     async fn test_connection(&self) -> Result<bool>;
 
     /// Get the current server time from the exchange.

@@ -15,8 +15,8 @@ use tradersdk_core::utils::hmac_sign;
 use tradersdk_core::ws::{Frame, WsConfig, WsConnection};
 use tradersdk_core::Credentials;
 use tradersdk_testkit::{
-    check, credentials, failures, Answer, EditSubject, Heard, MockHttp, Request, Signature,
-    SocketSubject, Subject, WireAmount, WireOrder,
+    check, credentials, failures, Answer, EditSubject, Heard, HedgeSubject, MockHttp, Request,
+    Signature, SocketSubject, Subject, WireAmount, WireOrder,
 };
 
 const NAME: &str = "toy";
@@ -565,6 +565,10 @@ fn subject(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Su
             },
             id: "7310099",
         }),
+        hedged: Some(HedgeSubject {
+            mount: |_| {},
+            named: true,
+        }),
         mount_order: |server, status| {
             let order = json!({"id": "7310042", "side": "buy", "status": status});
             server.on("GET", "/v1/orders", Answer::json(order));
@@ -608,6 +612,7 @@ fn spot(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Subje
         mount: |server| mount(server, "BTC-USDT", "1", "0.0001"),
         symbol: "BTC/USDT",
         native: "BTC-USDT",
+        hedged: None,
         ..subject(build)
     }
 }
@@ -638,6 +643,49 @@ fn signature(request: &Request, credentials: &Credentials) -> Signature {
     } else {
         Signature::Valid
     }
+}
+
+/// An exchange whose orders do not name the position.
+fn unnamed(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Subject {
+    Subject {
+        hedged: Some(HedgeSubject {
+            mount: |_| {},
+            named: false,
+        }),
+        read_order: |request| {
+            let order = (subject(|config| Toy::build(config, Bug::None)).read_order)(request)?;
+            Ok(WireOrder {
+                position: None,
+                ..order
+            })
+        },
+        ..subject(build)
+    }
+}
+
+#[tokio::test]
+async fn an_order_can_choose_its_position_by_the_side() {
+    const CHECK: &str = "both_sides_of_a_hedged_account_are_named";
+    check(&unnamed(|config| Toy::build(config, Bug::None))).await;
+    let found = failures(&unnamed(|config| {
+        Toy::build(config, Bug::ReduceOnlyDropped)
+    }))
+    .await;
+    assert!(
+        found.iter().any(|line| line.starts_with(CHECK)),
+        "{found:#?}"
+    );
+}
+
+#[tokio::test]
+async fn the_rules_and_the_subject_agree_on_hedged_accounts() {
+    let silent = Subject {
+        hedged: None,
+        ..subject(|config| Toy::build(config, Bug::None))
+    };
+    let found = failures(&silent).await;
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(found[0].contains("Subject::hedged"), "{found:#?}");
 }
 
 #[tokio::test]

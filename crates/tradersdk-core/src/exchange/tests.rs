@@ -25,6 +25,7 @@ struct Fake {
     active: bool,
     positions: Vec<Position>,
     leverage: ExchangeResult<()>,
+    balances: ExchangeResult<Balances>,
     /// `None`: this exchange does not tell its mode.
     mode: Option<PositionMode>,
     answers: Mutex<Vec<Answer>>,
@@ -53,6 +54,7 @@ impl Fake {
             active: true,
             positions: Vec::new(),
             leverage: Ok(()),
+            balances: Ok(Balances::default()),
             mode: None,
             answers: Mutex::default(),
             sent: Mutex::default(),
@@ -122,6 +124,7 @@ impl Exchange for Fake {
     fn capabilities(&self) -> Capabilities {
         const SPOT: Capabilities = Capabilities::of(&[
             Capability::Ticker,
+            Capability::Balances,
             Capability::PlaceOrder,
             Capability::CancelOrder,
             Capability::AccountEvents,
@@ -184,6 +187,10 @@ impl Exchange for Fake {
             funding_us: 1_700_006_400_000_000,
             interval_us: None,
         })
+    }
+
+    async fn balances(&self) -> ExchangeResult<Balances> {
+        self.balances.clone()
     }
 
     async fn positions(&self, _symbol: Option<&str>) -> ExchangeResult<Vec<Position>> {
@@ -587,6 +594,21 @@ async fn a_dry_run_says_what_is_wrong_with_an_order() {
         .unwrap();
     assert!(!small.valid);
     assert!(small.error.is_some());
+}
+
+#[tokio::test]
+async fn the_older_connection_test_tries_the_key() {
+    let refused = ExchangeError::new(ErrorKind::Authentication, "fake", "no such key");
+    for (balances, works) in [
+        (Ok(Balances::default()), true),
+        // Public data only: there is no key to try.
+        (Err(ExchangeError::no_credentials("fake")), true),
+        (Err(refused), false),
+    ] {
+        let mut fake = Fake::swap();
+        fake.balances = balances;
+        assert_eq!(old(fake).test_connection().await.is_ok(), works);
+    }
 }
 
 #[tokio::test]
