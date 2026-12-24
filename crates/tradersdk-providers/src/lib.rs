@@ -128,7 +128,7 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// HTX, Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
+/// HTX, Hyperliquid, KuCoin, LBank, MEXC, OKX and Phemex have moved.
 ///
 /// # Errors
 ///
@@ -166,6 +166,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
+
+        #[cfg(feature = "lbank")]
+        "lbank" => Ok(Arc::new(lbank::LbankTrader::with_config(config)?)),
 
         name => {
             let market = config.market_type;
