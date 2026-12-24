@@ -84,6 +84,41 @@ async fn the_size_is_in_contracts_of_each_instrument() {
     }
 }
 
+/// A new size is given in coins and sent in contracts.
+#[tokio::test]
+async fn an_edited_size_is_sent_in_contracts() {
+    let (server, xt) = swap().await;
+    let id = OrderId::Exchange("559212345678901234".to_string());
+    server.on("GET", DETAIL, ok(order("559212345678901234", "NEW")));
+    server.on("POST", UPDATE, ok(json!(true)));
+    xt.edit_order(SWAP, &id, Some(d("0.007")), None)
+        .await
+        .unwrap();
+    assert_eq!(sent(&server, UPDATE)[0]["origQty"], "70");
+}
+
+/// Every documented state of an order, so that a finished one never stays open.
+#[tokio::test]
+async fn every_state_of_an_order_is_known() {
+    for (state, status) in [
+        ("NEW", OrderStatus::New),
+        ("PARTIALLY_FILLED", OrderStatus::PartiallyFilled),
+        ("FILLED", OrderStatus::Filled),
+        ("CANCELED", OrderStatus::Cancelled),
+        ("PARTIALLY_CANCELED", OrderStatus::Cancelled),
+        ("USER_REVOCATION", OrderStatus::Cancelled),
+        ("PLATFORM_REVOCATION", OrderStatus::Cancelled),
+        ("REJECTED", OrderStatus::Rejected),
+        ("DELEGATION_FAILED", OrderStatus::Rejected),
+        ("EXPIRED", OrderStatus::Expired),
+    ] {
+        let (server, xt) = swap().await;
+        server.on("GET", DETAIL, ok(order("1", state)));
+        let id = OrderId::Exchange("1".to_string());
+        assert_eq!(xt.order(SWAP, &id).await.unwrap().status, status, "{state}");
+    }
+}
+
 /// Size and price are cut to the steps of the instrument before they are sent.
 #[tokio::test]
 async fn values_follow_the_precision_of_the_symbol() {
