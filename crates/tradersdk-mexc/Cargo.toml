@@ -1,28 +1,24 @@
 [package]
 name = "tradersdk-mexc"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "MEXC exchange adapter for tradersdk"
+license = "MIT"
+repository = "https://github.com/suenot/tradersdk"
+homepage = "https://tradersdk.com"
+description = "MEXC adapter for tradersdk: spot and perpetual contracts"
 
 [dependencies]
 tradersdk-core = { path = "../tradersdk-core" }
-tokio = { version = "1.35", features = ["full"] }
-reqwest = { version = "0.11", features = ["json", "rustls-tls"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-chrono = { version = "0.4", features = ["serde"] }
-anyhow = "1.0"
-thiserror = "1.0"
-hmac = "0.12"
-sha2 = "0.10"
-hex = "0.4"
-base64 = "0.21"
-tokio-tungstenite = { version = "0.21", features = ["rustls-tls-native-roots"] }
-futures-util = "0.3"
+anyhow = "1"
 async-trait = "0.1"
-rust_decimal = { version = "1.33", features = ["serde", "serde-with-str"] }
+prost = "0.13"
+rust_decimal = "1.33"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 tracing = "0.1"
-uuid = { version = "1.6", features = ["v4"] }
-governor = "0.6"
-regex = "1.10"
-urlencoding = "2.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tradersdk-testkit = { path = "../tradersdk-testkit" }
+tokio = { version = "1", features = ["rt-multi-thread", "signal"] }
