@@ -1,0 +1,61 @@
+{
+ "ch": "market.btcusdt.trade.detail",
+ "status": "ok",
+ "ts": 1798126682394,
+ "data": [
+  {
+   "id": 196878971906,
+   "ts": 1798126677589,
+   "data": [
+    {
+     "id": 1.9687897190617632e+27,
+     "ts": 1798126677589,
+     "trade-id": 103671733277,
+     "amount": 10.283196,
+     "price": 49361,
+     "direction": "buy",
+     "is-rpi-trade": false
+    }
+   ]
+  },
+  {
+   "id": 196878971904,
+   "ts": 1798126677589,
+   "data": [
+    {
+     "id": 1.968789719041763e+27,
+     "ts": 1798126677589,
+     "trade-id": 103671733276,
+     "amount": 0.036268,
+     "price": 49361,
+     "direction": "buy",
+     "is-rpi-trade": false
+    },
+    {
+     "id": 1.968789719041763e+27,
+     "ts": 1798126677589,
+     "trade-id": 103671733275,
+     "amount": 0.002,
+     "price": 49361,
+     "direction": "buy",
+     "is-rpi-trade": false
+    }
+   ]
+  },
+  {
+   "id": 196878968099,
+   "ts": 1798126671176,
+   "data": [
+    {
+     "id": 1.9687896809917633e+27,
+     "ts": 1798126671176,
+     "trade-id": 103671733274,
+     "amount": 2.267695,
+     "price": 49344.52,
+     "direction": "sell",
+     "is-rpi-trade": false
+    }
+   ]
+  }
+ ]
+}

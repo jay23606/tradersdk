@@ -1,0 +1,40 @@
+{
+ "ch": "market.BTC-USDT.kline.1min",
+ "ts": 1798126683498,
+ "status": "ok",
+ "data": [
+  {
+   "id": 1798126560,
+   "open": 49499.8,
+   "close": 49402.7,
+   "high": 49512.9,
+   "low": 49374.7,
+   "amount": 4.064,
+   "vol": 4064,
+   "trade_turnover": 200993.3512,
+   "count": 53
+  },
+  {
+   "id": 1798126620,
+   "open": 49411,
+   "close": 49357,
+   "high": 49411,
+   "low": 49334.9,
+   "amount": 7.652,
+   "vol": 7652,
+   "trade_turnover": 377691.4578,
+   "count": 65
+  },
+  {
+   "id": 1798126680,
+   "open": 49357,
+   "close": 49357,
+   "high": 49357,
+   "low": 49357,
+   "amount": 0,
+   "vol": 0,
+   "trade_turnover": 0,
+   "count": 0
+  }
+ ]
+}

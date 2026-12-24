@@ -1,0 +1,22 @@
+{
+ "status": "ok",
+ "data": [
+  {
+   "symbol": "BTC",
+   "contract_code": "BTC-USD",
+   "contract_size": 100,
+   "price_tick": 0.1,
+   "delivery_time": "",
+   "create_date": "20200325",
+   "contract_status": 1,
+   "settlement_date": "1798128000000",
+   "settlement_period": "8",
+   "labels": [
+    "globalindex",
+    "hot",
+    "common"
+   ]
+  }
+ ],
+ "ts": 1798126684819
+}

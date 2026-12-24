@@ -128,7 +128,7 @@ impl ExchangeCredentials {
 /// credentials.
 ///
 /// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
-/// Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
+/// HTX, Hyperliquid, KuCoin, MEXC, OKX and Phemex have moved.
 ///
 /// # Errors
 ///
@@ -140,6 +140,8 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
     match name.as_str() {
         #[cfg(feature = "bybit")]
         "bybit" => Ok(Arc::new(bybit::BybitTrader::with_config(config)?)),
+        #[cfg(feature = "htx")]
+        "htx" => Ok(Arc::new(htx::HtxTrader::with_config(config)?)),
         #[cfg(feature = "gate")]
         "gate" => Ok(Arc::new(gate::GateTrader::with_config(config)?)),
         #[cfg(feature = "binance")]
