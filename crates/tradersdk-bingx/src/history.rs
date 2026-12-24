@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tradersdk_core::exchange::{
-    first_filled, history_from, Candle, ExchangeError, ExchangeResult, Fill, FundingRate,
+    candles_from, history_from, Candle, ExchangeError, ExchangeResult, Fill, FundingRate,
     Instrument, InstrumentKind, Interval, MarketType, Order, Part, Window,
 };
 use tradersdk_core::utils::timestamp_us;
@@ -140,81 +140,10 @@ impl BingxTrader {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<Candle>> {
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
-        if since_us.is_none() && limit as usize <= CANDLES {
-            return self
-                .candle_page(instrument, interval, None, limit as usize)
-                .await;
-        }
-        let (_, length) = interval_name(interval);
-        let mut until = timestamp_us();
-        let mut since = since_us.unwrap_or_else(|| until - length * i64::from(limit));
-        // No window holds more candles than a page, so every page is complete.
-        let longest = length * CANDLES as i64;
-        let window = |start_us: i64| Window {
-            start_us,
-            end_us: start_us + longest - 1,
-        };
-        let first = Window {
-            end_us: window(since).end_us.min(until),
-            ..window(since)
-        };
-        let mut ready = Some(
-            self.candle_page(instrument, interval, Some(first), CANDLES)
-                .await?,
-        );
-        if ready.as_ref().is_some_and(Vec::is_empty) && first.end_us < until {
-            // The history begins later: look for its start.
-            let newest = self.candle_page(instrument, interval, None, 1).await?;
-            let Some(newest) = newest.last() else {
-                return Ok(Vec::new());
-            };
-            until = newest.open_us;
-            let start = first_filled(since, until, duration_us(length), |start| async move {
-                let page = Some(window(start));
-                let found = self.candle_page(instrument, interval, page, 1).await?;
-                Ok(!found.is_empty())
-            })
-            .await?;
-            let Some(start) = start else {
-                return Ok(Vec::new());
-            };
-            since = start;
-            ready = None;
-        }
-        let found = history_from(
-            since,
-            until,
-            duration_us(longest),
-            match since_us {
-                Some(_) => limit,
-                None => limit.saturating_add(1),
-            },
-            |candle: &Candle| candle.open_us,
-            |window| {
-                let ready = ready.take();
-                async move {
-                    let entries = match ready {
-                        Some(entries) => entries,
-                        None => {
-                            self.candle_page(instrument, interval, Some(window), CANDLES)
-                                .await?
-                        }
-                    };
-                    Ok(Part {
-                        entries,
-                        complete: true,
-                    })
-                }
-            },
-        )
-        .await?;
-        Ok(match since_us {
-            Some(_) => found,
-            None => newest(found, limit),
-        })
+        let page = CANDLES as u32;
+        let read =
+            |window, most: u32| self.candle_page(instrument, interval, window, most as usize);
+        candles_from(interval, since_us, limit, page, page, read).await
     }
 
     pub(crate) async fn read_funding(
