@@ -154,6 +154,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "okx")]
         "okx" => Ok(Arc::new(okx::OkxTrader::with_config(config)?)),
 
+        #[cfg(feature = "hyperliquid")]
+        "hyperliquid" => Ok(Arc::new(hyperliquid::HyperliquidTrader::with_config(config)?)),
+
         name => {
             let market = config.market_type;
             let message = match supported_exchanges().contains(&name) {
