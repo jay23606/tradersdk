@@ -11,6 +11,10 @@ pub(crate) const HTTP_TEST: &str = "https://api-testnet.bybit.com";
 pub(crate) const PRIVATE_WS: &str = "wss://stream.bybit.com/v5/private";
 pub(crate) const PRIVATE_WS_TEST: &str = "wss://stream-testnet.bybit.com/v5/private";
 
+/// Orders are made, changed and cancelled here.
+pub(crate) const TRADE_WS: &str = "wss://stream.bybit.com/v5/trade";
+pub(crate) const TRADE_WS_TEST: &str = "wss://stream-testnet.bybit.com/v5/trade";
+
 /// Text that keeps a stream open.
 pub(crate) const PING: &str = r#"{"op":"ping"}"#;
 

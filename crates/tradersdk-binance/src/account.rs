@@ -79,13 +79,6 @@ impl Feed {
         }
     }
 
-    async fn connect(&self, url: String) -> ExchangeResult<WsConnection> {
-        let settings = WsConfig::new(NAME, url)
-            .ping(Ping::Frame(PING_EVERY))
-            .idle_timeout(SILENCE);
-        WsConnection::connect(settings).await
-    }
-
     fn order(&self, event: OrderEvent, out: &mut FeedOutput) -> ExchangeResult<()> {
         let names = self.trader.names(&self.book);
         let fill = event.fill(names)?;
@@ -94,6 +87,14 @@ impl Feed {
         out.events.extend(fill.map(AccountEvent::Fill));
         Ok(())
     }
+}
+
+/// Open a connection that notices when the other side is gone.
+pub(crate) async fn connect(url: String) -> ExchangeResult<WsConnection> {
+    let settings = WsConfig::new(NAME, url)
+        .ping(Ping::Frame(PING_EVERY))
+        .idle_timeout(SILENCE);
+    WsConnection::connect(settings).await
 }
 
 /// Ask for the events of a spot account and wait until that is accepted.
@@ -144,14 +145,14 @@ impl AccountFeed for Feed {
         self.book = self.trader.instruments().await?;
         match self.trader.market_type() {
             MarketType::Spot => {
-                let mut socket = self.connect(url).await?;
+                let mut socket = connect(url).await?;
                 let key = credentials.api_key.expose();
                 subscribe(&mut socket, key, credentials.api_secret.expose()).await?;
                 Ok(socket)
             }
             MarketType::Swap => {
                 self.key = self.trader.api().listen_key().await?;
-                self.connect(format!("{url}?listenKey={}", self.key)).await
+                connect(format!("{url}?listenKey={}", self.key)).await
             }
         }
     }

@@ -313,7 +313,9 @@ async fn an_order_is_changed() {
     );
     let id = OrderId::Client("mine".into());
     let (size, price) = (Some(d("0.0219")), Some(d("47000.04")));
-    bybit.edit_order(SWAP, &id, size, price).await.unwrap();
+    let changed = bybit.edit_order(SWAP, &id, size, price).await.unwrap();
+    assert_eq!(changed.order_id, "77");
+    assert_eq!(changed.client_order_id.as_deref(), Some("mine"));
     let expected = json!({
         "category": "linear", "symbol": "BTCUSDT", "orderLinkId": "mine",
         "qty": "0.021", "price": "47000",

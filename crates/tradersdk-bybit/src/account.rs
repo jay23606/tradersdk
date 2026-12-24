@@ -10,6 +10,7 @@ use tradersdk_core::exchange::*;
 use tradersdk_core::utils::{hmac_sign, timestamp_ms};
 use tradersdk_core::ws::{Frame, Ping, WsConfig, WsConnection};
 
+use crate::api::refusal;
 use crate::config::{NAME, PING, PRIVATE_WS, PRIVATE_WS_TEST};
 use crate::trader::BybitTrader;
 use crate::wire::{FillRow, OrderRow};
@@ -36,7 +37,10 @@ const NEW_LISTINGS: Duration = Duration::from_secs(3_600);
 struct Message {
     op: Option<String>,
     success: Option<bool>,
-    #[serde(default)]
+    /// The order connection answers with a code instead.
+    #[serde(rename = "retCode")]
+    code: Option<i64>,
+    #[serde(default, alias = "retMsg")]
     ret_msg: String,
     topic: Option<String>,
     #[serde(default)]
@@ -102,12 +106,15 @@ async fn ask(socket: &mut WsConnection, op: &str, args: Value) -> ExchangeResult
     let message = tokio::time::timeout(ANSWER, answer).await.map_err(|_| {
         ExchangeError::new(ErrorKind::Timeout, NAME, format!("no answer to {op}"))
     })??;
-    if message.success == Some(true) {
+    if message.success == Some(true) || message.code == Some(0) {
         return Ok(());
     }
     let text = message.ret_msg;
     if text.to_lowercase().contains("too many") {
         return Err(ExchangeError::rate_limited(NAME, Some(TOO_MANY)));
+    }
+    if let Some(code) = message.code {
+        return Err(refusal(code, &text, op));
     }
     let kind = match op {
         "auth" => ErrorKind::Authentication,
@@ -116,22 +123,29 @@ async fn ask(socket: &mut WsConnection, op: &str, args: Value) -> ExchangeResult
     Err(ExchangeError::new(kind, NAME, format!("{op}: {text}")))
 }
 
+/// Open a connection to `host` and sign in.
+pub(crate) async fn sign_in(config: &ExchangeConfig, host: &str) -> ExchangeResult<WsConnection> {
+    let credentials = config.require_credentials(NAME)?;
+    let settings = WsConfig::new(NAME, config.ws_url(host))
+        .ping(Ping::Text(PING_EVERY, || PING.to_owned()))
+        .idle_timeout(SILENCE);
+    let mut socket = WsConnection::connect(settings).await?;
+    let expires = timestamp_ms() + VALID_MS;
+    let secret = credentials.api_secret.expose();
+    let signature = hmac_sign(secret, &format!("GET/realtime{expires}"));
+    let key = credentials.api_key.expose();
+    ask(&mut socket, "auth", json!([key, expires, signature])).await?;
+    Ok(socket)
+}
+
 #[async_trait]
 impl AccountFeed for Feed {
     async fn open(&mut self) -> ExchangeResult<WsConnection> {
         let config = self.trader.api().config();
-        let credentials = config.require_credentials(NAME)?;
-        let url = config.ws_url(config.choose(NAME, PRIVATE_WS, Some(PRIVATE_WS_TEST))?);
+        config.require_credentials(NAME)?;
+        let host = config.choose(NAME, PRIVATE_WS, Some(PRIVATE_WS_TEST))?;
         self.book = self.trader.instruments().await?;
-        let settings = WsConfig::new(NAME, url)
-            .ping(Ping::Text(PING_EVERY, || PING.to_owned()))
-            .idle_timeout(SILENCE);
-        let mut socket = WsConnection::connect(settings).await?;
-        let expires = timestamp_ms() + VALID_MS;
-        let secret = credentials.api_secret.expose();
-        let signature = hmac_sign(secret, &format!("GET/realtime{expires}"));
-        let key = credentials.api_key.expose();
-        ask(&mut socket, "auth", json!([key, expires, signature])).await?;
+        let mut socket = sign_in(config, host).await?;
         let category = self.trader.category();
         let topics = json!([format!("order.{category}"), format!("execution.{category}")]);
         ask(&mut socket, "subscribe", topics).await?;

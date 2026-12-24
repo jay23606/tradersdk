@@ -3,8 +3,11 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0, okx 0.2.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.2.0, kucoin 0.2.0, okx 0.2.0, warming 0.3.0.
 ### Added
+- Binance and Bybit: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113)
+- `Warmer` has the adapters open their order connections. (#113)
+- For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
 - Bitget: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 500 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#85)
 - Bitget: `testnet: true` sends every request to demo trading. Before, `create_trader` refused it. (#29)
@@ -15,6 +18,7 @@ Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0, okx 0.2.0.
 - `create_exchange("okx", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. The account stream has no trigger orders. Not run on a real account yet: #130. (#23, #24, #25)
 - OKX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#84)
 ### Changed
+- `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
 - Bitget: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#29)

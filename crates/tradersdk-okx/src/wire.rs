@@ -491,8 +491,26 @@ pub(crate) struct Accepted {
     pub ord_id: Option<String>,
     #[serde(default, with = "num::text_opt")]
     pub algo_id: Option<String>,
+    #[serde(default, with = "num::text_opt")]
+    cl_ord_id: Option<String>,
+    #[serde(default, with = "num::text_opt")]
+    algo_cl_ord_id: Option<String>,
     #[serde(default, with = "num::ms_opt")]
     pub ts: Option<i64>,
+}
+
+impl Accepted {
+    /// What names the order after a change.
+    pub fn edited(self, asked: &OrderId, algo: bool) -> ExchangeResult<EditAck> {
+        let (id, client_id) = match algo {
+            true => (
+                self.algo_id.map(|id| format!("{ALGO}{id}")),
+                self.algo_cl_ord_id,
+            ),
+            false => (self.ord_id, self.cl_ord_id),
+        };
+        Ok(EditAck::kept(NAME, asked, id, client_id)?.at(self.ts))
+    }
 }
 
 #[derive(Deserialize)]

@@ -6,9 +6,9 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use tradersdk_core::exchange::{
-    BookLevel, Candle, ExchangeError, ExchangeResult, Fee, Fill, FundingRate, Instrument,
-    InstrumentBook, MarginMode, MarketType, OpenInterest, Order, OrderBook, OrderSide, OrderStatus,
-    OrderType, Position, PositionSide, PublicTrade, Ticker, TimeInForce,
+    BookLevel, Candle, EditAck, ExchangeError, ExchangeResult, Fee, Fill, FundingRate, Instrument,
+    InstrumentBook, MarginMode, MarketType, OpenInterest, Order, OrderBook, OrderId, OrderSide,
+    OrderStatus, OrderType, Position, PositionSide, PublicTrade, Ticker, TimeInForce,
 };
 use tradersdk_core::num;
 
@@ -809,6 +809,29 @@ pub(crate) struct Done {
     pub label: Option<String>,
     #[serde(default)]
     pub message: Option<String>,
+    #[serde(flatten)]
+    pub order: Changed,
+}
+
+/// The order that a change was made to.
+#[derive(Deserialize)]
+pub(crate) struct Changed {
+    #[serde(default, with = "num::text_opt")]
+    id: Option<String>,
+    #[serde(default, with = "num::text_opt")]
+    order_id: Option<String>,
+    text: Option<String>,
+    #[serde(default, with = "num::dec_opt")]
+    update_time_ms: Option<Decimal>,
+    #[serde(default, with = "num::dec_opt")]
+    update_time: Option<Decimal>,
+}
+
+impl Changed {
+    pub fn ack(self, asked: &OrderId) -> ExchangeResult<EditAck> {
+        let ack = EditAck::kept(NAME, asked, self.order_id.or(self.id), ours(self.text))?;
+        Ok(ack.at(time(self.update_time_ms, self.update_time)))
+    }
 }
 
 #[derive(Deserialize)]

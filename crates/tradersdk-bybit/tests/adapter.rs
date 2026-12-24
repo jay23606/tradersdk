@@ -3,14 +3,19 @@
 mod common;
 
 use common::{list, mount, ok, order, refused, signature};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tradersdk_bybit::BybitTrader;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
-use tradersdk_testkit::{check, credentials, Request, Subject, WireAmount, WireOrder};
+use tradersdk_core::utils::{hmac_sign, timestamp_ms};
+use tradersdk_core::Credentials;
+use tradersdk_testkit::{
+    check, credentials, EditSubject, Heard, Request, SocketSubject, Subject, WireAmount, WireOrder,
+};
 
 const CREATE: (&str, &str) = ("POST", "/v5/order/create");
 const CANCEL: (&str, &str) = ("POST", "/v5/order/cancel");
+const AMEND: (&str, &str) = ("POST", "/v5/order/amend");
 
 /// Every status of the documentation, and one that Bybit does not have yet.
 const STATUSES: &[(&str, OrderStatus)] = &[
@@ -76,6 +81,74 @@ fn read_order(request: &Request) -> Result<WireOrder, String> {
     })
 }
 
+/// A message as the documentation of the WebSocket trade guideline reads it.
+fn read_message(message: &Value, credentials: &Credentials) -> Result<Heard, String> {
+    let args = &message["args"];
+    let (method, path) = match message["op"].as_str() {
+        Some("auth") => return read_sign_in(args, credentials),
+        Some("order.create") => CREATE,
+        Some("order.amend") => AMEND,
+        Some("order.cancel") => CANCEL,
+        other => return Err(format!("the operation is {other:?}")),
+    };
+    if !matches!(message["reqId"].as_str().map(str::len), Some(1..=36)) {
+        return Err("no id, or a longer one than 36 characters".into());
+    }
+    let time = message["header"]["X-BAPI-TIMESTAMP"].as_str();
+    if time.and_then(|time| time.parse::<i64>().ok()).is_none() {
+        return Err("no time".into());
+    }
+    match args.as_array().map(Vec::as_slice) {
+        Some([order]) => Ok(Heard::Order(Request::from_socket(method, path, order))),
+        _ => Err("not one order".into()),
+    }
+}
+
+fn read_sign_in(args: &Value, credentials: &Credentials) -> Result<Heard, String> {
+    let key = credentials.api_key.expose();
+    let expires = args[1].as_i64().ok_or("no end of the sign-in")?;
+    if expires <= timestamp_ms() {
+        return Err("the sign-in is too old".into());
+    }
+    let text = format!("GET/realtime{expires}");
+    if args[0] != key || args[2] != hmac_sign(credentials.api_secret.expose(), &text) {
+        return Err("the signature does not match".into());
+    }
+    let answer = |code: i64, text: String| json!({"retCode": code, "retMsg": text, "op": "auth", "connId": "cnt5leec0hvan15eukcg-2t"});
+    Ok(Heard::SignIn {
+        accepted: answer(0, "OK".into()),
+        refused: answer(10_003, format!("API key {key} is invalid.")),
+    })
+}
+
+/// The answer of the HTTP API as a message.
+fn message(asked: &Value, body: &Value, header: Value) -> Value {
+    let mut message = json!({"reqId": asked["reqId"], "op": asked["op"], "header": header});
+    for (name, of_body) in [
+        ("retCode", "retCode"),
+        ("retMsg", "retMsg"),
+        ("data", "result"),
+    ] {
+        if let Some(value) = body.get(of_body) {
+            message[name] = value.clone();
+        }
+    }
+    message
+}
+
+const SOCKET: SocketSubject = SocketSubject {
+    greeting: None,
+    read: read_message,
+    answer: |asked, _, body| vec![message(asked, body, json!({}))],
+    rate_limited: |asked| {
+        let body = json!({"retCode": 10_006, "retMsg": "Too many visits!", "result": {}});
+        let ends = (timestamp_ms() + 2_000).to_string();
+        let header = json!({"X-Bapi-Limit-Reset-Timestamp": ends});
+        vec![message(asked, &body, header)]
+    },
+    edits: true,
+};
+
 fn swap() -> Subject {
     Subject {
         market: MarketType::Swap,
@@ -101,12 +174,20 @@ fn swap() -> Subject {
         cancel: CANCEL,
         cancel_unknown: || refused(110_001, "order not exists or too late to cancel"),
         cancel_requests: 1,
+        edit: Some(EditSubject {
+            mount: |server| {
+                let done = ok(json!({"orderId": "7310042", "orderLinkId": "7310043"}));
+                server.on(AMEND.0, AMEND.1, done);
+            },
+            id: "7310042",
+        }),
         mount_order: |server, status| {
             let rows = json!([order("7310042", status)]);
             server.on("GET", "/v5/order/realtime", list(rows));
         },
         statuses: STATUSES,
         signature,
+        socket: Some(SOCKET),
     }
 }
 

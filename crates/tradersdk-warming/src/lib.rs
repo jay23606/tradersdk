@@ -3,9 +3,9 @@
 //! Keeps the connections of exchange adapters open, so that an order does not
 //! wait for a TCP and TLS handshake.
 //!
-//! - [`Warmer`] asks each exchange for its time through the adapter itself. The
-//!   request goes over the connections the adapter sends orders with, so they
-//!   stay open. It also measures latency.
+//! - [`Warmer`] has every adapter open its order connection, and asks each
+//!   exchange for its time through the adapter itself. The request keeps the
+//!   HTTP connections open that carry the rest. It also measures latency.
 //! - A circuit breaker leaves an exchange alone for a while after several
 //!   failures in a row.
 //! - [`AccountDetector`] finds bots that share one exchange account.

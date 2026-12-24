@@ -373,6 +373,8 @@ pub enum Capability {
     SetMarginMode,
     /// `position_mode` and `set_position_mode`
     PositionMode,
+    /// `connect_orders`
+    ConnectOrders,
     /// `place_order`
     PlaceOrder,
     /// `edit_order`
@@ -395,7 +397,7 @@ pub enum Capability {
 
 impl Capability {
     /// Every capability.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Ticker,
         Self::OrderBook,
         Self::Candles,
@@ -409,6 +411,7 @@ impl Capability {
         Self::SetLeverage,
         Self::SetMarginMode,
         Self::PositionMode,
+        Self::ConnectOrders,
         Self::PlaceOrder,
         Self::EditOrder,
         Self::CancelOrder,
@@ -479,7 +482,7 @@ mod tests {
             assert_eq!(capability as usize, index);
             assert_eq!(Capabilities::of(&[capability]).iter().count(), 1);
         }
-        assert_eq!(Capabilities::of(&Capability::ALL).iter().count(), 22);
+        assert_eq!(Capabilities::of(&Capability::ALL).iter().count(), 23);
     }
 
     #[test]

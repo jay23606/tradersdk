@@ -14,8 +14,8 @@ use crate::account::Feed;
 use crate::api::{Access, Api, Cursor, List};
 use crate::config::{coin, product, NAME, PRODUCTS};
 use crate::wire::{
-    Cancelled, Contract, CurrentFunding, Depth, Ids, Interest, MarginAsset, Names, OrderRow, Pair,
-    PositionRow, Replaced, ServerTime, Settings, SpotAsset, TickerRow, TradeRow,
+    Cancelled, Changed, Contract, CurrentFunding, Depth, Ids, Interest, MarginAsset, Names,
+    OrderRow, Pair, PositionRow, ServerTime, Settings, SpotAsset, TickerRow, TradeRow,
 };
 
 /// Kinds of trigger orders of contracts, as their lists name them.
@@ -1024,7 +1024,7 @@ impl Exchange for BitgetTrader {
         id: &OrderId,
         quantity: Option<Decimal>,
         price: Option<Decimal>,
-    ) -> ExchangeResult<()> {
+    ) -> ExchangeResult<EditAck> {
         let instrument = self.instrument(symbol).await?;
         let quantity = quantity.map(|size| instrument.round_qty(size));
         let price = price.map(|price| instrument.nearest_price(price));
@@ -1111,16 +1111,18 @@ impl Exchange for BitgetTrader {
                 "/api/v2/spot/trade/modify-plan-order"
             }
         };
-        let answer = self.api.post::<Value>(path, &body).await?;
-        if path.ends_with("cancel-replace-order") {
-            let replaced: Replaced = serde_json::from_value(answer.data)
-                .map_err(|error| ExchangeError::invalid_response(NAME, error.to_string()))?;
-            if replaced.success != "success" {
-                let message = replaced.msg.unwrap_or_else(|| "not replaced".to_owned());
-                return Err(ExchangeError::new(ErrorKind::Exchange, NAME, message));
-            }
+        let answer = self.api.post::<Changed>(path, &body).await?;
+        let changed = answer.data;
+        if path.ends_with("cancel-replace-order") && changed.success != "success" {
+            let message = changed.msg.unwrap_or_else(|| "not replaced".to_owned());
+            return Err(ExchangeError::new(ErrorKind::Exchange, NAME, message));
         }
-        Ok(())
+        let (order_id, client_id) = (changed.order_id, changed.client_oid);
+        let ack = match triggered {
+            true => EditAck::kept(NAME, id, order_id, client_id),
+            false => EditAck::replaced(NAME, order_id, client_id.or(Some(new_id))),
+        };
+        Ok(ack?.at(answer.time_us))
     }
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {

@@ -536,6 +536,7 @@ pub(crate) struct Reason {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Created {
     pub order_id: String,
+    pub order_link_id: Option<String>,
 }
 
 /// The orders that a request to cancel all of them was accepted for.

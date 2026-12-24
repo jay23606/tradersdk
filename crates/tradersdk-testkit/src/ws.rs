@@ -13,7 +13,14 @@ use tokio_tungstenite::tungstenite::handshake::server::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
-type Reply = dyn Fn(&Value) -> Vec<Value> + Send + Sync;
+/// What the server does after a frame.
+pub(crate) enum Say {
+    Frame(Value),
+    /// Close the connection. What follows is not sent.
+    Close,
+}
+
+type Reply = dyn Fn(&Value) -> Vec<Say> + Send + Sync;
 
 #[derive(Default)]
 struct State {
@@ -40,6 +47,25 @@ impl MockWs {
     /// Start a server on a free port. `reply` gets each text frame: parsed, or
     /// as a string when it is not JSON.
     pub async fn start(reply: impl Fn(&Value) -> Vec<Value> + Send + Sync + 'static) -> Self {
+        let reply = move |frame: &Value| reply(frame).into_iter().map(Say::Frame).collect();
+        Self::saying(None, reply).await
+    }
+
+    /// Start a server that speaks first: it sends `greeting` to every client that
+    /// connects.
+    pub async fn greeting(
+        greeting: Value,
+        reply: impl Fn(&Value) -> Vec<Value> + Send + Sync + 'static,
+    ) -> Self {
+        let reply = move |frame: &Value| reply(frame).into_iter().map(Say::Frame).collect();
+        Self::saying(Some(greeting), reply).await
+    }
+
+    /// Start a server that can also close a connection.
+    pub(crate) async fn saying(
+        greeting: Option<Value>,
+        reply: impl Fn(&Value) -> Vec<Say> + Send + Sync + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
         let url = format!("ws://{}", listener.local_addr().expect("an address"));
         let state = Arc::new(Mutex::new(State::default()));
@@ -47,7 +73,8 @@ impl MockWs {
         let reply: Arc<Reply> = Arc::new(reply);
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(serve(stream, shared.clone(), reply.clone()));
+                let greeting = greeting.clone();
+                tokio::spawn(serve(stream, shared.clone(), greeting, reply.clone()));
             }
         });
         Self { url, state }
@@ -120,7 +147,12 @@ fn as_text(frame: &Value) -> String {
     }
 }
 
-async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, reply: Arc<Reply>) {
+async fn serve(
+    stream: TcpStream,
+    state: Arc<Mutex<State>>,
+    greeting: Option<Value>,
+    reply: Arc<Reply>,
+) {
     let mut target = String::new();
     #[allow(clippy::result_large_err)] // The type belongs to tungstenite.
     let upgrade = |request: &Upgrade, response: Response| -> Result<Response, ErrorResponse> {
@@ -135,6 +167,15 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, reply: Arc<Reply>) {
         let mut state = lock(&state);
         state.connections.push(target.clone());
         state.clients.push((target, sender));
+    }
+    if let Some(greeting) = greeting {
+        if socket
+            .send(Message::text(as_text(&greeting)))
+            .await
+            .is_err()
+        {
+            return;
+        }
     }
     loop {
         tokio::select! {
@@ -159,6 +200,10 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>, reply: Arc<Reply>) {
                     .unwrap_or_else(|_| Value::String(text.to_string()));
                 lock(&state).frames.push(frame.clone());
                 for answer in reply(&frame) {
+                    let Say::Frame(answer) = answer else {
+                        let _ = socket.close(None).await;
+                        return;
+                    };
                     if socket.send(Message::text(as_text(&answer))).await.is_err() {
                         return;
                     }
@@ -206,5 +251,15 @@ mod tests {
         assert_eq!(text(&mut connection).await, "for this address");
         server.disconnect();
         assert!(connection.next().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn it_can_speak_first() {
+        let server = MockWs::greeting(json!({"session": 7}), |_| vec![json!("welcome")]).await;
+        let config = WsConfig::new("test", server.url());
+        let mut connection = WsConnection::connect(config).await.unwrap();
+        assert_eq!(text(&mut connection).await, r#"{"session":7}"#);
+        connection.send("7, signed").await.unwrap();
+        assert_eq!(text(&mut connection).await, "welcome");
     }
 }

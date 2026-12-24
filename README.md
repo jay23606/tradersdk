@@ -146,6 +146,7 @@ async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
 
 - **Sizes and prices are decimals** in coins, rounded to the rules of the instrument. An order that breaks a rule is refused before it is sent. Contracts are converted by the adapter.
 - **Every order has a client id.** When the answer to an order is lost, the error is `OutcomeUnknown` and carries the id. The order is never sent twice.
+- **Orders go over a WebSocket on Binance and Bybit.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST. The other adapters send orders over REST so far; `Capability::ConnectOrders` says which is which.
 - **Errors are typed:** `InsufficientFunds`, `RateLimited` with the time to wait, `Authentication` and so on, with the code of the exchange.
 - **A call the exchange lacks is `Unsupported`,** and `capabilities()` says so in advance.
 - **Times are in microseconds.**
@@ -270,7 +271,8 @@ Open connections for orders:
 use std::time::Duration;
 use tradersdk::warming::{Warmer, KEEP_ALIVE};
 
-// `bybit` is the Arc<dyn Exchange> that places the orders.
+// `bybit` is the Arc<dyn Exchange> that places the orders. The first ping also
+// has it open its order connection, where the exchange has one.
 let warmer = Warmer::new(Duration::from_secs(5)).exchange("bybit", bybit.clone());
 // Pings through the adapter every 25 seconds, until `warm` is dropped.
 let warm = warmer.keep_alive(KEEP_ALIVE);
@@ -280,7 +282,7 @@ A ping reads the time of the exchange and counts against its rate limit. An adap
 
 ## Tests of an adapter
 
-`tradersdk-testkit` runs one list of checks against every adapter that implements `Exchange`: side, size and price of an order as the exchange reads them, contracts against coins, reduce-only and hedge mode, a refused order, a lost answer, a rate limit, an unknown status, signatures, and no secrets in logs and errors. The adapter talks to a local server, so no key and no network are needed.
+`tradersdk-testkit` runs one list of checks against every adapter that implements `Exchange`: side, size and price of an order as the exchange reads them, contracts against coins, reduce-only and hedge mode, a refused order, a changed order, a lost answer, a rate limit, an unknown status, signatures, and no secrets in logs and errors. An adapter with an order WebSocket passes the checks of orders over it as well. The adapter talks to a local server, so no key and no network are needed.
 
 A test describes the exchange in a `Subject`, written from its documentation, and calls `check(&subject).await`. [`crates/tradersdk-testkit/tests/toy.rs`](crates/tradersdk-testkit/tests/toy.rs) is a complete small example. `live::check_public` reads the public endpoints of the real exchange; run such tests by hand with `cargo test -p <crate> -- --ignored --nocapture`.
 

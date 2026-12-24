@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use tradersdk_core::exchange::{
-    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, MarketType,
+    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, MarketType, OrderSocket,
 };
 use tradersdk_core::http::{
     percent_encode, ApiRequest, HttpClient, Method, Mode, RateLimit, Reply,
@@ -15,10 +15,11 @@ use tradersdk_core::num::plain;
 use tradersdk_core::utils::{hmac_sign, timestamp_ms};
 
 use crate::config::{self, NAME};
+use crate::orders::{self, Protocol};
 use crate::wire::Depth;
 
 /// How long a signed request stays valid, in milliseconds.
-const RECV_WINDOW: u32 = 5000;
+pub(crate) const RECV_WINDOW: u32 = 5000;
 
 /// Weight an address can use on the spot market.
 const SPOT_LIMIT: RateLimit = RateLimit::per_minute(6000);
@@ -42,9 +43,9 @@ pub(crate) enum Access {
     Signed,
 }
 
-/// Parameters of a request, percent-encoded and in the order they were set.
+/// Parameters of a request, in the order they were set.
 #[derive(Clone, Default)]
-pub(crate) struct Params(String);
+pub(crate) struct Params(pub Vec<(&'static str, String)>);
 
 impl Params {
     /// The parameters of a request about one instrument.
@@ -52,26 +53,30 @@ impl Params {
         Self::default().set("symbol", native)
     }
 
-    pub fn set(mut self, name: &str, value: impl Display) -> Self {
-        if !self.0.is_empty() {
-            self.0.push('&');
-        }
-        self.0.push_str(name);
-        self.0.push('=');
-        self.0.push_str(&percent_encode(&value.to_string()));
+    pub fn set(mut self, name: &'static str, value: impl Display) -> Self {
+        self.0.push((name, value.to_string()));
         self
     }
 
-    pub fn number(self, name: &str, value: Decimal) -> Self {
+    pub fn number(self, name: &'static str, value: Decimal) -> Self {
         self.set(name, plain(value))
     }
 
     /// Set a parameter that can be absent.
-    pub fn maybe(self, name: &str, value: Option<impl Display>) -> Self {
+    pub fn maybe(self, name: &'static str, value: Option<impl Display>) -> Self {
         match value {
             Some(value) => self.set(name, value),
             None => self,
         }
+    }
+
+    /// The parameters as HTTP takes them, percent-encoded.
+    fn encoded(&self) -> String {
+        let pairs = self.0.iter();
+        let pairs: Vec<String> = pairs
+            .map(|(name, value)| format!("{name}={}", percent_encode(value)))
+            .collect();
+        pairs.join("&")
     }
 }
 
@@ -89,12 +94,13 @@ pub(crate) struct ListenKey {
     pub listen_key: String,
 }
 
-/// The HTTP API.
+/// The HTTP API, and the connection for orders.
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
     base: String,
+    orders: OrderSocket,
 }
 
 impl Api {
@@ -105,8 +111,13 @@ impl Api {
             MarketType::Spot => SPOT_LIMIT,
             MarketType::Swap => SWAP_LIMIT,
         };
+        let http = HttpClient::new(NAME, config.credentials.clone(), Some(limit))?;
+        let protocol = Protocol {
+            config: config.clone(),
+        };
         Ok(Self {
-            http: HttpClient::new(NAME, config.credentials.clone(), Some(limit))?,
+            orders: OrderSocket::new(&http, protocol),
+            http,
             base: config.http_url(base),
             config,
         })
@@ -114,6 +125,11 @@ impl Api {
 
     pub fn config(&self) -> &ExchangeConfig {
         &self.config
+    }
+
+    /// The connection for orders.
+    pub fn orders(&self) -> &OrderSocket {
+        &self.orders
     }
 
     pub fn market(&self) -> MarketType {
@@ -130,7 +146,7 @@ impl Api {
     ) -> ExchangeResult<T> {
         let request = || {
             let query = match access {
-                Access::Public => params.0.clone(),
+                Access::Public => params.encoded(),
                 Access::Signed => self.sign(params)?,
             };
             let request = ApiRequest::new(Method::Get, self.url(path, &query)).weight(weight);
@@ -143,13 +159,22 @@ impl Api {
         self.http.send(Mode::Read, request, decode).await
     }
 
-    /// Change something. Never repeated.
+    /// Change something: an order over the WebSocket, and over HTTP while that
+    /// is not open. The rest is over HTTP only. Never repeated.
     pub async fn change<T: DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
         params: &Params,
     ) -> ExchangeResult<T> {
+        if let Some(name) = orders::name_of(method, path) {
+            let credentials = self.config.require_credentials(NAME)?;
+            let request = |id: &str| Ok(orders::request(id, name, credentials, params));
+            let decode = |text: &str| orders::decode(self.market(), text, path);
+            if let Some(answer) = self.orders.call(request, decode).await {
+                return answer;
+            }
+        }
         let request = || {
             let signed = self.sign(params)?;
             // A DELETE request has no body.
@@ -227,8 +252,8 @@ impl Api {
 
 /// The parameters with their signature, which goes last.
 pub(crate) fn signed(secret: &str, params: Params) -> String {
-    let signature = hmac_sign(secret, &params.0);
-    params.set("signature", signature).0
+    let signature = hmac_sign(secret, &params.encoded());
+    params.set("signature", signature).encoded()
 }
 
 fn decode<T: DeserializeOwned>(market: MarketType, reply: &Reply, path: &str) -> ExchangeResult<T> {
@@ -370,7 +395,10 @@ mod tests {
     #[test]
     fn values_are_encoded_before_they_are_signed() {
         let params = Params::of("币BTC").set("newClientOrderId", "a b");
-        assert_eq!(params.0, "symbol=%E5%B8%81BTC&newClientOrderId=a%20b");
+        assert_eq!(
+            params.encoded(),
+            "symbol=%E5%B8%81BTC&newClientOrderId=a%20b"
+        );
     }
 
     #[test]

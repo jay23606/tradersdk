@@ -18,8 +18,8 @@ use crate::api::{refusal, Api, Call};
 use crate::config::{NAME, SETTLES};
 use crate::history::Turn;
 use crate::wire::{
-    Contract, ContractAccount, ContractOrder, Depth, Done, Holding, Names, Pair, ServerTime,
-    SpotAccount, SpotOrder, TickerRow, Traded,
+    Changed, Contract, ContractAccount, ContractOrder, Depth, Done, Holding, Names, Pair,
+    ServerTime, SpotAccount, SpotOrder, TickerRow, Traded,
 };
 
 const SPOT: Capabilities = Capabilities::of(&[
@@ -345,7 +345,7 @@ impl GateTrader {
             ))
             .body(json!([id])),
         };
-        one_done(self.api.send(&call).await?)
+        one_done(self.api.send(&call).await?).map(drop)
     }
 
     async fn delete_one(&self, instrument: &Instrument, id: &str) -> ExchangeResult<()> {
@@ -450,7 +450,7 @@ fn sent_id(id: &OrderId) -> String {
 }
 
 /// The answer to a list of one order.
-fn one_done(answers: Vec<Done>) -> ExchangeResult<()> {
+fn one_done(answers: Vec<Done>) -> ExchangeResult<Changed> {
     let Some(done) = answers.into_iter().next() else {
         return Err(ExchangeError::new(
             ErrorKind::OutcomeUnknown,
@@ -459,7 +459,7 @@ fn one_done(answers: Vec<Done>) -> ExchangeResult<()> {
         ));
     };
     if done.succeeded {
-        return Ok(());
+        return Ok(done.order);
     }
     let label = done.label.unwrap_or_default();
     Err(refusal(&label, &done.message.unwrap_or_default()))
@@ -935,7 +935,7 @@ impl Exchange for GateTrader {
         id: &OrderId,
         quantity: Option<Decimal>,
         price: Option<Decimal>,
-    ) -> ExchangeResult<()> {
+    ) -> ExchangeResult<EditAck> {
         let instrument = self.instrument(symbol).await?;
         let refuse = |message: String| Err(ExchangeError::invalid_order(NAME, message));
         let size = quantity.map(|size| instrument.round_qty(size));
@@ -952,13 +952,17 @@ impl Exchange for GateTrader {
             return refuse("a change needs a new size or a new price".to_owned());
         }
         let value = sent_id(id);
+        let asked = match id {
+            OrderId::Exchange(_) => OrderId::Exchange(value.clone()),
+            OrderId::Client(_) => OrderId::Client(value.clone()),
+        };
         if !self.swap() {
             if size.is_some() && price.is_some() {
                 return refuse("Gate changes the size or the price of a spot order".to_owned());
             }
             let change = spot_change(&instrument, &value, size, price);
             let call = Call::post("/spot/amend_batch_orders").body(json!([change]));
-            return one_done(self.api.send(&call).await?);
+            return one_done(self.api.send(&call).await?)?.ack(&asked);
         }
         let size = match size {
             // The new size needs the sign of the order.
@@ -978,8 +982,8 @@ impl Exchange for GateTrader {
             settle_of(&instrument),
             percent_encode(&value)
         );
-        self.api.send::<Value>(&Call::put(path).body(body)).await?;
-        Ok(())
+        let changed: Changed = self.api.send(&Call::put(path).body(body)).await?;
+        changed.ack(&asked)
     }
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {

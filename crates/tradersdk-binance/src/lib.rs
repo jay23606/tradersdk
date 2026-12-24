@@ -8,6 +8,7 @@ mod api;
 mod config;
 mod history;
 mod market_stream;
+mod orders;
 mod trader;
 mod wire;
 

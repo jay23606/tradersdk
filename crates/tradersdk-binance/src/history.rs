@@ -349,7 +349,7 @@ impl BinanceTrader {
         &self,
         log: &Log<'_>,
         size: usize,
-        asked: &[(&str, i64)],
+        asked: &[(&'static str, i64)],
     ) -> ExchangeResult<Vec<T>> {
         let mut params = Params::of(log.native).set("limit", size);
         for (name, value) in asked {

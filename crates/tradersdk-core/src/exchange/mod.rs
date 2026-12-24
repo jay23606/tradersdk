@@ -19,6 +19,7 @@ mod config;
 mod history;
 mod instrument;
 mod order;
+mod order_socket;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -28,6 +29,7 @@ pub use config::*;
 pub use history::*;
 pub use instrument::*;
 pub use order::*;
+pub use order_socket::*;
 pub use types::*;
 
 pub use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
@@ -163,6 +165,15 @@ pub trait Exchange: Send + Sync {
         Err(self.unsupported("set_position_mode"))
     }
 
+    /// Open the connection that orders go over, and wait until it is ready.
+    ///
+    /// Call it once at the start. The connection stays open and comes back by
+    /// itself. Without this call the first order opens it and goes over HTTP,
+    /// and so does every order that finds it closed.
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        Err(self.unsupported("connect_orders"))
+    }
+
     /// Send a prepared order. Callers use [`Exchange::place_order`].
     async fn submit_order(&self, _order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         Err(self.unsupported("place_order"))
@@ -170,13 +181,16 @@ pub trait Exchange: Send + Sync {
 
     /// Change the size or the price of an open order. The size is the new
     /// total, with the part already filled.
+    ///
+    /// Use the ids of the answer from now on: some exchanges replace the order
+    /// with a new one.
     async fn edit_order(
         &self,
         _symbol: &str,
         _id: &OrderId,
         _quantity: Option<Decimal>,
         _price: Option<Decimal>,
-    ) -> ExchangeResult<()> {
+    ) -> ExchangeResult<EditAck> {
         Err(self.unsupported("edit_order"))
     }
 

@@ -26,13 +26,21 @@ pub(crate) const fn http(market: MarketType) -> Host {
     }
 }
 
+/// Where orders are made, changed and cancelled.
+pub(crate) const fn orders_ws(market: MarketType) -> Host {
+    match market {
+        MarketType::Spot => SPOT_API,
+        MarketType::Swap => host(
+            "wss://ws-fapi.binance.com/ws-fapi/v1",
+            "wss://testnet.binancefuture.com/ws-fapi/v1",
+        ),
+    }
+}
+
 /// Where the events of an account come from.
 pub(crate) const fn account_ws(market: MarketType) -> Host {
     match market {
-        MarketType::Spot => host(
-            "wss://ws-api.binance.com:443/ws-api/v3",
-            "wss://ws-api.testnet.binance.vision/ws-api/v3",
-        ),
+        MarketType::Spot => SPOT_API,
         MarketType::Swap => host(
             "wss://fstream.binance.com/private/ws",
             "wss://fstream.binancefuture.com/private/ws",
@@ -61,6 +69,11 @@ pub(crate) const fn books_ws(market: MarketType) -> Host {
         ),
     }
 }
+
+const SPOT_API: Host = host(
+    "wss://ws-api.binance.com:443/ws-api/v3",
+    "wss://ws-api.testnet.binance.vision/ws-api/v3",
+);
 
 const SPOT_STREAMS: Host = host(
     "wss://stream.binance.com:9443/stream",

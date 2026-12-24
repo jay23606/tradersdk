@@ -1,10 +1,13 @@
 //! The checks every adapter must pass.
 
-use crate::subject::{Signature, Subject, WireAmount, WireOrder};
-use crate::{Answer, Logs, MockHttp, Request};
+use crate::bridge::Bridge;
+use crate::subject::{Signature, SocketSubject, Subject, WireAmount, WireOrder};
+use crate::{Answer, Logs, MockHttp, MockWs, Request};
 use rust_decimal::Decimal;
 use std::future::Future;
+use std::ops::Deref;
 use std::sync::Arc;
+use std::time::Duration;
 use tradersdk_core::exchange::{
     Amount, Capability, ErrorKind, Exchange, ExchangeConfig, ExchangeError, ExchangeResult,
     Instrument, Interval, MarginMode, MarketType, MarketUnit, OrderAck, OrderId, OrderRequest,
@@ -12,6 +15,34 @@ use tradersdk_core::exchange::{
 };
 
 type Outcome = Result<(), String>;
+
+/// A market and the way its orders go.
+#[derive(Clone, Copy)]
+struct Case<'a> {
+    subject: &'a Subject,
+    /// The order WebSocket. Without it the adapter cannot open one, and orders
+    /// go over HTTP.
+    socket: Option<&'a SocketSubject>,
+    /// The order WebSocket refuses every sign-in.
+    refusing: bool,
+}
+
+impl Case<'_> {
+    fn refusing(self) -> Self {
+        Self {
+            refusing: true,
+            ..self
+        }
+    }
+}
+
+impl Deref for Case<'_> {
+    type Target = Subject;
+
+    fn deref(&self) -> &Subject {
+        self.subject
+    }
+}
 
 /// Run all checks against one market of an adapter.
 ///
@@ -33,15 +64,19 @@ pub async fn check(subject: &Subject) {
 /// The failed checks, one line each.
 pub async fn failures(subject: &Subject) -> Vec<String> {
     let mut failed = Vec::new();
-    let mut note = |name: &str, outcome: Outcome| {
-        if let Err(why) = outcome {
-            failed.push(format!("{name}: {why}"));
-        }
-    };
     macro_rules! run {
-        ($($name:ident)*) => { $(note(stringify!($name), $name(subject).await);)* };
+        ($case:ident $way:literal: $($name:ident)*) => { $(
+            if let Err(why) = $name($case).await {
+                failed.push(format!("{}{}: {why}", stringify!($name), $way));
+            }
+        )* };
     }
-    run! {
+    let http = Case {
+        subject,
+        socket: None,
+        refusing: false,
+    };
+    run! { http "":
         capabilities_are_honest
         market_orders_arrive_as_asked
         limit_orders_arrive_as_asked
@@ -54,6 +89,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         a_lost_order_is_unknown_and_not_repeated
         a_rate_limit_is_reported
         cancels_name_the_order
+        an_edited_order_can_be_cancelled
         statuses_are_understood
         reads_survive_a_bad_moment
         requests_are_signed
@@ -61,19 +97,57 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         the_test_environment_is_not_the_real_market
         nothing_secret_is_logged
     }
+    let Some(socket) = &subject.socket else {
+        return failed;
+    };
+    let socket = Case {
+        subject,
+        socket: Some(socket),
+        refusing: false,
+    };
+    run! { socket " over WebSocket":
+        market_orders_arrive_as_asked
+        limit_orders_arrive_as_asked
+        sizes_and_prices_are_rounded
+        reducing_orders_say_so
+        both_sides_of_a_hedged_account_are_named
+        a_spot_buy_can_be_sized_in_quote
+        a_refusal_is_reported
+        a_lost_order_is_unknown_and_not_repeated
+        a_rate_limit_is_reported
+        cancels_name_the_order
+        an_edited_order_can_be_cancelled
+        nothing_secret_is_logged
+        answers_find_their_orders
+        a_lost_connection_comes_back
+        a_refused_sign_in_stops_no_order
+        reads_open_no_order_socket
+    }
     failed
 }
 
 /// A fresh server with an adapter connected to it.
 struct Stand<'a> {
-    subject: &'a Subject,
+    subject: Case<'a>,
     server: MockHttp,
+    /// The order WebSocket in front of the server.
+    bridge: Option<Bridge>,
     exchange: Arc<dyn Exchange>,
     instrument: Arc<Instrument>,
 }
 
 impl<'a> Stand<'a> {
-    async fn new(subject: &'a Subject) -> Result<Stand<'a>, String> {
+    /// With a key, and with an open order WebSocket where the case has one.
+    async fn new(subject: Case<'a>) -> Result<Stand<'a>, String> {
+        let stand = Self::unopened(subject).await?;
+        if subject.socket.is_some() {
+            stand.open().await?;
+        }
+        Ok(stand)
+    }
+
+    /// With a key. Nobody has asked for the order WebSocket yet.
+    async fn unopened(subject: Case<'a>) -> Result<Stand<'a>, String> {
         Self::with(subject, |config| {
             config.credentials((subject.credentials)())
         })
@@ -81,16 +155,27 @@ impl<'a> Stand<'a> {
     }
 
     async fn with(
-        subject: &'a Subject,
+        subject: Case<'a>,
         change: impl FnOnce(ExchangeConfig) -> ExchangeConfig,
     ) -> Result<Stand<'a>, String> {
         let server = MockHttp::start().await;
         (subject.mount)(&server);
         let (method, path) = subject.order;
         server.on_fn(method, path, subject.accepted);
+        let bridge = match subject.socket {
+            Some(socket) => {
+                let credentials = (subject.credentials)();
+                Some(Bridge::start(&server, *socket, credentials, subject.refusing).await)
+            }
+            None => None,
+        };
+        let ws_host = match &bridge {
+            Some(bridge) => bridge.url().to_string(),
+            None => server.ws_url(),
+        };
         let config = ExchangeConfig::new(subject.market)
             .http_host(server.url())
-            .ws_host(server.ws_url());
+            .ws_host(ws_host);
         let exchange =
             (subject.build)(change(config)).map_err(|error| format!("not built: {error}"))?;
         let instrument = exchange
@@ -100,9 +185,44 @@ impl<'a> Stand<'a> {
         Ok(Stand {
             subject,
             server,
+            bridge,
             exchange,
             instrument,
         })
+    }
+
+    async fn open(&self) -> Outcome {
+        let opened = self.exchange.connect_orders().await;
+        opened.map_err(|error| self.explain("the order WebSocket did not open", &error))
+    }
+
+    fn bridge(&self) -> &Bridge {
+        self.bridge
+            .as_ref()
+            .expect("a case with an order WebSocket")
+    }
+
+    /// An error of the adapter with the reason, when the exchange would have
+    /// refused a frame.
+    fn explain(&self, what: &str, error: &ExchangeError) -> String {
+        let problems = self.bridge.as_ref().map(Bridge::problems);
+        match problems.unwrap_or_default().as_slice() {
+            [] => format!("{what}: {error}"),
+            problems => format!("{what}: {}", problems.join(", ")),
+        }
+    }
+
+    /// While the order WebSocket is open, orders, changes and cancellations go
+    /// over it and nowhere else.
+    fn came_the_right_way(&self, requests: &[Request]) -> Outcome {
+        let astray = |request: &&Request| request.method != "GET" && !request.socket;
+        match requests.iter().find(astray) {
+            Some(request) if self.bridge.is_some() => Err(format!(
+                "{} {} went over HTTP although the order WebSocket is open",
+                request.method, request.path
+            )),
+            _ => Ok(()),
+        }
     }
 
     fn orders(&self) -> Vec<Request> {
@@ -121,6 +241,7 @@ impl<'a> Stand<'a> {
         let [request] = orders.as_slice() else {
             return Err(format!("{} order requests instead of one", orders.len()));
         };
+        self.came_the_right_way(&orders)?;
         let wire = (self.subject.read_order)(request)
             .map_err(|why| format!("unreadable order: {why} in {request:?}"))?;
         if wire.symbol != self.subject.native {
@@ -135,7 +256,7 @@ impl<'a> Stand<'a> {
             .exchange
             .place_order(request)
             .await
-            .map_err(|error| format!("{request:?} failed: {error}"))?;
+            .map_err(|error| self.explain(&format!("{request:?} failed"), &error))?;
         Ok((self.wire()?, ack))
     }
 
@@ -203,6 +324,13 @@ fn ensure(true_: bool, why: impl FnOnce() -> String) -> Outcome {
 
 const SIDES: [OrderSide; 2] = [OrderSide::Buy, OrderSide::Sell];
 
+/// The request says which order it is about.
+fn names(request: &Request, id: &str) -> bool {
+    [&request.path, &request.query, &request.body]
+        .iter()
+        .any(|part| part.contains(id))
+}
+
 /// Call what a capability stands for.
 async fn call(exchange: &dyn Exchange, subject: &Subject, what: Capability) -> ExchangeResult<()> {
     let symbol = subject.symbol;
@@ -235,13 +363,14 @@ async fn call(exchange: &dyn Exchange, subject: &Subject, what: Capability) -> E
                 _ => written,
             }
         }
+        Capability::ConnectOrders => exchange.connect_orders().await,
         Capability::PlaceOrder => {
             done(exchange.place_order(&subject.market_order(OrderSide::Buy))).await
         }
         Capability::EditOrder => {
-            exchange
-                .edit_order(symbol, &id, Some(subject.quantity()), Some(subject.price()))
-                .await
+            // Some exchanges change one thing at a time.
+            let price = Some(subject.price());
+            done(exchange.edit_order(symbol, &id, None, price)).await
         }
         Capability::CancelOrder => exchange.cancel_order(symbol, &id).await,
         Capability::CancelAllOrders => exchange.cancel_all_orders(Some(symbol)).await,
@@ -254,7 +383,7 @@ async fn call(exchange: &dyn Exchange, subject: &Subject, what: Capability) -> E
 }
 
 /// A listed call is there, a call that is not listed says so and sends nothing.
-async fn capabilities_are_honest(subject: &Subject) -> Outcome {
+async fn capabilities_are_honest(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
     let exchange = &*stand.exchange;
     same("the market", exchange.market_type(), subject.market)?;
@@ -262,7 +391,7 @@ async fn capabilities_are_honest(subject: &Subject) -> Outcome {
     for what in Capability::ALL {
         let before = stand.server.requests().len();
         let missing = matches!(
-            call(exchange, subject, what).await,
+            call(exchange, &subject, what).await,
             Err(error) if error.kind() == ErrorKind::Unsupported
         );
         let listed = exchange.capabilities().has(what);
@@ -277,10 +406,22 @@ async fn capabilities_are_honest(subject: &Subject) -> Outcome {
             wrong.push(format!("{what:?} is not supported, yet a request was sent"));
         }
     }
+    let listed = |what| exchange.capabilities().has(what);
+    for (what, described) in [
+        (Capability::EditOrder, subject.edit.is_some()),
+        (Capability::ConnectOrders, subject.subject.socket.is_some()),
+    ] {
+        if listed(what) != described {
+            wrong.push(format!(
+                "{what:?}: listed={}, in the subject={described}",
+                listed(what)
+            ));
+        }
+    }
     ensure(wrong.is_empty(), || wrong.join(", "))
 }
 
-async fn market_orders_arrive_as_asked(subject: &Subject) -> Outcome {
+async fn market_orders_arrive_as_asked(subject: Case<'_>) -> Outcome {
     for side in SIDES {
         let stand = Stand::new(subject).await?;
         let (wire, ack) = stand.place(&subject.market_order(side)).await?;
@@ -313,7 +454,7 @@ async fn market_orders_arrive_as_asked(subject: &Subject) -> Outcome {
     Ok(())
 }
 
-async fn limit_orders_arrive_as_asked(subject: &Subject) -> Outcome {
+async fn limit_orders_arrive_as_asked(subject: Case<'_>) -> Outcome {
     for side in SIDES {
         let stand = Stand::new(subject).await?;
         let (wire, _) = stand.place(&subject.limit_order(side)).await?;
@@ -330,7 +471,7 @@ async fn limit_orders_arrive_as_asked(subject: &Subject) -> Outcome {
 }
 
 /// A size goes down to the step, a price to the passive side.
-async fn sizes_and_prices_are_rounded(subject: &Subject) -> Outcome {
+async fn sizes_and_prices_are_rounded(subject: Case<'_>) -> Outcome {
     let part = Decimal::new(6, 1);
     for side in SIDES {
         let stand = Stand::new(subject).await?;
@@ -357,7 +498,7 @@ async fn sizes_and_prices_are_rounded(subject: &Subject) -> Outcome {
     Ok(())
 }
 
-async fn too_small_an_order_is_not_sent(subject: &Subject) -> Outcome {
+async fn too_small_an_order_is_not_sent(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
     let half = stand.instrument.qty_step / Decimal::TWO;
     let request = OrderRequest::limit(
@@ -371,7 +512,7 @@ async fn too_small_an_order_is_not_sent(subject: &Subject) -> Outcome {
     same("the number of requests", stand.orders().len(), 0)
 }
 
-async fn reducing_orders_say_so(subject: &Subject) -> Outcome {
+async fn reducing_orders_say_so(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
     if !stand.exchange.order_rules().reduce_only {
         return ensure(subject.market == MarketType::Spot, || {
@@ -385,7 +526,7 @@ async fn reducing_orders_say_so(subject: &Subject) -> Outcome {
     same("reduce only", wire.reduce_only, true)
 }
 
-async fn both_sides_of_a_hedged_account_are_named(subject: &Subject) -> Outcome {
+async fn both_sides_of_a_hedged_account_are_named(subject: Case<'_>) -> Outcome {
     for position in [PositionSide::Long, PositionSide::Short] {
         for closing in [false, true] {
             let stand = Stand::new(subject).await?;
@@ -413,7 +554,7 @@ async fn both_sides_of_a_hedged_account_are_named(subject: &Subject) -> Outcome 
     Ok(())
 }
 
-async fn a_spot_buy_can_be_sized_in_quote(subject: &Subject) -> Outcome {
+async fn a_spot_buy_can_be_sized_in_quote(subject: Case<'_>) -> Outcome {
     if subject.market != MarketType::Spot {
         return Ok(());
     }
@@ -444,7 +585,7 @@ async fn a_spot_buy_can_be_sized_in_quote(subject: &Subject) -> Outcome {
     }
 }
 
-async fn a_refusal_is_reported(subject: &Subject) -> Outcome {
+async fn a_refusal_is_reported(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
     let (answer, kind, code) = subject.refused;
     stand.answer_orders(answer());
@@ -456,12 +597,13 @@ async fn a_refusal_is_reported(subject: &Subject) -> Outcome {
 }
 
 /// The exchange may have taken the order: the caller learns the id to ask for.
-async fn a_lost_order_is_unknown_and_not_repeated(subject: &Subject) -> Outcome {
+async fn a_lost_order_is_unknown_and_not_repeated(subject: Case<'_>) -> Outcome {
     let answers = [
         ("a closed connection", Answer::Drop),
         ("HTTP 502", Answer::text(502, "<html>Bad gateway</html>")),
         ("an HTML page", Answer::text(200, "<html>Hello</html>")),
         ("an empty body", Answer::text(200, "")),
+        ("an answer without an id", Answer::text(200, "{}")),
     ];
     for (what, answer) in answers {
         let stand = Stand::new(subject).await?;
@@ -483,7 +625,7 @@ async fn a_lost_order_is_unknown_and_not_repeated(subject: &Subject) -> Outcome 
     Ok(())
 }
 
-async fn a_rate_limit_is_reported(subject: &Subject) -> Outcome {
+async fn a_rate_limit_is_reported(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
     stand.answer_orders(Answer::text(429, "slow down").with_header("retry-after", "7"));
     let error = stand.refusal(&subject.market_order(OrderSide::Buy)).await?;
@@ -494,7 +636,7 @@ async fn a_rate_limit_is_reported(subject: &Subject) -> Outcome {
     same("the number of requests", stand.orders().len(), 1)
 }
 
-async fn cancels_name_the_order(subject: &Subject) -> Outcome {
+async fn cancels_name_the_order(subject: Case<'_>) -> Outcome {
     let (method, path) = subject.cancel;
     for id in [
         OrderId::Exchange("7310042".into()),
@@ -508,14 +650,14 @@ async fn cancels_name_the_order(subject: &Subject) -> Outcome {
         };
         same("the error", error.kind(), ErrorKind::OrderNotFound)?;
         let requests = stand.server.requests_to(method, path);
+        stand.came_the_right_way(&requests)?;
         same(
             "the cancel requests",
             requests.len(),
             subject.cancel_requests,
         )?;
         for request in requests {
-            let sent = [&request.query, &request.body].map(|part| part.contains(id.as_str()));
-            ensure(sent.contains(&true), || {
+            ensure(names(&request, id.as_str()), || {
                 format!("{id:?} is not in the request {request:?}")
             })?;
         }
@@ -523,7 +665,63 @@ async fn cancels_name_the_order(subject: &Subject) -> Outcome {
     Ok(())
 }
 
-async fn statuses_are_understood(subject: &Subject) -> Outcome {
+/// A change may give the order another id. The caller learns the ids that name
+/// it from now on.
+async fn an_edited_order_can_be_cancelled(subject: Case<'_>) -> Outcome {
+    let Some(edit) = &subject.edit else {
+        return Ok(());
+    };
+    if subject.socket.is_some_and(|socket| !socket.edits) {
+        return Ok(());
+    }
+    let symbol = subject.symbol;
+    for id in [
+        OrderId::Exchange("7310042".into()),
+        OrderId::Client("7310043".into()),
+    ] {
+        let stand = Stand::new(subject).await?;
+        (subject.mount_order)(&stand.server, subject.statuses[0].0);
+        (edit.mount)(&stand.server);
+        let before = stand.server.requests().len();
+        // A new price only: some exchanges change one thing at a time.
+        let price = subject.price() + stand.instrument.price_rule.tick_at(subject.price());
+        let edited = stand
+            .exchange
+            .edit_order(symbol, &id, None, Some(price))
+            .await
+            .map_err(|error| stand.explain(&format!("the change of {id:?} failed"), &error))?;
+        let sent = stand.server.requests().split_off(before);
+        stand.came_the_right_way(&sent)?;
+        let named = |request: &Request| names(request, id.as_str());
+        ensure(sent.iter().any(named), || {
+            format!("{id:?} is in no request of {sent:?}")
+        })?;
+        same(
+            &format!("after a change of {id:?} the order id"),
+            edited.order_id.as_str(),
+            edit.id,
+        )?;
+        let client = edited.client_order_id.map(OrderId::Client);
+        ensure(
+            client.is_some() || matches!(id, OrderId::Exchange(_)),
+            || format!("after a change of {id:?} there is no client order id"),
+        )?;
+        for id in [Some(OrderId::Exchange(edited.order_id)), client] {
+            let Some(id) = id else { continue };
+            let before = stand.server.requests().len();
+            // Nothing is mounted for it: only the request matters here.
+            let _ = stand.exchange.cancel_order(symbol, &id).await;
+            let sent = stand.server.requests().split_off(before);
+            let named = |request: &Request| names(request, id.as_str());
+            ensure(sent.iter().any(named), || {
+                format!("the changed order cannot be cancelled by {id:?}: {sent:?}")
+            })?;
+        }
+    }
+    Ok(())
+}
+
+async fn statuses_are_understood(subject: Case<'_>) -> Outcome {
     let unknown = |(_, status): &(&str, OrderStatus)| *status == OrderStatus::Unknown;
     ensure(subject.statuses.iter().any(unknown), || {
         "the subject has no status the exchange does not know".into()
@@ -547,7 +745,7 @@ async fn statuses_are_understood(subject: &Subject) -> Outcome {
     ensure(wrong.is_empty(), || wrong.join(", "))
 }
 
-async fn reads_survive_a_bad_moment(subject: &Subject) -> Outcome {
+async fn reads_survive_a_bad_moment(subject: Case<'_>) -> Outcome {
     let build = |server: &MockHttp| {
         (subject.mount)(server);
         let config = ExchangeConfig::new(subject.market).http_host(server.url());
@@ -575,7 +773,7 @@ async fn reads_survive_a_bad_moment(subject: &Subject) -> Outcome {
     })
 }
 
-async fn requests_are_signed(subject: &Subject) -> Outcome {
+async fn requests_are_signed(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
     let credentials = (subject.credentials)();
     let verdicts = |requests: Vec<Request>| -> Result<usize, String> {
@@ -605,20 +803,22 @@ async fn requests_are_signed(subject: &Subject) -> Outcome {
         }
         let before = stand.server.requests().len();
         // The answer is 404: only the request matters here.
-        let _ = call(&*stand.exchange, subject, what).await;
+        let _ = call(&*stand.exchange, &subject, what).await;
         let sent = stand.server.requests().split_off(before);
         ensure(verdicts(sent)? > 0, || format!("{what:?} is not signed"))?;
     }
     Ok(())
 }
 
-async fn a_private_call_needs_a_key(subject: &Subject) -> Outcome {
+async fn a_private_call_needs_a_key(subject: Case<'_>) -> Outcome {
     let stand = Stand::with(subject, |config| config).await?;
     let listed = stand.exchange.capabilities();
     for what in [
         Capability::Balances,
         Capability::Positions,
+        Capability::ConnectOrders,
         Capability::PlaceOrder,
+        Capability::EditOrder,
         Capability::CancelOrder,
         Capability::OpenOrders,
         Capability::AccountEvents,
@@ -626,7 +826,7 @@ async fn a_private_call_needs_a_key(subject: &Subject) -> Outcome {
         if !listed.has(what) {
             continue;
         }
-        match call(&*stand.exchange, subject, what).await {
+        match call(&*stand.exchange, &subject, what).await {
             Err(error) => same(
                 &format!("the error of {what:?}"),
                 error.kind(),
@@ -638,7 +838,7 @@ async fn a_private_call_needs_a_key(subject: &Subject) -> Outcome {
     same("the number of orders", stand.orders().len(), 0)
 }
 
-async fn the_test_environment_is_not_the_real_market(subject: &Subject) -> Outcome {
+async fn the_test_environment_is_not_the_real_market(subject: Case<'_>) -> Outcome {
     let config = ExchangeConfig::new(subject.market).testnet(true);
     match ((subject.build)(config), subject.testnet) {
         (Ok(_), true) => Ok(()),
@@ -650,7 +850,7 @@ async fn the_test_environment_is_not_the_real_market(subject: &Subject) -> Outco
 
 /// Neither the log nor an error shows a part of the credentials, also when the
 /// exchange repeats them.
-async fn nothing_secret_is_logged(subject: &Subject) -> Outcome {
+async fn nothing_secret_is_logged(subject: Case<'_>) -> Outcome {
     let logs = Logs::capture();
     let credentials = (subject.credentials)();
     let mut secrets = vec![
@@ -676,9 +876,16 @@ async fn nothing_secret_is_logged(subject: &Subject) -> Outcome {
         let error = stand.refusal(&subject.market_order(OrderSide::Buy)).await?;
         texts.push(format!("{error} {error:?}"));
     }
-    for what in stand.exchange.capabilities().iter() {
-        if let Err(error) = call(&*stand.exchange, subject, what).await {
+    if subject.socket.is_some() {
+        let stand = Stand::unopened(subject.refusing()).await?;
+        if let Err(error) = stand.exchange.connect_orders().await {
             texts.push(format!("{error} {error:?}"));
+        }
+    } else {
+        for what in stand.exchange.capabilities().iter() {
+            if let Err(error) = call(&*stand.exchange, &subject, what).await {
+                texts.push(format!("{error} {error:?}"));
+            }
         }
     }
     texts.push(logs.text());
@@ -691,4 +898,97 @@ async fn nothing_secret_is_logged(subject: &Subject) -> Outcome {
         }
     }
     Ok(())
+}
+
+/// Orders do not wait for each other, and an answer goes to its order also when
+/// it overtakes another one.
+async fn answers_find_their_orders(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    let (method, path) = subject.order;
+    let (accepted, (refused, kind, _)) = (subject.accepted, subject.refused);
+    let mut first = true;
+    stand.server.on_fn(method, path, move |request| {
+        if std::mem::take(&mut first) {
+            accepted(request)
+        } else {
+            refused()
+        }
+    });
+    stand.bridge().reverse(2);
+    let (buy, sell) = SIDES.map(|side| subject.limit_order(side)).into();
+    let (buy, sell) = tokio::join!(
+        stand.exchange.place_order(&buy),
+        stand.exchange.place_order(&sell)
+    );
+    let orders = stand.orders();
+    stand.came_the_right_way(&orders)?;
+    same("the number of requests", orders.len(), 2)?;
+    let taken = (subject.read_order)(&orders[0])?.client_order_id;
+    match (buy, sell) {
+        (Ok(ack), Err(error)) | (Err(error), Ok(ack)) => {
+            same("the accepted order", Some(ack.client_order_id), taken)?;
+            same("the error of the other one", error.kind(), kind)
+        }
+        other => Err(format!(
+            "one order is accepted and one refused, the adapter says {other:?}"
+        )),
+    }
+}
+
+/// The adapter opens the order WebSocket again by itself.
+async fn a_lost_connection_comes_back(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    let bridge = stand.bridge();
+    let before = bridge.connections();
+    bridge.disconnect();
+    let started = tokio::time::Instant::now();
+    while bridge.connections() == before {
+        ensure(started.elapsed() < MockWs::PATIENCE, || {
+            "the order WebSocket stays closed".into()
+        })?;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    stand.open().await?;
+    stand.place(&subject.market_order(OrderSide::Buy)).await?;
+    Ok(())
+}
+
+async fn a_refused_sign_in_stops_no_order(subject: Case<'_>) -> Outcome {
+    let stand = Stand::unopened(subject.refusing()).await?;
+    let opened = stand.exchange.connect_orders().await;
+    if stand.bridge().sign_ins() == 0 {
+        // The exchange has no sign-in: every order is signed.
+        return Ok(());
+    }
+    match opened {
+        Ok(()) => return Err("the order WebSocket is ready after a refused sign-in".into()),
+        Err(error) => same("the error", error.kind(), ErrorKind::Authentication)?,
+    }
+    let order = subject.market_order(OrderSide::Buy);
+    let placed = stand.exchange.place_order(&order).await;
+    placed.map_err(|error| stand.explain("the order failed", &error))?;
+    let over_socket: Vec<_> = stand.orders().iter().map(|order| order.socket).collect();
+    same("the order over the WebSocket", over_socket, vec![false])
+}
+
+/// A program that only reads has no use for the order WebSocket.
+async fn reads_open_no_order_socket(subject: Case<'_>) -> Outcome {
+    let stand = Stand::unopened(subject).await?;
+    for what in stand.exchange.capabilities().iter() {
+        let opens = matches!(
+            what,
+            Capability::ConnectOrders
+                | Capability::PlaceOrder
+                | Capability::EditOrder
+                | Capability::CancelOrder
+                | Capability::CancelAllOrders
+                | Capability::AccountEvents
+        );
+        if !opens {
+            let _ = call(&*stand.exchange, &subject, what).await;
+        }
+    }
+    // A connection opens in the background.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    same("the number of connections", stand.bridge().connections(), 0)
 }

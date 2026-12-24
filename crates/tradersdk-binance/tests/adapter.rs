@@ -2,12 +2,17 @@
 
 mod common;
 
-use common::{mount, order, refused, signature};
-use serde_json::json;
+use common::{mount, order, refused, signature, ALGO};
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tradersdk_binance::BinanceTrader;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
-use tradersdk_testkit::{check, credentials, Answer, Request, Subject, WireAmount, WireOrder};
+use tradersdk_core::utils::{hmac_sign, timestamp_ms};
+use tradersdk_core::Credentials;
+use tradersdk_testkit::{
+    check, credentials, Answer, EditSubject, Heard, Request, SocketSubject, Subject, WireAmount,
+    WireOrder,
+};
 
 const SPOT_ORDER: &str = "/api/v3/order";
 const SWAP_ORDER: &str = "/fapi/v1/order";
@@ -77,6 +82,66 @@ fn read_order(request: &Request) -> Result<WireOrder, String> {
     })
 }
 
+/// A message as the documentation of the WebSocket API reads it. Both markets
+/// have one, with orders at `order` in their HTTP API.
+fn read_message(message: &Value, credentials: &Credentials, order: &str) -> Result<Heard, String> {
+    let swap = order == SWAP_ORDER;
+    let (method, path) = match message["method"].as_str() {
+        Some("order.place") => ("POST", order),
+        Some("order.modify") if swap => ("PUT", order),
+        Some("order.cancel") => ("DELETE", order),
+        Some("algoOrder.place") if swap => ("POST", ALGO),
+        Some("algoOrder.cancel") if swap => ("DELETE", ALGO),
+        other => return Err(format!("the method is {other:?}")),
+    };
+    if !matches!(message["id"].as_str().map(str::len), Some(1..=36)) {
+        return Err("no id, or a longer one than 36 characters".into());
+    }
+    let params = &message["params"];
+    if params["apiKey"] != credentials.api_key.expose() {
+        return Err("another key".into());
+    }
+    let mut signed: Vec<String> = params
+        .as_object()
+        .ok_or("no parameters")?
+        .iter()
+        .filter(|(name, _)| *name != "signature")
+        .map(|(name, value)| match value {
+            Value::String(text) => format!("{name}={text}"),
+            other => format!("{name}={other}"),
+        })
+        .collect();
+    signed.sort();
+    if params["signature"] != hmac_sign(credentials.api_secret.expose(), &signed.join("&")) {
+        return Err("the signature does not match".into());
+    }
+    Ok(Heard::Order(Request::from_socket(method, path, params)))
+}
+
+/// There is no sign-in: every message is signed.
+const SWAP_SOCKET: SocketSubject = SocketSubject {
+    greeting: None,
+    read: |message, credentials| read_message(message, credentials, SWAP_ORDER),
+    answer: |asked, status, body| {
+        let what = if status == 200 { "result" } else { "error" };
+        vec![json!({"id": asked["id"], "status": status, what: body})]
+    },
+    rate_limited: |asked| {
+        let now = timestamp_ms();
+        let error = json!({
+            "code": -1003, "msg": "Too much request weight used.",
+            "data": {"serverTime": now, "retryAfter": now + 7_000},
+        });
+        vec![json!({"id": asked["id"], "status": 429, "error": error})]
+    },
+    edits: true,
+};
+
+const SPOT_SOCKET: SocketSubject = SocketSubject {
+    read: |message, credentials| read_message(message, credentials, SPOT_ORDER),
+    ..SWAP_SOCKET
+};
+
 fn swap() -> Subject {
     Subject {
         market: MarketType::Swap,
@@ -104,12 +169,20 @@ fn swap() -> Subject {
         cancel_unknown: || refused(-2011, "Unknown order sent."),
         // A conditional order is looked for at another address.
         cancel_requests: 1,
+        edit: Some(EditSubject {
+            mount: |server| {
+                let changed = Answer::json(order(7_310_042, "NEW"));
+                server.on("PUT", SWAP_ORDER, changed);
+            },
+            id: "7310042",
+        }),
         mount_order: |server, status| {
             let row = Answer::json(order(7_310_042, status));
             server.on("GET", SWAP_ORDER, row);
         },
         statuses: STATUSES,
         signature,
+        socket: Some(SWAP_SOCKET),
     }
 }
 
@@ -130,10 +203,12 @@ fn spot() -> Subject {
             "-2010",
         ),
         cancel: ("DELETE", SPOT_ORDER),
+        edit: None,
         mount_order: |server, status| {
             let row = Answer::json(order(7_310_042, status));
             server.on("GET", SPOT_ORDER, row);
         },
+        socket: Some(SPOT_SOCKET),
         ..swap()
     }
 }

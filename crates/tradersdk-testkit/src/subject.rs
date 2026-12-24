@@ -2,6 +2,7 @@
 
 use crate::{Answer, MockHttp, Request};
 use rust_decimal::Decimal;
+use serde_json::Value;
 use std::sync::Arc;
 use tradersdk_core::exchange::{
     ErrorKind, Exchange, ExchangeConfig, ExchangeResult, MarketType, OrderSide, OrderStatus,
@@ -44,13 +45,16 @@ pub struct Subject {
     /// An order refused by the exchange: the answer, the kind of error it means
     /// and the code of the exchange.
     pub refused: (fn() -> Answer, ErrorKind, &'static str),
-    /// Method and path a cancel is sent to.
+    /// Method and path a cancel is sent to. Where the id of the order is in the
+    /// path, `*` stands for it: `/v1/orders/*`.
     pub cancel: (&'static str, &'static str),
     /// The answer to the cancel of an order that does not exist.
     pub cancel_unknown: fn() -> Answer,
     /// How many requests that cancel takes: 1, or more on an exchange that looks
     /// for an order among one kind of orders at a time.
     pub cancel_requests: usize,
+    /// How an order is changed, for a market with `Capability::EditOrder`.
+    pub edit: Option<EditSubject>,
     /// Mount an order with a given status for `Exchange::order`.
     pub mount_order: fn(&MockHttp, &str),
     /// Every status in the documentation and its meaning, and one the exchange
@@ -58,6 +62,57 @@ pub struct Subject {
     pub statuses: &'static [(&'static str, OrderStatus)],
     /// Check the signature of a request.
     pub signature: fn(&Request, &Credentials) -> Signature,
+    /// The order WebSocket, for a market with `Capability::ConnectOrders`.
+    pub socket: Option<SocketSubject>,
+}
+
+/// How an exchange answers a change of an order.
+#[derive(Clone, Copy)]
+pub struct EditSubject {
+    /// Mount the answer to a new price of the order that [`Subject::mount_order`]
+    /// mounts. The checks name it by its id `7310042` and by your id `7310043`.
+    pub mount: fn(&MockHttp),
+    /// The id the exchange has for the order after the change: another one where
+    /// a change makes a new order.
+    pub id: &'static str,
+}
+
+/// The order WebSocket of an exchange.
+///
+/// The checks run a local WebSocket that turns every order into the request the
+/// HTTP API would get, and the answer to that request back into a frame. So one
+/// description of requests and answers serves both ways.
+#[derive(Clone, Copy)]
+pub struct SocketSubject {
+    /// What the exchange sends first, where it speaks before the adapter does.
+    pub greeting: Option<fn() -> Value>,
+    /// Understand a frame of the adapter. An error says why the exchange would
+    /// refuse it, a wrong signature for example.
+    pub read: fn(&Value, &Credentials) -> Result<Heard, String>,
+    /// The frames that answer an order: the order's frame, and status and body of
+    /// the HTTP answer. More than one where the exchange first says that it has
+    /// the order and then what became of it.
+    pub answer: fn(&Value, u16, &Value) -> Vec<Value>,
+    /// The frames that answer an order over the rate limit, with the time to wait.
+    pub rate_limited: fn(&Value) -> Vec<Value>,
+    /// Orders are changed over it too.
+    pub edits: bool,
+}
+
+/// What a frame of the adapter means.
+pub enum Heard {
+    /// The adapter signs in, with a valid signature.
+    SignIn {
+        /// The answer to a good key.
+        accepted: Value,
+        /// The answer to a key the exchange does not know. It repeats the key,
+        /// to see that the adapter does not.
+        refused: Value,
+    },
+    /// An order, a change or a cancellation, see [`Request::from_socket`].
+    Order(Request),
+    /// Anything else, and the answer to it.
+    Other(Option<Value>),
 }
 
 /// An order as the exchange understands the request.

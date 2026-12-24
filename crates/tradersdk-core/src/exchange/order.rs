@@ -543,6 +543,59 @@ impl OrderAck {
     }
 }
 
+/// The ids of an order after [`Exchange::edit_order`](super::Exchange::edit_order).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EditAck {
+    /// Id of the exchange. It is a new one where the exchange replaces the order.
+    pub order_id: String,
+    /// Id of the client, when the answer or the call named it.
+    pub client_order_id: Option<String>,
+    /// Time of the exchange.
+    pub ts_us: Option<i64>,
+}
+
+impl EditAck {
+    /// For an exchange that keeps the ids of a changed order. What its answer
+    /// left out is taken from the id the order was `asked` for by.
+    pub fn kept(
+        exchange: &'static str,
+        asked: &OrderId,
+        order_id: Option<String>,
+        client_order_id: Option<String>,
+    ) -> ExchangeResult<Self> {
+        let named = |id: Option<String>| id.filter(|id| !id.is_empty());
+        let (known, client) = match asked {
+            OrderId::Exchange(id) => (Some(id.clone()), None),
+            OrderId::Client(id) => (None, Some(id.clone())),
+        };
+        let client_order_id = named(client_order_id).or(client);
+        Self::replaced(exchange, named(order_id).or(known), client_order_id)
+    }
+
+    /// For an exchange that puts a new order in the place of the old one. An
+    /// answer without the new id leaves the outcome unknown: the old id names
+    /// nothing any more.
+    pub fn replaced(
+        exchange: &'static str,
+        order_id: Option<String>,
+        client_order_id: Option<String>,
+    ) -> ExchangeResult<Self> {
+        Ok(Self {
+            order_id: order_id
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| no_id(exchange))?,
+            client_order_id: client_order_id.filter(|id| !id.is_empty()),
+            ts_us: None,
+        })
+    }
+
+    /// Set the time of the exchange.
+    pub fn at(mut self, ts_us: Option<i64>) -> Self {
+        self.ts_us = ts_us;
+        self
+    }
+}
+
 /// Whether an order has a limit price of its own.
 fn is_limit(order_type: OrderType) -> bool {
     matches!(
@@ -868,11 +921,12 @@ pub(super) fn name_order(error: ExchangeError, id: &str) -> ExchangeError {
 /// An acknowledgement without an id says nothing about the order.
 pub(super) fn check_ack(exchange: &'static str, ack: OrderAck) -> ExchangeResult<OrderAck> {
     if ack.order_id.is_empty() {
-        return Err(ExchangeError::new(
-            ErrorKind::OutcomeUnknown,
-            exchange,
-            "the answer has no order id",
-        ));
+        return Err(no_id(exchange));
     }
     Ok(ack)
+}
+
+fn no_id(exchange: &'static str) -> ExchangeError {
+    let message = "the answer has no order id";
+    ExchangeError::new(ErrorKind::OutcomeUnknown, exchange, message)
 }

@@ -451,7 +451,9 @@ async fn an_order_is_changed() {
         (None, Some("46000"), ("0.05", "46000")),
     ] {
         let edit = binance.edit_order(SWAP, &id, size.map(d), price.map(d));
-        edit.await.unwrap();
+        let edited = edit.await.unwrap();
+        assert_eq!(edited.order_id, "77");
+        assert_eq!(edited.client_order_id.as_deref(), Some("mine-77"));
         assert_eq!(
             last(&server, "PUT", SWAP_ORDER),
             pairs(&[
