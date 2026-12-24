@@ -772,7 +772,7 @@ impl Exchange for OkxTrader {
         id: &OrderId,
         quantity: Option<Decimal>,
         price: Option<Decimal>,
-    ) -> ExchangeResult<()> {
+    ) -> ExchangeResult<EditAck> {
         let instrument = self.instrument(symbol).await?;
         let too_small = |field: &str| {
             let message = format!("the new {field} is too small for {}", instrument.symbol);
@@ -795,12 +795,11 @@ impl Exchange for OkxTrader {
         }
         let mut answer = Err(not_found(&instrument.native, id));
         for place in places(id) {
-            let sent = match place {
+            let algo = matches!(place, Place::Algo);
+            let sent: ExchangeResult<Accepted> = match place {
                 Place::Ordinary => {
                     let body = changed_order(&instrument.native, id, size, price);
-                    self.api
-                        .post::<Value>("/api/v5/trade/amend-order", &body)
-                        .await
+                    self.api.post("/api/v5/trade/amend-order", &body).await
                 }
                 Place::Algo => {
                     let (field, value) = named_algo(id);
@@ -824,12 +823,10 @@ impl Exchange for OkxTrader {
                         };
                         body[field] = json!(plain(price));
                     }
-                    self.api
-                        .post::<Value>("/api/v5/trade/amend-algos", &body)
-                        .await
+                    self.api.post("/api/v5/trade/amend-algos", &body).await
                 }
             };
-            answer = sent.map(|_| ());
+            answer = sent.and_then(|accepted| accepted.edited(id, algo));
             match &answer {
                 Err(error) if error.kind() == ErrorKind::OrderNotFound => {}
                 _ => break,

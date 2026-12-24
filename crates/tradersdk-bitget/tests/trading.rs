@@ -519,7 +519,9 @@ async fn an_order_is_changed() {
     server.on("POST", path, ok(json!({"orderId": "77", "clientOid": "n"})));
     let id = OrderId::Exchange("77".into());
     let (size, price) = (Some(d("0.02199")), Some(d("47000.04")));
-    bitget.edit_order(SWAP, &id, size, price).await.unwrap();
+    let changed = bitget.edit_order(SWAP, &id, size, price).await.unwrap();
+    assert_eq!(changed.order_id, "77");
+    assert_eq!(changed.client_order_id.as_deref(), Some("n"));
     let body = &sent(&server, path)[0];
     assert_eq!(
         (&body["orderId"], &body["newSize"], &body["newPrice"]),

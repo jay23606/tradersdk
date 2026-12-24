@@ -5,12 +5,13 @@ use crate::types::{ConnectionMetrics, HealthSummary, Ping};
 use futures_util::future::{join_all, BoxFuture, FutureExt};
 use std::fmt;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
 use tracing::{debug, info, warn};
-use tradersdk_core::exchange::Exchange;
+use tradersdk_core::exchange::{Capability, Exchange};
 use tradersdk_core::http::POOL_IDLE_TIMEOUT;
 use tradersdk_core::utils::timestamp_us;
 
@@ -44,10 +45,15 @@ struct State {
 
 /// Keeps connections of adapters open and measures them.
 ///
-/// A ping goes through the adapter, so it uses and keeps open the connection
-/// the adapter sends orders with. This holds for the host that answers with the
-/// time. An adapter that sends orders to another host, and a second request at
-/// the same moment, still open a connection of their own.
+/// Orders go over a WebSocket where the adapter has one
+/// ([`Exchange::connect_orders`]). The first ping has it opened, and the adapter
+/// keeps it open by itself.
+///
+/// A ping is a request over HTTP through the adapter. It keeps open the
+/// connection for the orders that go over HTTP and for everything else. This
+/// holds for the host that answers with the time. An adapter that sends orders
+/// to another host, and a second request at the same moment, still open a
+/// connection of their own.
 ///
 /// Clones share the connections and the metrics.
 #[derive(Clone)]
@@ -83,8 +89,12 @@ impl Warmer {
     /// Add an adapter. The ping reads the time of the exchange. A name given
     /// before is replaced.
     pub fn exchange(self, name: impl Into<String>, exchange: Arc<dyn Exchange>) -> Self {
+        let connect = AtomicBool::new(exchange.capabilities().has(Capability::ConnectOrders));
         self.target(name, move || {
             let exchange = exchange.clone();
+            if connect.swap(false, Ordering::Relaxed) {
+                tokio::spawn(connect_orders(exchange.clone()));
+            }
             async move {
                 let time_us = exchange.server_time_us().await;
                 time_us.map(Some).map_err(|error| error.to_string())
@@ -173,6 +183,14 @@ impl Warmer {
         let latency = start.elapsed();
         target.record(&self.breaker, &answer, latency);
         target.result(answer, latency)
+    }
+}
+
+/// Not a part of the ping: a refused key says nothing about the connection that
+/// the ping measures.
+async fn connect_orders(exchange: Arc<dyn Exchange>) {
+    if let Err(error) = exchange.connect_orders().await {
+        debug!(exchange = exchange.name(), %error, "no order connection yet");
     }
 }
 

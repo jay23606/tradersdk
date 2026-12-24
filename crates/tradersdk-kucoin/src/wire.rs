@@ -965,6 +965,14 @@ pub(crate) struct Created {
     pub order_id: String,
 }
 
+/// The order that took the place of a changed one.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Changed {
+    pub new_order_id: Option<String>,
+    pub client_oid: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Cancelled {

@@ -40,6 +40,7 @@ const SPOT: Capabilities = Capabilities::of(&[
     Capability::Candles,
     Capability::PublicTrades,
     Capability::Balances,
+    Capability::ConnectOrders,
     Capability::PlaceOrder,
     Capability::CancelOrder,
     Capability::CancelAllOrders,
@@ -71,6 +72,9 @@ type Intervals = Option<(Instant, HashMap<String, i64>)>;
 ///
 /// What is special about Binance:
 ///
+/// - Orders, changes and cancellations go over a WebSocket when it is open, see
+///   [`connect_orders`](Exchange::connect_orders). The request that cancels all
+///   orders goes over HTTP.
 /// - Conditional orders on contracts live apart from the others and have their
 ///   own numbers. Their ids start with `algo-`. A client id is looked for among
 ///   the ordinary orders first.
@@ -576,6 +580,10 @@ impl Exchange for BinanceTrader {
         unless_set(answer, POSITION_MODE_IS_SET)
     }
 
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        self.api.orders().open().await
+    }
+
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         let (path, params) = self.new_order(order)?;
         if path == ALGO_ORDER {
@@ -592,7 +600,7 @@ impl Exchange for BinanceTrader {
         id: &OrderId,
         quantity: Option<Decimal>,
         price: Option<Decimal>,
-    ) -> ExchangeResult<()> {
+    ) -> ExchangeResult<EditAck> {
         self.contracts_only("a change of an order")?;
         let instrument = self.instrument(symbol).await?;
         let checked = |field: &str, value: Option<Decimal>| match value {
@@ -623,11 +631,8 @@ impl Exchange for BinanceTrader {
             params = params.set("reduceOnly", true);
         }
         let path = self.path("order");
-        let answer = self
-            .api
-            .change::<IgnoredAny>(Method::Put, &path, &params)
-            .await;
-        answer.map(drop)
+        let row: OrderRow = self.api.change(Method::Put, &path, &params).await?;
+        row.edited(id)
     }
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tradersdk_bybit::BybitTrader;
 use tradersdk_core::exchange::{Exchange, ExchangeConfig, MarketType};
-use tradersdk_testkit::{Answer, MockHttp};
+use tradersdk_core::Credentials;
+use tradersdk_testkit::{Answer, MockHttp, MockWs};
 use tradersdk_warming::{CircuitBreakerConfig, Warmer, KEEP_ALIVE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -42,12 +43,45 @@ impl Line {
     }
 }
 
-#[tokio::test]
-async fn a_ping_keeps_the_connection_of_the_adapter() {
+/// A server that tells the time as Bybit does.
+async fn bybit_clock() -> MockHttp {
     let server = MockHttp::start().await.keep_alive();
     let time = json!({"retCode": 0, "retMsg": "OK", "time": 1_700_000_000_123_i64,
         "result": {"timeSecond": "1700000000", "timeNano": "1700000000123456789"}});
     server.on("GET", "/v5/market/time", Answer::json(time));
+    server
+}
+
+#[tokio::test]
+async fn the_first_ping_opens_the_order_connection() {
+    let server = bybit_clock().await;
+    let orders = MockWs::start(|frame| match frame["op"].as_str() {
+        Some("auth") => vec![json!({"retCode": 0, "retMsg": "OK", "op": "auth"})],
+        _ => Vec::new(),
+    })
+    .await;
+    let config = || {
+        let config = ExchangeConfig::new(MarketType::Swap);
+        config.http_host(server.url()).ws_host(orders.url())
+    };
+    let public = BybitTrader::with_config(config()).unwrap();
+    let account = config().credentials(Credentials::new("key", "secret"));
+    let account = BybitTrader::with_config(account).unwrap();
+    let warmer = Warmer::new(TIMEOUT)
+        .exchange("without a key", Arc::new(public))
+        .exchange("bybit", Arc::new(account));
+    for _ in 0..3 {
+        assert!(warmer.warm_all().await.iter().all(|ping| ping.success));
+    }
+    orders
+        .until("the sign-in", |orders| orders.frames().len() == 1)
+        .await;
+    assert_eq!(orders.connections().len(), 1);
+}
+
+#[tokio::test]
+async fn a_ping_keeps_the_connection_of_the_adapter() {
+    let server = bybit_clock().await;
     let config = ExchangeConfig::new(MarketType::Swap).http_host(server.url());
     let bybit: Arc<dyn Exchange> = Arc::new(BybitTrader::with_config(config).unwrap());
     let warmer = Warmer::new(TIMEOUT).exchange("bybit", bybit.clone());

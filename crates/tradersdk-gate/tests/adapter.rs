@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus};
 use tradersdk_gate::GateTrader;
 use tradersdk_testkit::{
-    check, credentials, failures, Answer, Request, Subject, WireAmount, WireOrder,
+    check, credentials, failures, Answer, EditSubject, Request, Subject, WireAmount, WireOrder,
 };
 
 /// `open`, every `finish_as` of a contract order and one that Gate does not have
@@ -139,6 +139,16 @@ fn swap() -> Subject {
             Answer::json(json!([{"id": "7310042", "succeeded": false, "label": "ORDER_NOT_FOUND"}]))
         },
         cancel_requests: 1,
+        edit: Some(EditSubject {
+            // The order is named in the path: by its id or by `t-` and yours.
+            mount: |server| {
+                let mut row = contract_order(7_310_042, "open", 500, 500);
+                row["text"] = json!("t-7310043");
+                let path = path("/futures/usdt/orders/*");
+                server.on("PUT", &path, Answer::json(row));
+            },
+            id: "7310042",
+        }),
         mount_order: |server, status| {
             let left = if status == "filled" { 0 } else { 500 };
             let row = contract_order(7_310_042, status, 500, left);
@@ -147,6 +157,7 @@ fn swap() -> Subject {
         },
         statuses: STATUSES,
         signature,
+        socket: None,
     }
 }
 
@@ -165,6 +176,16 @@ fn spot() -> Subject {
             Answer::json(row)
         },
         cancel: ("POST", "/api/v4/spot/cancel_batch_orders"),
+        edit: Some(EditSubject {
+            mount: |server| {
+                let mut row = spot_order("7310042", "open", "0.05", "0.05", "0");
+                row["text"] = json!("t-7310043");
+                row["succeeded"] = json!(true);
+                let path = path("/spot/amend_batch_orders");
+                server.on("POST", &path, Answer::json(json!([row])));
+            },
+            id: "7310042",
+        }),
         mount_order: |server, status| {
             let filled = if status == "closed" { "0.05" } else { "0" };
             let row = spot_order("7310042", status, "0.05", "0.05", filled);

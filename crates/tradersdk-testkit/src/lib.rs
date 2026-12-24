@@ -4,13 +4,15 @@
 //!   remember what they were sent.
 //! - [`check`] runs one set of checks against an adapter. The adapter's tests
 //!   describe one market in a [`Subject`]; the checks place, refuse, lose and
-//!   cancel orders and compare what arrives with what was asked.
+//!   cancel orders and compare what arrives with what was asked. An adapter with
+//!   an order WebSocket passes them twice: with the WebSocket closed and open.
 //! - [`Logs`] keeps everything a test logs.
 //! - [`live`] reads the public endpoints of the real exchange. Such a test is
 //!   `#[ignore]`d and run by hand.
 //!
 //! `tests/toy.rs` of this crate shows a complete small adapter with its subject.
 
+mod bridge;
 mod checks;
 mod http;
 pub mod live;
@@ -21,7 +23,9 @@ mod ws;
 pub use checks::{check, failures};
 pub use http::{Answer, MockHttp, Request};
 pub use logs::Logs;
-pub use subject::{credentials, Signature, Subject, WireAmount, WireOrder};
+pub use subject::{
+    credentials, EditSubject, Heard, Signature, SocketSubject, Subject, WireAmount, WireOrder,
+};
 pub use ws::MockWs;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};

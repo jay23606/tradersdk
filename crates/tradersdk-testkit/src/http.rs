@@ -23,9 +23,24 @@ pub struct Request {
     /// Number of the connection. Two requests with one number came over one
     /// connection, see [`MockHttp::keep_alive`].
     pub connection: usize,
+    /// It came over the order WebSocket, see [`SocketSubject`](crate::SocketSubject).
+    pub socket: bool,
 }
 
 impl Request {
+    /// A request from the order WebSocket, as the HTTP API would get it.
+    pub fn from_socket(method: &str, path: &str, body: &Value) -> Self {
+        Self {
+            method: method.to_string(),
+            path: path.to_string(),
+            query: String::new(),
+            headers: Vec::new(),
+            body: body.to_string(),
+            connection: 0,
+            socket: true,
+        }
+    }
+
     /// Value of a header, by any case of its name.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
@@ -87,6 +102,7 @@ impl Request {
                 .collect(),
             body: body.to_string(),
             connection: 0,
+            socket: false,
         })
     }
 }
@@ -189,12 +205,20 @@ impl State {
             .routes
             .iter_mut()
             .rev()
-            .find(|route| route.method == request.method && route.path == request.path);
+            .find(|route| route.method == request.method && covers(&route.path, &request.path));
         if let Some(route) = route {
             return (route.respond)(&request);
         }
         self.unexpected.push(request);
         Answer::text(404, "no such path")
+    }
+}
+
+/// A rule whose path ends in `*` covers every path that starts like it.
+fn covers(rule: &str, path: &str) -> bool {
+    match rule.strip_suffix('*') {
+        Some(start) => path.starts_with(start),
+        None => rule == path,
     }
 }
 
@@ -247,13 +271,15 @@ impl MockHttp {
     }
 
     /// The same address for `ExchangeConfig::ws_host`. The server refuses the
-    /// upgrade; use [`MockWs`](crate::MockWs) to accept it.
+    /// upgrade and does not count it as a request; use [`MockWs`](crate::MockWs)
+    /// to accept it.
     pub fn ws_url(&self) -> String {
         format!("ws://{}", self.host)
     }
 
     /// Give the same answer to every request to a path. The newest rule for a
-    /// path wins.
+    /// path wins. A path that ends in `*` covers all that start like it, for
+    /// exchanges that put the id of an order into the path.
     pub fn on(&self, method: &str, path: &str, answer: Answer) {
         self.on_fn(method, path, move |_| answer.clone());
     }
@@ -290,15 +316,20 @@ impl MockHttp {
         lock(&self.state).faults.push_back(answer);
     }
 
+    /// Answer a request that did not come over HTTP, and remember it.
+    pub(crate) fn answer(&self, request: Request) -> Answer {
+        lock(&self.state).answer(request)
+    }
+
     /// Everything received so far.
     pub fn requests(&self) -> Vec<Request> {
         lock(&self.state).requests.clone()
     }
 
-    /// The requests to one path.
+    /// The requests to one path, or to all that start like one that ends in `*`.
     pub fn requests_to(&self, method: &str, path: &str) -> Vec<Request> {
         let mut requests = self.requests();
-        requests.retain(|request| request.method == method && request.path == path);
+        requests.retain(|request| request.method == method && covers(path, &request.path));
         requests
     }
 
@@ -313,6 +344,14 @@ async fn serve(mut stream: TcpStream, connection: usize, state: Arc<Mutex<State>
         // Some desktop tools ask every open local port who it is. No exchange
         // uses this method, so such a request is not from the adapter.
         if request.method == "OPTIONS" {
+            return;
+        }
+        // A WebSocket is refused and leaves no trace: an adapter may try to open
+        // one at any moment.
+        if request.header("upgrade").is_some() {
+            let refusal = "HTTP/1.1 404 X\r\nconnection: close\r\ncontent-length: 0\r\n\r\n";
+            let _ = stream.write_all(refusal.as_bytes()).await;
+            let _ = stream.shutdown().await;
             return;
         }
         request.connection = connection;
@@ -408,6 +447,22 @@ mod tests {
         assert_eq!(request.field("y").as_deref(), Some("a b"));
         assert_eq!(request.header("x-KEY"), Some("k"));
         assert!(server.unexpected().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_star_covers_every_path_that_starts_so() {
+        let server = MockHttp::start().await;
+        server.on("GET", "/orders/*", Answer::json(json!({"found": true})));
+        for path in ["/orders/1", "/orders/2/fills", "/orders", "/other"] {
+            let answer = ask(&server, &format!("GET {path} HTTP/1.1\r\n\r\n")).await;
+            assert_eq!(
+                answer.contains("found"),
+                path.starts_with("/orders/"),
+                "{path}"
+            );
+        }
+        assert_eq!(server.requests_to("GET", "/orders/*").len(), 2);
+        assert_eq!(server.unexpected().len(), 2);
     }
 
     #[tokio::test]

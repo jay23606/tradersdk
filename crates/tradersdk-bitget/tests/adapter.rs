@@ -8,7 +8,9 @@ use common::{mount, ok, order, refused, signature, spot_order};
 use serde_json::json;
 use tradersdk_bitget::BitgetTrader;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
-use tradersdk_testkit::{check, credentials, Request, Subject, WireAmount, WireOrder};
+use tradersdk_testkit::{
+    check, credentials, Answer, EditSubject, Request, Subject, WireAmount, WireOrder,
+};
 
 /// Every status of the documentation, and one that Bitget does not have yet.
 const STATUSES: &[(&str, OrderStatus)] = &[
@@ -87,6 +89,11 @@ fn read_order(request: &Request) -> Result<WireOrder, String> {
     })
 }
 
+/// Both markets make a new order out of a changed one.
+fn changed() -> Answer {
+    ok(json!({"orderId": "7310099", "clientOid": "mine-99", "success": "success", "msg": null}))
+}
+
 fn swap() -> Subject {
     Subject {
         market: MarketType::Swap,
@@ -112,12 +119,17 @@ fn swap() -> Subject {
         cancel: ("POST", "/api/v2/mix/order/cancel-order"),
         cancel_unknown: || refused("43001", "The order does not exist"),
         cancel_requests: 1,
+        edit: Some(EditSubject {
+            mount: |server| server.on("POST", "/api/v2/mix/order/modify-order", changed()),
+            id: "7310099",
+        }),
         mount_order: |server, status| {
             let row = order("7310042", status);
             server.on("GET", common::ORDER_DETAIL, ok(row));
         },
         statuses: STATUSES,
         signature,
+        socket: None,
     }
 }
 
@@ -133,6 +145,13 @@ fn spot() -> Subject {
             "43012",
         ),
         cancel: ("POST", "/api/v2/spot/trade/cancel-order"),
+        edit: Some(EditSubject {
+            mount: |server| {
+                let path = "/api/v2/spot/trade/cancel-replace-order";
+                server.on("POST", path, changed());
+            },
+            id: "7310099",
+        }),
         mount_order: |server, status| {
             let rows = json!([spot_order("7310042", status)]);
             server.on("GET", "/api/v2/spot/trade/orderInfo", ok(rows));

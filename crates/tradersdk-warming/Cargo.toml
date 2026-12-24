@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-warming"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Keeps the connections of exchange adapters open, with a circuit breaker; account detection"
 license = "MIT"

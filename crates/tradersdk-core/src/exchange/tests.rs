@@ -652,3 +652,34 @@ fn an_error_is_readable_as_json() {
         })
     );
 }
+
+#[test]
+fn a_changed_order_that_stays_has_the_id_it_was_asked_for_by() {
+    let named = |id: &str| Some(id.to_owned());
+    let ids = |ack: EditAck| (ack.order_id, ack.client_order_id);
+    let (by_id, by_client) = (OrderId::Exchange("7".into()), OrderId::Client("c".into()));
+
+    let silent = EditAck::kept("fake", &by_id, None, named("")).unwrap();
+    assert_eq!(ids(silent), ("7".into(), None));
+    let answered = EditAck::kept("fake", &by_client, named("7"), None).unwrap();
+    assert_eq!(ids(answered), ("7".into(), named("c")));
+    // Nothing names the order at the exchange.
+    let error = EditAck::kept("fake", &by_client, named(""), None).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+}
+
+#[test]
+fn a_replaced_order_without_a_new_id_is_unknown() {
+    let named = |id: &str| Some(id.to_owned());
+    let ack = EditAck::replaced("fake", named("8"), named("d")).unwrap();
+    let ack = ack.at(Some(1_700_000_000_123_456));
+    assert_eq!(
+        (ack.order_id.as_str(), ack.client_order_id),
+        ("8", named("d"))
+    );
+    assert_eq!(ack.ts_us, Some(1_700_000_000_123_456));
+    for missing in [None, named("")] {
+        let error = EditAck::replaced("fake", missing, named("d")).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+    }
+}

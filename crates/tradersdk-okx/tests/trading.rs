@@ -58,6 +58,43 @@ async fn an_algo_order_is_cancelled_where_it_lives() {
     assert!(posted(&server, "/api/v5/trade/cancel-order").is_empty());
 }
 
+#[tokio::test]
+async fn an_order_is_changed_where_it_lives() {
+    let (server, okx) = okx(MarketType::Swap).await;
+    let (ordinary, algo) = ("/api/v5/trade/amend-order", "/api/v5/trade/amend-algos");
+    server.on("POST", ordinary, done("22"));
+    server.on(
+        "POST",
+        algo,
+        ok(json!([{"algoId": "22", "algoClOrdId": "", "sCode": "0"}])),
+    );
+    let size = Some(d("0.05"));
+
+    let id = OrderId::Client("mine1".into());
+    let edited = okx.edit_order(SWAP, &id, size, Some(d("47000.04"))).await;
+    let edited = edited.unwrap();
+    assert_eq!(edited.order_id, "22");
+    assert_eq!(edited.client_order_id.as_deref(), Some("mine1"));
+    let body = &posted(&server, ordinary)[0];
+    assert_eq!(body["clOrdId"], "mine1");
+    assert_eq!(
+        (&body["newSz"], &body["newPx"]),
+        (&json!("5"), &json!("47000"))
+    );
+    assert!(posted(&server, algo).is_empty());
+
+    let id = OrderId::Exchange("algo-22".into());
+    let edited = okx.edit_order(SWAP, &id, size, None).await.unwrap();
+    assert_eq!(edited.order_id, "algo-22");
+    assert_eq!(edited.client_order_id, None);
+    let body = &posted(&server, algo)[0];
+    assert_eq!(
+        (&body["algoId"], &body["newSz"]),
+        (&json!("22"), &json!("5"))
+    );
+    assert_eq!(posted(&server, ordinary).len(), 1);
+}
+
 /// Both sides of a hedged account have a leverage of their own when isolated.
 #[tokio::test]
 async fn isolated_leverage_of_a_hedged_account_is_set_on_both_sides() {

@@ -350,12 +350,17 @@ async fn a_spot_order_changes_its_size_or_its_price() {
         &server,
         "POST",
         amend,
-        Answer::json(json!([{"succeeded": true}])),
+        Answer::json(json!([{
+            "succeeded": true, "order_id": "31", "id": "31", "text": "t-mine",
+            "update_time_ms": 1_798_106_480_335_i64,
+        }])),
     );
     let id = OrderId::Client("mine".into());
-    gate.edit_order(SPOT, &id, None, Some(d("47000.04")))
-        .await
-        .unwrap();
+    let changed = gate.edit_order(SPOT, &id, None, Some(d("47000.04"))).await;
+    let changed = changed.unwrap();
+    assert_eq!(changed.order_id, "31");
+    assert_eq!(changed.client_order_id.as_deref(), Some("t-mine"));
+    assert_eq!(changed.ts_us, Some(1_798_106_480_335_000));
     assert_eq!(
         sent(&server, amend),
         [json!([{"order_id": "t-mine", "currency_pair": "BTC_USDT", "price": "47000"}])]

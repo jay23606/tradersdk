@@ -7,7 +7,7 @@ use serde_json::json;
 use std::sync::Arc;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
 use tradersdk_kucoin::KucoinTrader;
-use tradersdk_testkit::{failures, Request, Subject, WireAmount, WireOrder};
+use tradersdk_testkit::{check, EditSubject, Request, Subject, WireAmount, WireOrder};
 
 /// An order as the documentation of both order calls reads it.
 fn read_order(request: &Request) -> Result<WireOrder, String> {
@@ -70,9 +70,10 @@ fn swap() -> Subject {
             ErrorKind::InsufficientFunds,
             "200004",
         ),
-        cancel: ("DELETE", "/api/v1/orders/7310042"),
+        cancel: ("DELETE", "/api/v1/orders/*"),
         cancel_unknown: || refused("100004", "The order cannot be canceled."),
         cancel_requests: 1,
+        edit: None,
         mount_order: |server, status| {
             let filled = if status == "done" { 10 } else { 0 };
             let row = futures_order(status, 10, filled, "480", false);
@@ -84,6 +85,7 @@ fn swap() -> Subject {
             ("teleported", OrderStatus::Unknown),
         ],
         signature,
+        socket: None,
     }
 }
 
@@ -107,7 +109,15 @@ fn spot() -> Subject {
         symbol: common::SPOT,
         native: "BTC-USDT",
         order: ("POST", "/api/v1/hf/orders"),
-        cancel: ("DELETE", "/api/v1/hf/orders/7310042"),
+        cancel: ("DELETE", "/api/v1/hf/orders/*"),
+        edit: Some(EditSubject {
+            // A change makes a new order with the same id of yours.
+            mount: |server| {
+                let changed = json!({"newOrderId": "7310099", "clientOid": "7310043"});
+                server.on("POST", "/api/v1/hf/orders/alter", ok(changed));
+            },
+            id: "7310099",
+        }),
         mount_order: |server, status| {
             let hf = "/api/v1/hf/orders/7310042";
             let row = match status {
@@ -138,29 +148,14 @@ fn spot() -> Subject {
     }
 }
 
-// The check wants the id of the order in the query or the body. KuCoin names it
-// in the path, so this one check cannot pass; `cancels_name_the_order_in_the_path`
-// covers it.
-async fn only_the_path_cancel_fails(subject: Subject) {
-    let failed = failures(&subject).await;
-    let other: Vec<_> = failed
-        .iter()
-        .filter(|why| !why.starts_with("cancels_name_the_order"))
-        .collect();
-    assert!(other.is_empty(), "{other:#?}");
-    for why in &failed {
-        assert!(why.contains("is not in the request"), "{why}");
-    }
-}
-
 #[tokio::test]
 async fn perpetuals_pass() {
-    only_the_path_cancel_fails(swap()).await;
+    check(&swap()).await;
 }
 
 #[tokio::test]
 async fn spot_passes() {
-    only_the_path_cancel_fails(spot()).await;
+    check(&spot()).await;
 }
 
 #[tokio::test]

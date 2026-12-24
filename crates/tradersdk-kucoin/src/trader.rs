@@ -16,7 +16,7 @@ use crate::account::Feed;
 use crate::api::{Access, Api, Host};
 use crate::config::NAME;
 use crate::wire::{
-    coin, margin_mode, Cancelled, Contract, ContractStats, Created, DepthRow, FundingNow,
+    coin, margin_mode, Cancelled, Changed, Contract, ContractStats, Created, DepthRow, FundingNow,
     FuturesAccount, FuturesOrder, FuturesTicker, Names, Paged, PositionRow, SpotAccount, SpotLevel,
     SpotOrder, SpotStats, SpotStop, SpotSymbol, TradeRow,
 };
@@ -927,7 +927,7 @@ impl Exchange for KucoinTrader {
         id: &OrderId,
         quantity: Option<Decimal>,
         price: Option<Decimal>,
-    ) -> ExchangeResult<()> {
+    ) -> ExchangeResult<EditAck> {
         if self.market_type() == MarketType::Swap {
             return Err(self.unsupported("edit_order"));
         }
@@ -938,8 +938,12 @@ impl Exchange for KucoinTrader {
         }
         let body = edit_params(&instrument, id, quantity, price)?;
         let path = "/api/v1/hf/orders/alter";
-        self.api.post::<Value>(Host::Spot, path, &body).await?;
-        Ok(())
+        let changed: Changed = self.api.post(Host::Spot, path, &body).await?;
+        let client_id = changed.client_oid.or_else(|| match id {
+            OrderId::Client(id) => Some(id.clone()),
+            OrderId::Exchange(_) => None,
+        });
+        EditAck::replaced(NAME, changed.new_order_id, client_id)
     }
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {

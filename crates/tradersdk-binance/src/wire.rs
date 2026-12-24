@@ -5,10 +5,10 @@ use serde::de::IgnoredAny;
 use serde::Deserialize;
 use serde_json::Value;
 use tradersdk_core::exchange::{
-    AssetBalance, Balances, BookLevel, Candle, ExchangeError, ExchangeResult, Fee, Fill,
+    AssetBalance, Balances, BookLevel, Candle, EditAck, ExchangeError, ExchangeResult, Fee, Fill,
     FundingRate, Instrument, InstrumentBook, MarginMode, MarketType, OpenInterest, Order, OrderAck,
-    OrderBook, OrderSide, OrderStatus, OrderType, Position, PositionSide, PublicTrade, Ticker,
-    TimeInForce,
+    OrderBook, OrderId, OrderSide, OrderStatus, OrderType, Position, PositionSide, PublicTrade,
+    Ticker, TimeInForce,
 };
 use tradersdk_core::num;
 
@@ -641,6 +641,13 @@ pub(crate) struct OrderRow {
 }
 
 impl OrderRow {
+    /// What names the order after a change.
+    pub fn edited(self, asked: &OrderId) -> ExchangeResult<EditAck> {
+        let order_id = Some(self.order_id.to_string());
+        let ack = EditAck::kept(NAME, asked, order_id, self.client_order_id)?;
+        Ok(ack.at(self.update_time))
+    }
+
     pub fn is_active(&self) -> bool {
         self.status().is_active()
     }

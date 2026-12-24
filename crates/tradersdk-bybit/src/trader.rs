@@ -48,6 +48,7 @@ const SPOT: Capabilities = Capabilities::of(&[
     Capability::Candles,
     Capability::PublicTrades,
     Capability::Balances,
+    Capability::ConnectOrders,
     Capability::PlaceOrder,
     Capability::EditOrder,
     Capability::CancelOrder,
@@ -76,6 +77,9 @@ const SWAP: Capabilities = SPOT.with(&[
 ///
 /// What is special about Bybit:
 ///
+/// - Orders, changes and cancellations go over a WebSocket when it is open, see
+///   [`connect_orders`](Exchange::connect_orders). The request that cancels all
+///   orders goes over HTTP.
 /// - The margin mode belongs to the account:
 ///   [`set_margin_mode`](Exchange::set_margin_mode) changes it for every
 ///   instrument, and positions do not name it.
@@ -568,9 +572,13 @@ impl Exchange for BybitTrader {
         unless_set(answer, POSITION_MODE_IS_SET)
     }
 
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        self.api.orders().open().await
+    }
+
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         let body = new_order(self.category(), order);
-        let answer = self.api.post("/v5/order/create", &body).await?;
+        let answer = self.api.order("create", &body).await?;
         let created: Created = answer.result;
         let mut ack = OrderAck::new(order, created.order_id);
         ack.ts_us = answer.time_us;
@@ -583,13 +591,13 @@ impl Exchange for BybitTrader {
         id: &OrderId,
         quantity: Option<Decimal>,
         price: Option<Decimal>,
-    ) -> ExchangeResult<()> {
+    ) -> ExchangeResult<EditAck> {
         let instrument = self.instrument(symbol).await?;
-        let (field, id) = named(id);
+        let (field, value) = named(id);
         let mut body = json!({
             "category": self.category(),
             "symbol": instrument.native,
-            field: id,
+            field: value,
         });
         for (field, value) in [
             ("qty", quantity.map(|size| instrument.round_qty(size))),
@@ -606,8 +614,10 @@ impl Exchange for BybitTrader {
             let message = "a change needs a new size or a new price";
             return Err(ExchangeError::invalid_order(NAME, message));
         }
-        self.api.post::<Value>("/v5/order/amend", &body).await?;
-        Ok(())
+        let answer = self.api.order("amend", &body).await?;
+        let changed: Created = answer.result;
+        let ack = EditAck::kept(NAME, id, Some(changed.order_id), changed.order_link_id)?;
+        Ok(ack.at(answer.time_us))
     }
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
@@ -628,7 +638,7 @@ impl Exchange for BybitTrader {
             if self.market_type() == MarketType::Spot {
                 body["orderFilter"] = json!(kind);
             }
-            let sent = self.api.post::<Value>("/v5/order/cancel", &body).await;
+            let sent = self.api.order::<Value>("cancel", &body).await;
             answer = sent.map(|_| ());
             match &answer {
                 Err(error) if error.kind() == ErrorKind::OrderNotFound => {}

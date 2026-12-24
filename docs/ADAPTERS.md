@@ -13,6 +13,7 @@ The core does the work that is the same everywhere: rounding, checks of an order
 | `wire.rs` | Rows of the answers as the exchange sends them, and their conversion to the types of the core |
 | `trader.rs` | The type, its capabilities and order rules, `impl Exchange` |
 | `history.rs` | Calls that read the past, when they need pages or windows |
+| `orders.rs` | The order connection, an `OrderProtocol`, when the exchange takes orders over a WebSocket |
 | `account.rs` | The private stream, an `AccountFeed` |
 | `market_stream.rs` | `MarketDataStream`, the public stream |
 
@@ -33,9 +34,20 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - A market order on spot has its unit in `order.amount`. Tell the exchange which one it is.
 - `position_side` is `Some` on a hedged account only.
 - With `attached_exits: true` take profit and stop loss travel with the order. With `false` the core places them as separate reduce-only orders after a market entry, and refuses them on a limit entry.
-- Orders go over REST.
+- `edit_order` returns an `EditAck`: the ids that name the order from now on. `EditAck::kept` is for an exchange that keeps the ids; what its answer left out is filled in with the id the order was asked for by. `EditAck::replaced` is for one that puts a new order in the place of the old one.
 
-**Answers to orders.** `HttpClient::send` with `Mode::Write` never repeats a request and turns a lost or unreadable answer into `OutcomeUnknown` with the client id. Do not catch it. An answer that is accepted but has no order id is unknown as well; the core sees to that.
+**Orders over a WebSocket.** When the exchange takes orders over a WebSocket, new orders, changes and cancellations go over it. REST carries them only while the connection is not open. `orders.rs` says how the exchange signs in and what a message is; `OrderSocket` of the core opens the connection in advance, keeps it alive, brings it back and matches answers with requests.
+
+- `connect_orders` calls `OrderSocket::open`, and the capabilities list `ConnectOrders`. The connection opens with that call or with the first order, never for a program that only reads.
+- Every order call asks the socket first: `match self.orders.call(build, decode).await { Some(answer) => answer, None => self.post(path, body).await }`. `None` means that the exchange has not got the request. After `Some` nothing is sent again, whatever the error says.
+- One function builds the body and one table turns codes into errors, for the socket and for REST.
+- `OrderProtocol::open` returns after the exchange has confirmed the sign-in. A refused key is `Authentication` there: the core then waits five minutes, because some exchanges count the attempts.
+- `OrderProtocol::read` gives the id of the request that a message answers. When the exchange answers twice, first that it has the request and then what became of it, the first answer is `Incoming::Other`. When it says that it is about to stop, that is `Incoming::Leaving`. An exchange that closes connections of a certain age has `renew_after`.
+- What the exchange has no message for stays on REST. Say in the documentation of the type what that is.
+- An environment without such a connection, for example a demo account, does not list `ConnectOrders`.
+- What became of an order comes from the private stream. Do not ask for it again and again.
+
+**Answers to orders.** `HttpClient::send` with `Mode::Write` and `OrderSocket::call` never repeat a request and turn a lost or unreadable answer into `OutcomeUnknown` with the client id. Do not catch it. An answer that is accepted but has no order id is unknown as well; the core sees to that.
 
 **Statuses.** Map every status of the documentation. One that is not there is `OrderStatus::Unknown` and keeps its text in `raw_status`. An order that was filled in part and then cancelled is `Cancelled` with the filled size. `Expired` is for an exchange that has its own status for an order ended by its own terms: the rest of an `IOC`, a `FOK` that does not fit.
 
@@ -71,6 +83,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - `GTX` is `PostOnly`. A trailing stop is `Unsupported`.
 - The instrument list is an hour old at most. An unknown symbol is looked up again every 10 seconds at most.
 - Reads are repeated twice after network errors and signed again each time. Requests of one host share the limit from `RateLimit`.
+- After an answer that a limit was reached neither the order connection nor REST sends anything for that account until the time is over.
 
 ## Tests
 
@@ -83,6 +96,9 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 | `tests/live.rs` | `live::check_public` against the real exchange, `#[ignore]` |
 
 - Write the functions of the `Subject` that read a request (`read_order`, `signature`) from the documentation of the exchange, not from your code. Otherwise both make the same mistake.
+- `Subject::socket` describes the order connection: how to read a sign-in and an order from a message, and how the exchange answers. With it the kit runs its checks of orders twice, over REST and over the WebSocket, and adds those of the connection: answers in another order than the requests, a connection lost before the answer, a refused sign-in, and reads that open no connection.
+- `Subject::edit` answers a change. The kit changes an order and then cancels it by the id it was given back.
+- When the path of a request holds the id of an order, end the path in `*`: `/orders/*`.
 - Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).
 - Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss.
 - `MockWs::push` sends to every connection. When the exchange splits its streams between addresses, use `push_to`.

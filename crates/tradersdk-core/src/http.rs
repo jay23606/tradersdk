@@ -279,7 +279,7 @@ fn left(until: Option<Instant>, now: Instant) -> Option<Duration> {
 static HOSTS: LazyLock<Mutex<HashMap<String, Arc<Mutex<HostState>>>>> =
     LazyLock::new(Mutex::default);
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -307,7 +307,7 @@ impl fmt::Debug for HttpClient {
 
 impl HttpClient {
     /// A client for one exchange. `credentials` are only used to remove them
-    /// from error messages.
+    /// from error messages, and to know whether there is an account.
     pub fn new(
         exchange: &'static str,
         credentials: Option<Credentials>,
@@ -423,22 +423,31 @@ impl HttpClient {
             Ok(value) if reply.is_success() => Ok(value),
             Ok(_) => Err(refused(exchange, &reply)),
             Err(error) => Err(match error.kind() {
-                ErrorKind::RateLimited => {
-                    let wait = error.retry_after().unwrap_or(DEFAULT_BLOCK);
-                    *lock(&self.shared.blocked_until) = Some(Instant::now() + wait);
-                    error.with_retry_after(wait)
-                }
                 // An error page: only the status says something.
                 ErrorKind::InvalidResponse if !reply.is_success() => refused(exchange, &reply),
-                // The exchange took a write and did not say what became of it.
-                ErrorKind::InvalidResponse | ErrorKind::Timeout | ErrorKind::Unavailable
-                    if mode == Mode::Write =>
-                {
-                    error.with_kind(ErrorKind::OutcomeUnknown)
-                }
-                _ => error,
+                _ => self.settle(mode, error),
             }),
         }
+    }
+
+    /// What the error of an answer means for the caller and for the requests
+    /// that follow.
+    pub(crate) fn settle(&self, mode: Mode, error: ExchangeError) -> ExchangeError {
+        let error = match error.kind() {
+            ErrorKind::RateLimited => {
+                let wait = error.retry_after().unwrap_or(DEFAULT_BLOCK);
+                *lock(&self.shared.blocked_until) = Some(Instant::now() + wait);
+                error.with_retry_after(wait)
+            }
+            // The exchange took a write and did not say what became of it.
+            ErrorKind::InvalidResponse | ErrorKind::Timeout | ErrorKind::Unavailable
+                if mode == Mode::Write =>
+            {
+                error.with_kind(ErrorKind::OutcomeUnknown)
+            }
+            _ => error,
+        };
+        self.scrub(error)
     }
 
     async fn exchange_bytes(&self, mode: Mode, request: ApiRequest) -> ExchangeResult<Reply> {
@@ -489,20 +498,36 @@ impl HttpClient {
     }
 
     async fn wait_for_turn(&self, mode: Mode, host: &str, weight: u32) -> ExchangeResult<()> {
+        let state = lock(&HOSTS).entry(host.to_string()).or_default().clone();
+        self.wait_while(mode, |now| {
+            self.account_blocked(now)
+                .or_else(|| lock(&state).take(now, self.shared.limit, weight))
+        })
+        .await
+    }
+
+    /// Wait for the end of a rate limit of the account, or refuse to.
+    pub(crate) async fn wait_for_account(&self, mode: Mode) -> ExchangeResult<()> {
+        self.wait_while(mode, |now| self.account_blocked(now)).await
+    }
+
+    fn account_blocked(&self, now: Instant) -> Option<Duration> {
+        left(*lock(&self.shared.blocked_until), now)
+    }
+
+    async fn wait_while(
+        &self,
+        mode: Mode,
+        mut wait: impl FnMut(Instant) -> Option<Duration>,
+    ) -> ExchangeResult<()> {
         let patience = match mode {
             Mode::Read => READ_PATIENCE,
             Mode::Write => WRITE_PATIENCE,
         };
         let deadline = Instant::now() + patience;
-        let state = lock(&HOSTS).entry(host.to_string()).or_default().clone();
         loop {
             let now = Instant::now();
-            let account = left(*lock(&self.shared.blocked_until), now);
-            let wait = match account {
-                Some(wait) => Some(wait),
-                None => lock(&state).take(now, self.shared.limit, weight),
-            };
-            match wait {
+            match wait(now) {
                 None => return Ok(()),
                 Some(wait) if now + wait <= deadline => tokio::time::sleep(wait).await,
                 Some(wait) => {
@@ -520,7 +545,24 @@ impl HttpClient {
         state.blocked_until = Some(state.blocked_until.map_or(until, |old| old.max(until)));
     }
 
-    fn scrub(&self, error: ExchangeError) -> ExchangeError {
+    /// Lowercase name of the exchange.
+    pub(crate) fn exchange(&self) -> &'static str {
+        self.shared.exchange
+    }
+
+    /// An error when the client signs for no account.
+    pub(crate) fn require_credentials(&self) -> ExchangeResult<()> {
+        match self.shared.credentials {
+            Some(_) => Ok(()),
+            None => Err(ExchangeError::new(
+                ErrorKind::Authentication,
+                self.shared.exchange,
+                "this call needs an API key",
+            )),
+        }
+    }
+
+    pub(crate) fn scrub(&self, error: ExchangeError) -> ExchangeError {
         match &self.shared.credentials {
             Some(credentials) => error.map_message(|message| credentials.scrub(message)),
             None => error,

@@ -554,9 +554,15 @@ pub(crate) struct Ids {
     pub order_id: Option<String>,
 }
 
-/// The answer to the replacement of a spot order.
+/// The answer to a change. Only the replacement of a spot order says whether it
+/// was a success.
 #[derive(Deserialize)]
-pub(crate) struct Replaced {
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Changed {
+    #[serde(default, with = "num::text_opt")]
+    pub order_id: Option<String>,
+    #[serde(default, with = "num::text_opt")]
+    pub client_oid: Option<String>,
     #[serde(default)]
     pub success: String,
     #[serde(default)]

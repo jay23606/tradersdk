@@ -280,6 +280,32 @@ async fn the_old_interface_reads_the_direction() {
 }
 
 #[tokio::test]
+async fn a_changed_order_has_a_new_id() {
+    let path = "/api/v1/hf/orders/alter";
+    let (server, trader) = spot().await;
+    let size = Some(dec("0.02"));
+    let done = json!({ "newOrderId": "7310099", "clientOid": "mine-1" });
+    server.on("POST", path, ok(done));
+    for (id, field) in [
+        (OrderId::Exchange("7310042".into()), "orderId"),
+        (OrderId::Client("mine-1".into()), "clientOid"),
+    ] {
+        let edited = trader.edit_order(SPOT, &id, size, None).await.unwrap();
+        assert_eq!(edited.order_id, "7310099");
+        assert_eq!(edited.client_order_id.as_deref(), Some("mine-1"));
+        let body = server.requests_to("POST", path).pop().unwrap().json();
+        assert_eq!(body[field], id.as_str());
+        assert_eq!(body["newSize"], "0.02");
+        assert_eq!(body.get("newPrice"), None);
+    }
+    // The order may have another id now, and nobody knows which.
+    let id = OrderId::Exchange("7310042".into());
+    server.on("POST", path, ok(json!({ "clientOid": "mine-1" })));
+    let error = trader.edit_order(SPOT, &id, size, None).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+}
+
+#[tokio::test]
 async fn a_failed_cancel_is_an_error() {
     for answer in [
         Answer::text(500, "boom"),

@@ -7,7 +7,7 @@ use serde_json::json;
 use std::sync::Arc;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus, PositionSide};
 use tradersdk_okx::OkxTrader;
-use tradersdk_testkit::{check, credentials, Request, Subject, WireAmount, WireOrder};
+use tradersdk_testkit::{check, credentials, EditSubject, Request, Subject, WireAmount, WireOrder};
 
 const CREATE: (&str, &str) = ("POST", ORDER);
 const CANCEL: (&str, &str) = ("POST", "/api/v5/trade/cancel-order");
@@ -102,11 +102,16 @@ fn swap() -> Subject {
         cancel: CANCEL,
         cancel_unknown: || refused_row("51400", "Order cancellation failed."),
         cancel_requests: 1,
+        edit: Some(EditSubject {
+            mount: |server| server.on("POST", "/api/v5/trade/amend-order", done("7310042")),
+            id: "7310042",
+        }),
         mount_order: |server, state| {
             server.on("GET", ORDER, ok(json!([order("7310042", state)])));
         },
         statuses: STATUSES,
         signature,
+        socket: None,
     }
 }
 

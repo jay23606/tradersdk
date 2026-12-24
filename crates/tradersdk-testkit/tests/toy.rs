@@ -5,15 +5,18 @@ use async_trait::async_trait;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tradersdk_core::exchange::*;
 use tradersdk_core::http::{percent_encode, query, ApiRequest, HttpClient, Method, Mode, Reply};
 use tradersdk_core::num;
 use tradersdk_core::utils::hmac_sign;
+use tradersdk_core::ws::{Frame, WsConfig, WsConnection};
 use tradersdk_core::Credentials;
 use tradersdk_testkit::{
-    check, credentials, failures, Answer, MockHttp, Request, Signature, Subject, WireAmount,
-    WireOrder,
+    check, credentials, failures, Answer, EditSubject, Heard, MockHttp, Request, Signature,
+    SocketSubject, Subject, WireAmount, WireOrder,
 };
 
 const NAME: &str = "toy";
@@ -42,14 +45,95 @@ enum Bug {
     KeylessOrder,
     TestnetIgnored,
     SecretInLog,
+    /// The change of an order returns the id it had before.
+    EditKeepsTheId,
+    /// The order WebSocket is there, orders go over HTTP all the same.
+    SocketIgnored,
+    /// An order lost by the WebSocket is sent again over HTTP.
+    LostBySocketRepeated,
+    /// Answers are given to the orders in the order they were sent.
+    AnswersByTurn,
+    /// Without the WebSocket there are no orders.
+    RefusedSignInIsFinal,
+    /// The WebSocket is opened with the adapter.
+    SocketOpenedAtOnce,
+    BadSignIn,
 }
 
 struct Toy {
     bug: Bug,
     config: ExchangeConfig,
     http: HttpClient,
+    orders: OrderSocket,
+    /// Ids of the requests over the WebSocket, for [`Bug::AnswersByTurn`].
+    sent: Arc<Mutex<VecDeque<String>>>,
     base: String,
     cache: InstrumentCache,
+}
+
+/// The order WebSocket: an HTTP request in a frame, after a sign-in.
+struct Protocol {
+    bug: Bug,
+    url: String,
+    credentials: Credentials,
+    sent: Arc<Mutex<VecDeque<String>>>,
+}
+
+#[async_trait]
+impl OrderProtocol for Protocol {
+    async fn open(&self) -> ExchangeResult<WsConnection> {
+        let mut connection = WsConnection::connect(WsConfig::new(NAME, &self.url)).await?;
+        let text = match self.bug {
+            Bug::BadSignIn => "log in",
+            _ => "login",
+        };
+        let sign_in = json!({
+            "login": self.credentials.api_key.expose(),
+            "sign": hmac_sign(self.credentials.api_secret.expose(), text),
+        });
+        connection.send(&sign_in.to_string()).await?;
+        match connection.next().await? {
+            Frame::Text(text) if text.contains("welcome") => Ok(connection),
+            other => Err(ExchangeError::new(
+                ErrorKind::Authentication,
+                NAME,
+                format!("{other:?}"),
+            )),
+        }
+    }
+
+    fn read(&self, text: &str) -> Incoming {
+        let id = serde_json::from_str::<Value>(text)
+            .ok()
+            .and_then(|frame| Some(frame.get("id")?.as_str()?.to_string()));
+        let Some(id) = id else {
+            return Incoming::Other;
+        };
+        let oldest = self.sent.lock().unwrap().pop_front();
+        Incoming::Answer(match self.bug {
+            Bug::AnswersByTurn => oldest.unwrap_or(id),
+            _ => id,
+        })
+    }
+}
+
+/// The answer to a request over the WebSocket.
+fn read_frame<T: serde::de::DeserializeOwned>(text: &str) -> ExchangeResult<T> {
+    #[derive(Deserialize)]
+    struct Framed {
+        status: u16,
+        #[serde(default)]
+        retry_after: Option<u64>,
+        #[serde(default)]
+        body: Value,
+    }
+    let framed: Framed = serde_json::from_str(text)
+        .map_err(|error| ExchangeError::invalid_response(NAME, error.to_string()))?;
+    if framed.status == 429 {
+        let pause = framed.retry_after.map(Duration::from_secs);
+        return Err(ExchangeError::rate_limited(NAME, pause));
+    }
+    read(&Reply::new(NAME, framed.status, framed.body.to_string()))
 }
 
 #[derive(Deserialize)]
@@ -102,9 +186,24 @@ impl Toy {
         } else {
             config.choose(NAME, "https://api.toy.example", None)?
         };
+        let http = HttpClient::new(NAME, config.credentials.clone(), None)?;
+        let sent = Arc::<Mutex<VecDeque<String>>>::default();
+        let protocol = Protocol {
+            bug,
+            url: config.ws_url("wss://ws.toy.example/orders"),
+            credentials: config.credentials.clone().unwrap_or_default(),
+            sent: sent.clone(),
+        };
+        let orders = OrderSocket::new(&http, protocol);
+        if bug == Bug::SocketOpenedAtOnce {
+            let orders = orders.clone();
+            tokio::spawn(async move { orders.open().await });
+        }
         Ok(Arc::new(Self {
             bug,
-            http: HttpClient::new(NAME, config.credentials.clone(), None)?,
+            http,
+            orders,
+            sent,
             base: config.http_url(base),
             config,
             cache: InstrumentCache::new(),
@@ -151,6 +250,55 @@ impl Toy {
         };
         self.http.send(mode, request, read).await
     }
+
+    /// Place, change or cancel: over the WebSocket when it is ready.
+    async fn write<T: serde::de::DeserializeOwned>(
+        &self,
+        method: Method,
+        fields: &[(&str, Value)],
+    ) -> ExchangeResult<T> {
+        let body: Value = fields
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.clone()))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+        if self.bug == Bug::RefusedSignInIsFinal {
+            if let Err(error) = self.orders.open().await {
+                if error.kind() == ErrorKind::Authentication {
+                    return Err(error);
+                }
+            }
+        }
+        let build = |id: &str| {
+            self.sent.lock().unwrap().push_back(id.into());
+            let frame = json!({"id": id, "method": method.as_str(), "body": body});
+            Ok(frame.to_string())
+        };
+        if self.bug != Bug::SocketIgnored {
+            match self.orders.call(build, read_frame).await {
+                Some(Err(error))
+                    if self.bug == Bug::LostBySocketRepeated
+                        && error.kind() == ErrorKind::OutcomeUnknown => {}
+                Some(answer) => return answer,
+                None => {}
+            }
+        }
+        if method == Method::Delete {
+            let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+            let query = query(fields.iter().map(|(name, value)| (*name, text(value))));
+            return self
+                .signed(method, &format!("/v1/orders?{query}"), None)
+                .await;
+        }
+        self.signed(method, "/v1/orders", Some(body)).await
+    }
+}
+
+fn id_field(id: &OrderId) -> (&'static str, Value) {
+    match id {
+        OrderId::Exchange(id) => ("id", json!(id)),
+        OrderId::Client(id) => ("client_id", json!(id)),
+    }
 }
 
 #[async_trait]
@@ -167,13 +315,19 @@ impl Exchange for Toy {
         let listed = Capabilities::of(&[
             Capability::Ticker,
             Capability::Balances,
+            Capability::ConnectOrders,
             Capability::PlaceOrder,
+            Capability::EditOrder,
             Capability::CancelOrder,
             Capability::GetOrder,
         ]);
         match self.bug {
             Bug::MissingCall => listed.with(&[Capability::Fills]),
-            Bug::HiddenCall => Capabilities::of(&[Capability::PlaceOrder]),
+            Bug::HiddenCall => Capabilities::of(&[
+                Capability::ConnectOrders,
+                Capability::PlaceOrder,
+                Capability::EditOrder,
+            ]),
             _ => listed,
         }
     }
@@ -243,6 +397,10 @@ impl Exchange for Toy {
         Ok(Balances::default())
     }
 
+    async fn connect_orders(&self) -> ExchangeResult<()> {
+        self.orders.open().await
+    }
+
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         let (size, quote) = match (self.bug, order.amount) {
             (Bug::CoinsAsContracts, _) => (order.quantity(), None),
@@ -254,19 +412,27 @@ impl Exchange for Toy {
         if self.bug == Bug::WrongSideInHedge && order.position_side == Some(PositionSide::Short) {
             side = side.opposite();
         }
-        let body = json!({
-            "symbol": order.instrument.native,
-            "side": side.to_string().to_lowercase(),
-            "type": if order.price.is_some() { "limit" } else { "market" },
-            "contracts": size.map(num::plain),
-            "quote": quote.map(num::plain),
-            "price": order.price.map(num::plain),
-            "reduce_only": order.reduce_only && self.bug != Bug::ReduceOnlyDropped,
-            "position": order.position_side.map(|side| side.to_string()),
-            "client_id": order.client_order_id,
-        });
-        let answer: ExchangeResult<Placed> =
-            self.signed(Method::Post, "/v1/orders", Some(body)).await;
+        let kind = if order.price.is_some() {
+            "limit"
+        } else {
+            "market"
+        };
+        let reduce_only = order.reduce_only && self.bug != Bug::ReduceOnlyDropped;
+        let fields = [
+            ("symbol", json!(order.instrument.native)),
+            ("side", json!(side.to_string().to_lowercase())),
+            ("type", json!(kind)),
+            ("contracts", json!(size.map(num::plain))),
+            ("quote", json!(quote.map(num::plain))),
+            ("price", json!(order.price.map(num::plain))),
+            ("reduce_only", json!(reduce_only)),
+            (
+                "position",
+                json!(order.position_side.map(|side| side.to_string())),
+            ),
+            ("client_id", json!(order.client_order_id)),
+        ];
+        let answer: ExchangeResult<Placed> = self.write(Method::Post, &fields).await;
         match answer {
             Ok(placed) => Ok(OrderAck::new(order, placed.id)),
             Err(error) if self.bug == Bug::RefusalAccepted && error.code() == Some("1001") => {
@@ -279,19 +445,41 @@ impl Exchange for Toy {
         }
     }
 
+    /// A change makes a new order, as on several exchanges.
+    async fn edit_order(
+        &self,
+        symbol: &str,
+        id: &OrderId,
+        amount: Option<Decimal>,
+        price: Option<Decimal>,
+    ) -> ExchangeResult<EditAck> {
+        let instrument = self.instrument(symbol).await?;
+        let size = amount.map(|amount| num::plain(instrument.to_contracts(amount)));
+        let fields = [
+            ("symbol", json!(instrument.native)),
+            id_field(id),
+            ("contracts", json!(size)),
+            ("price", json!(price.map(num::plain))),
+        ];
+        let made: Placed = self.write(Method::Put, &fields).await?;
+        let client = match id {
+            OrderId::Client(id) => Some(id.clone()),
+            OrderId::Exchange(_) => None,
+        };
+        if self.bug == Bug::EditKeepsTheId {
+            return EditAck::kept(NAME, id, None, client);
+        }
+        EditAck::replaced(NAME, Some(made.id), client)
+    }
+
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
         let instrument = self.instrument(symbol).await?;
-        let key = match id {
-            OrderId::Exchange(_) => "id",
-            OrderId::Client(_) => "client_id",
-        };
-        let value = match self.bug {
-            Bug::CancelByWrongId => "0",
-            _ => id.as_str(),
-        };
-        let query = query([("symbol", instrument.native.as_str()), (key, value)]);
-        let path = format!("/v1/orders?{query}");
-        let answer: ExchangeResult<Value> = self.signed(Method::Delete, &path, None).await;
+        let mut named = id_field(id);
+        if self.bug == Bug::CancelByWrongId {
+            named.1 = json!("0");
+        }
+        let fields = [("symbol", json!(instrument.native)), named];
+        let answer: ExchangeResult<Value> = self.write(Method::Delete, &fields).await;
         match answer {
             Err(_) if self.bug == Bug::AnyCancelIsFine => Ok(()),
             other => other.map(|_| ()),
@@ -370,6 +558,13 @@ fn subject(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Su
         cancel: ("DELETE", "/v1/orders"),
         cancel_unknown: || Answer::json(json!({"code": "1404", "error": "no such order"})),
         cancel_requests: 1,
+        edit: Some(EditSubject {
+            mount: |server| {
+                let made = Answer::json(json!({"id": "7310099"}));
+                server.on("PUT", "/v1/orders", made);
+            },
+            id: "7310099",
+        }),
         mount_order: |server, status| {
             let order = json!({"id": "7310042", "side": "buy", "status": status});
             server.on("GET", "/v1/orders", Answer::json(order));
@@ -380,7 +575,30 @@ fn subject(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Su
             ("melted", OrderStatus::Unknown),
         ],
         signature,
+        socket: Some(SocketSubject {
+            read: read_socket,
+            answer: |frame, status, body| {
+                vec![json!({"id": frame["id"], "status": status, "body": body})]
+            },
+            rate_limited: |frame| vec![json!({"id": frame["id"], "status": 429, "retry_after": 7})],
+            edits: true,
+        }),
     }
+}
+
+fn read_socket(frame: &Value, credentials: &Credentials) -> Result<Heard, String> {
+    if let Some(key) = frame["login"].as_str() {
+        if frame["sign"] != hmac_sign(credentials.api_secret.expose(), "login") {
+            return Err("the signature does not match".into());
+        }
+        return Ok(Heard::SignIn {
+            accepted: json!("welcome"),
+            refused: json!(format!("no such key: {key}")),
+        });
+    }
+    let method = frame["method"].as_str().ok_or("no method")?;
+    let request = Request::from_socket(method, "/v1/orders", &frame["body"]);
+    Ok(Heard::Order(request))
 }
 
 fn spot(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Subject {
@@ -431,47 +649,97 @@ async fn a_correct_adapter_passes() {
 #[tokio::test]
 async fn a_quote_amount_sent_as_coins_is_found() {
     let found = failures(&spot(|config| Toy::build(config, Bug::QuoteSentAsCoins))).await;
-    assert_eq!(found.len(), 1, "{found:#?}");
-    assert!(found[0].starts_with("a_spot_buy_can_be_sized_in_quote: the size in base coins"));
+    let expected = [
+        "a_spot_buy_can_be_sized_in_quote: the size in base coins",
+        "a_spot_buy_can_be_sized_in_quote over WebSocket: the size in base coins",
+    ];
+    assert_eq!(found.len(), expected.len(), "{found:#?}");
+    for (line, expected) in found.iter().zip(expected) {
+        assert!(line.starts_with(expected), "{line}");
+    }
 }
 
-/// Each bug is found by the named check, and the other checks stay quiet unless
-/// the bug concerns them too.
-macro_rules! planted {
-    ($($bug:ident: $($check:literal)+;)*) => {
-        #[tokio::test]
-        async fn every_planted_bug_is_found() {
-            $(
-                let found = failures(&subject(|config| Toy::build(config, Bug::$bug))).await;
-                let names: Vec<_> = found
-                    .iter()
-                    .filter_map(|line| line.split_once(':').map(|(name, _)| name))
-                    .collect();
-                assert_eq!(names, [$($check),+], "{:?}: {found:#?}", Bug::$bug);
-            )*
+/// Every check that sends an order needs the WebSocket, so all of them name
+/// the reason.
+#[tokio::test]
+async fn an_order_socket_that_is_not_used_is_found() {
+    for (adapter, reason) in [
+        (
+            subject(|config| Toy::build(config, Bug::BadSignIn)),
+            "the order WebSocket did not open: the signature does not match",
+        ),
+        (
+            subject(|config| Toy::build(config, Bug::SocketIgnored)),
+            "went over HTTP although the order WebSocket is open",
+        ),
+    ] {
+        let found = failures(&adapter).await;
+        assert!(found.len() > 10, "{found:#?}");
+        for line in found {
+            assert!(line.contains(" over WebSocket: "), "{line}");
+            assert!(line.contains(reason), "{line}");
         }
-    };
+    }
+}
+
+/// Each bug is found by the named checks, first of the orders over HTTP, then
+/// of those over the WebSocket. The other checks stay quiet.
+macro_rules! planted {
+    ($($bug:ident $test:ident: [$($http:ident)*] [$($socket:ident)*];)*) => { $(
+        #[tokio::test]
+        async fn $test() {
+            let found = failures(&subject(|config| Toy::build(config, Bug::$bug))).await;
+            let names: Vec<_> = found
+                .iter()
+                .filter_map(|line| line.split_once(':').map(|(name, _)| name))
+                .collect();
+            let expected: &[&str] = &[
+                $(stringify!($http),)*
+                $(concat!(stringify!($socket), " over WebSocket"),)*
+            ];
+            assert_eq!(names, expected, "{found:#?}");
+        }
+    )* };
 }
 
 planted! {
-    HiddenCall: "capabilities_are_honest";
-    MissingCall: "capabilities_are_honest";
-    CoinsAsContracts: "market_orders_arrive_as_asked" "limit_orders_arrive_as_asked"
-        "sizes_and_prices_are_rounded";
-    ReduceOnlyDropped: "reducing_orders_say_so";
-    WrongSideInHedge: "both_sides_of_a_hedged_account_are_named";
-    RefusalAccepted: "a_refusal_is_reported" "nothing_secret_is_logged";
-    LostOrderRepeated: "a_lost_order_is_unknown_and_not_repeated";
-    LostOrderIsAFailure: "a_refusal_is_reported" "a_lost_order_is_unknown_and_not_repeated"
-        "a_rate_limit_is_reported" "a_private_call_needs_a_key";
-    AnyCancelIsFine: "cancels_name_the_order" "a_private_call_needs_a_key";
-    CancelByWrongId: "cancels_name_the_order";
-    UnknownStatusIsNew: "statuses_are_understood";
-    BadSignature: "requests_are_signed";
-    UnsignedRead: "requests_are_signed";
-    KeylessOrder: "a_private_call_needs_a_key";
-    TestnetIgnored: "the_test_environment_is_not_the_real_market";
-    SecretInLog: "nothing_secret_is_logged";
+    HiddenCall hidden_call: [capabilities_are_honest] [];
+    MissingCall missing_call: [capabilities_are_honest] [];
+    CoinsAsContracts coins_as_contracts:
+        [market_orders_arrive_as_asked limit_orders_arrive_as_asked sizes_and_prices_are_rounded]
+        [market_orders_arrive_as_asked limit_orders_arrive_as_asked sizes_and_prices_are_rounded];
+    ReduceOnlyDropped reduce_only_dropped: [reducing_orders_say_so] [reducing_orders_say_so];
+    WrongSideInHedge wrong_side_in_hedge:
+        [both_sides_of_a_hedged_account_are_named]
+        [both_sides_of_a_hedged_account_are_named];
+    RefusalAccepted refusal_accepted:
+        [a_refusal_is_reported nothing_secret_is_logged]
+        [a_refusal_is_reported nothing_secret_is_logged answers_find_their_orders];
+    LostOrderRepeated lost_order_repeated: [a_lost_order_is_unknown_and_not_repeated] [];
+    LostOrderIsAFailure lost_order_is_a_failure:
+        [a_refusal_is_reported a_lost_order_is_unknown_and_not_repeated
+         a_rate_limit_is_reported a_private_call_needs_a_key]
+        [a_refusal_is_reported a_lost_order_is_unknown_and_not_repeated
+         a_rate_limit_is_reported answers_find_their_orders];
+    AnyCancelIsFine any_cancel_is_fine:
+        [cancels_name_the_order a_private_call_needs_a_key]
+        [cancels_name_the_order];
+    CancelByWrongId cancel_by_wrong_id:
+        [cancels_name_the_order an_edited_order_can_be_cancelled]
+        [cancels_name_the_order an_edited_order_can_be_cancelled];
+    EditKeepsTheId edit_keeps_the_id:
+        [an_edited_order_can_be_cancelled]
+        [an_edited_order_can_be_cancelled];
+    UnknownStatusIsNew unknown_status_is_new: [statuses_are_understood] [];
+    BadSignature bad_signature: [requests_are_signed] [];
+    UnsignedRead unsigned_read: [requests_are_signed] [];
+    KeylessOrder keyless_order: [a_private_call_needs_a_key] [];
+    TestnetIgnored testnet_ignored: [the_test_environment_is_not_the_real_market] [];
+    SecretInLog secret_in_log: [nothing_secret_is_logged] [nothing_secret_is_logged];
+    LostBySocketRepeated lost_by_socket_repeated: [] [a_lost_order_is_unknown_and_not_repeated];
+    AnswersByTurn answers_by_turn: [] [answers_find_their_orders];
+    RefusedSignInIsFinal refused_sign_in_is_final: [] [a_refused_sign_in_stops_no_order];
+    SocketOpenedAtOnce socket_opened_at_once: [] [reads_open_no_order_socket];
 }
 
 /// A request to a path the subject did not mount is visible to a test.

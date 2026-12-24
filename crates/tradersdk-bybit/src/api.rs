@@ -4,15 +4,18 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tradersdk_core::exchange::{ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult};
+use tradersdk_core::exchange::{
+    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, OrderSocket,
+};
 use tradersdk_core::http::{ApiRequest, HttpClient, Method, Mode, RateLimit, Reply};
 use tradersdk_core::utils::{hmac_sign, timestamp_ms};
 
 use crate::config::{HTTP, HTTP_TEST, NAME};
+use crate::orders::{self, Protocol};
 use crate::wire::{Body, Head, Page};
 
 /// How long a signed request stays valid, in milliseconds.
-const RECV_WINDOW: &str = "5000";
+pub(crate) const RECV_WINDOW: &str = "5000";
 
 /// Bybit allows an address 600 requests in 5 seconds.
 const LIMIT: RateLimit = RateLimit::per_second(100);
@@ -64,19 +67,25 @@ impl<T> Rows<T> {
     }
 }
 
-/// The HTTP API.
+/// The HTTP API, and the connection for orders.
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
     base: String,
+    orders: OrderSocket,
 }
 
 impl Api {
     pub fn new(config: ExchangeConfig) -> ExchangeResult<Self> {
         let base = config.choose(NAME, HTTP, Some(HTTP_TEST))?;
+        let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        let protocol = Protocol {
+            config: config.clone(),
+        };
         Ok(Self {
-            http: HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?,
+            orders: OrderSocket::new(&http, protocol),
+            http,
             base: config.http_url(base),
             config,
         })
@@ -84,6 +93,11 @@ impl Api {
 
     pub fn config(&self) -> &ExchangeConfig {
         &self.config
+    }
+
+    /// The connection for orders.
+    pub fn orders(&self) -> &OrderSocket {
+        &self.orders
     }
 
     /// Read `path?query`.
@@ -122,6 +136,22 @@ impl Api {
         };
         let decode = |reply: &Reply| decode(reply, path);
         self.http.send(Mode::Write, request, decode).await
+    }
+
+    /// Create, amend or cancel an order: over the WebSocket, and over HTTP
+    /// while that is not open. Never repeated.
+    pub async fn order<T: DeserializeOwned>(
+        &self,
+        action: &str,
+        body: &Value,
+    ) -> ExchangeResult<Answer<T>> {
+        let path = format!("{ORDERS}{action}");
+        let request = |id: &str| Ok(orders::request(id, &format!("order.{action}"), body));
+        let decode = |text: &str| orders::decode(text, &path);
+        match self.orders.call(request, decode).await {
+            Some(answer) => answer,
+            None => self.post(&path, body).await,
+        }
     }
 
     /// Read a list page by page until there are `wanted` rows that `keep`
@@ -200,7 +230,12 @@ fn decode<T: DeserializeOwned>(reply: &Reply, path: &str) -> ExchangeResult<Answ
 
 /// When the limit of a kind of request starts anew.
 fn limit_ends_in(reply: &Reply) -> Option<Duration> {
-    let at: i64 = reply.header("X-Bapi-Limit-Reset-Timestamp")?.parse().ok()?;
+    wait_until(reply.header("X-Bapi-Limit-Reset-Timestamp")?)
+}
+
+/// How long it is until a time in milliseconds, a minute at most.
+pub(crate) fn wait_until(time_ms: &str) -> Option<Duration> {
+    let at: i64 = time_ms.parse().ok()?;
     let wait = u64::try_from(at - timestamp_ms()).ok()?;
     Some(Duration::from_millis(wait.min(60_000)))
 }
@@ -220,7 +255,7 @@ fn kind(code: i64, message: &str, path: &str) -> ErrorKind {
         // The answer to a request that may have been carried out.
         5004 | 10000 | 10016 | 131_003 | 131_201 | 131_230 | 170_001 | 170_007 | 170_032
         | 170_146 | 170_147 | 170_234 | 170_310 | 500_000 | 500_001 => ErrorKind::Unavailable,
-        10006 | 10018 | 10429 | 20003 | 170_005 | 170_222 => ErrorKind::RateLimited,
+        10006 | 10018 | 10403 | 10429 | 20003 | 170_005 | 170_222 => ErrorKind::RateLimited,
         10003 | 10004 | 10007 | 33004 => ErrorKind::Authentication,
         10005
         | 10008
