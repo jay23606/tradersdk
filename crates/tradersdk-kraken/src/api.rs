@@ -29,6 +29,9 @@ const COOL_DOWN: Duration = Duration::from_secs(5);
 pub(crate) struct Api {
     config: ExchangeConfig,
     http: HttpClient,
+    /// Public data has limits of its own: a refusal there must not hold back
+    /// orders and cancellations.
+    public: HttpClient,
     spot: String,
     futures: String,
     /// Signed requests are sent one at a time: Kraken refuses a nonce that
@@ -70,10 +73,12 @@ impl Api {
         let spot = config.choose(NAME, SPOT_HTTP, None)?;
         let futures = config.choose(NAME, FUTURES_HTTP, None)?;
         let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        let public = HttpClient::new(NAME, None, Some(LIMIT))?;
         Ok(Self {
             spot: config.http_url(spot),
             futures: config.http_url(futures),
             http,
+            public,
             turn: Arc::default(),
             config,
         })
@@ -83,7 +88,7 @@ impl Api {
         &self.config
     }
 
-    /// The client that keeps the limits.
+    /// The client that keeps the limits of the account.
     pub fn http(&self) -> &HttpClient {
         &self.http
     }
@@ -96,7 +101,7 @@ impl Api {
     ) -> ExchangeResult<T> {
         let url = with_query(&format!("{}/0/public/{call}", self.spot), query);
         let request = || Ok(ApiRequest::new(Method::Get, url.clone()));
-        self.http.send(Mode::Read, request, decode_spot).await
+        self.public.send(Mode::Read, request, decode_spot).await
     }
 
     /// Call `/0/private/{call}`. A write is never repeated.
@@ -144,7 +149,7 @@ impl Api {
     pub async fn futures<T: DeserializeOwned>(&self, path: &str, query: &str) -> ExchangeResult<T> {
         let url = with_query(&format!("{}{path}", self.futures), query);
         let request = || Ok(ApiRequest::new(Method::Get, url.clone()));
-        self.http.send(Mode::Read, request, decode_futures).await
+        self.public.send(Mode::Read, request, decode_futures).await
     }
 }
 
@@ -217,6 +222,11 @@ fn decode_futures<T: DeserializeOwned>(reply: &Reply) -> ExchangeResult<T> {
 pub(crate) fn refusal(message: &str) -> ExchangeError {
     let kind = kind(message);
     let error = match kind {
+        // This limit is the one of a single pair: the others are not held back
+        // for longer than usual.
+        ErrorKind::RateLimited if message.starts_with("EOrder:") => {
+            ExchangeError::rate_limited(NAME, None)
+        }
         // Kraken names no time; its counters free up within seconds.
         ErrorKind::RateLimited => ExchangeError::rate_limited(NAME, Some(COOL_DOWN)),
         _ => ExchangeError::new(kind, NAME, message),

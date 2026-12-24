@@ -3,7 +3,7 @@
 //! The contract API that takes an ordinary key has no REST order path, so an
 //! order for a contract is either sent over the connection or not sent at all.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -36,7 +36,7 @@ const REMEMBERED: usize = 1_024;
 struct Session {
     token: Mutex<String>,
     /// Kraken takes a number as the id of a request, the core a text.
-    asked: Mutex<HashMap<u64, String>>,
+    asked: Mutex<BTreeMap<u64, String>>,
     last: AtomicU64,
 }
 
@@ -162,8 +162,8 @@ impl Orders {
         let build = |id: &str| {
             let number = session.last.fetch_add(1, Ordering::Relaxed) + 1;
             let mut asked = lock(&session.asked);
-            if asked.len() >= REMEMBERED {
-                asked.clear();
+            while asked.len() >= REMEMBERED {
+                asked.pop_first();
             }
             asked.insert(number, id.to_string());
             let token = lock(&session.token).clone();

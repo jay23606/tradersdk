@@ -15,8 +15,9 @@ use crate::private::{self, Ask, Execution, SNAPSHOT_TRADES};
 use crate::trader::KrakenTrader;
 use crate::wire::{self, invalid, must, number, pair_of, pair_rows, ByPair, OrderRow, TradeRow};
 
-/// The chart API answers no more candles than this at once.
-const CHART_PAGE: i64 = 2_000;
+/// An answer about open interest looks at no more periods than this.
+const PERIODS: i64 = 2_000;
+const DAY_S: i64 = 86_400;
 const HOUR_US: i64 = 3_600_000_000;
 
 fn now_s() -> i64 {
@@ -182,9 +183,10 @@ impl KrakenTrader {
         };
         let mut found: Vec<Candle> = Vec::new();
         loop {
-            // Without an end the API may answer the newest candles instead.
-            let to = from.saturating_add(step * CHART_PAGE).min(now_s() + step);
-            let query = format!("from={from}&to={to}");
+            // With an end in the present the answer starts at the first candle
+            // there is, however long before it `from` lies. Without an end the
+            // API may answer the newest candles instead.
+            let query = format!("from={from}&to={}", now_s() + step);
             let page: Chart = self.api().futures(&path, &query).await?;
             let last = page.candles.last().map(|candle| candle.time / 1_000);
             for candle in page.candles {
@@ -205,15 +207,11 @@ impl KrakenTrader {
                     turnover: None,
                 });
             }
-            let next = match last {
-                Some(last) if page.more_candles && last >= from => last + 1,
-                _ => to + 1,
-            };
             let enough = since_us.is_some() && found.len() >= limit as usize;
-            if enough || next > now_s() {
-                return Ok(found);
+            match last {
+                Some(last) if page.more_candles && !enough && last >= from => from = last + 1,
+                _ => return Ok(found),
             }
-            from = next;
         }
     }
 
@@ -268,11 +266,28 @@ impl KrakenTrader {
             None => (now_s() - step.saturating_mul(i64::from(limit) + 1)).max(0),
         };
         let mut found: Vec<OpenInterest> = Vec::new();
+        let mut looked_for_start = false;
         loop {
             let query = format!("since={since}&interval={step}");
             let page: Analytics = self.api().futures(&path, &query).await?;
             let rows = page.result;
             let last = rows.timestamp.last().copied();
+            if last.is_none() && rows.more {
+                // Nothing in these periods, but something after them. The days
+                // tell where the history starts.
+                let mut next = since.saturating_add(step * PERIODS);
+                if !looked_for_start {
+                    looked_for_start = true;
+                    let query = format!("since={since}&interval={DAY_S}");
+                    let days: Analytics = self.api().futures(&path, &query).await?;
+                    next = days.result.timestamp.first().copied().unwrap_or(next);
+                }
+                if next > now_s() {
+                    break;
+                }
+                since = next.max(since + step);
+                continue;
+            }
             for (time, values) in rows.timestamp.into_iter().zip(rows.data) {
                 let ts_us = time * 1_000_000;
                 if since_us.is_some_and(|since| ts_us < since)

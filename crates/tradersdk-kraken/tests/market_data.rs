@@ -207,6 +207,68 @@ async fn open_interest_is_paged_and_keeps_its_close() {
 }
 
 #[tokio::test]
+async fn candles_from_before_the_listing_take_one_request() {
+    let (server, kraken) = kraken(MarketType::Swap).await;
+    let now = tradersdk_core::utils::timestamp_ms() / 1_000;
+    let first = (now / 60 - 100) * 60;
+    let path = "/api/charts/v1/trade/PF_XBTUSD/1m";
+    server.on_fn("GET", path, move |request| {
+        let (from, to) = (number(request, "from"), number(request, "to"));
+        let candles: Vec<Value> = (0..100)
+            .map(|n| first + n * 60)
+            .filter(|time| (from..=to).contains(time))
+            .map(|time| {
+                json!({"time": time * 1_000, "open": "1", "high": "1", "low": "1",
+                       "close": "1", "volume": "0.5"})
+            })
+            .collect();
+        Answer::json(json!({"candles": candles, "more_candles": false}))
+    });
+    let found = kraken
+        .candles("BTC/USD", Interval::M1, Some(0), 10)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 10);
+    assert_eq!(found[0].open_us, first * 1_000_000);
+    assert_eq!(server.requests_to("GET", path).len(), 1);
+}
+
+/// An answer looks at 2000 periods. Without a value in them it is empty and
+/// says that there is more.
+#[tokio::test]
+async fn open_interest_from_before_its_first_day_is_found() {
+    let (server, kraken) = kraken(MarketType::Swap).await;
+    let now = tradersdk_core::utils::timestamp_ms() / 1_000;
+    let first = (now / 86_400 - 2) * 86_400;
+    let path = "/api/charts/v1/analytics/PF_XBTUSD/open-interest";
+    server.on_fn("GET", path, move |request| {
+        let (since, step) = (number(request, "since"), number(request, "interval"));
+        let start = since.div_euclid(step) * step;
+        // Days are answered as far back as they go.
+        let end = if step == 86_400 {
+            now
+        } else {
+            start + 2_000 * step
+        };
+        let times: Vec<i64> = (0..)
+            .map(|n| first + n * step)
+            .take_while(|time| *time <= now && *time < end)
+            .filter(|time| *time >= since)
+            .collect();
+        let data: Vec<Value> = times.iter().map(|_| json!(["1", "1", "1", "1"])).collect();
+        let more = end < now;
+        Answer::json(json!({"result": {"timestamp": times, "data": data, "more": more}}))
+    });
+    let found = kraken
+        .open_interest_history("BTC/USD", Interval::M5, Some(0), 10)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 10);
+    assert_eq!(found[0].ts_us, Some(first * 1_000_000));
+    assert_eq!(server.requests_to("GET", path).len(), 3);
+}
+
+#[tokio::test]
 async fn spot_has_no_funding() {
     let (server, kraken) = kraken(MarketType::Spot).await;
     server.on("GET", "/0/public/Time", ok(json!({"unixtime": 1})));

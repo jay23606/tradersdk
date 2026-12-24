@@ -262,6 +262,20 @@ async fn signed_requests_carry_growing_nonces() {
 }
 
 #[tokio::test]
+async fn a_limit_on_public_data_does_not_hold_back_a_cancellation() {
+    let (server, kraken) = kraken(MarketType::Spot).await;
+    kraken.instrument("BTC/USD").await.unwrap();
+    let limit = refused("EGeneral:Too many requests");
+    server.on("GET", "/0/public/Depth", limit);
+    let error = kraken.order_book("BTC/USD", 5).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::RateLimited);
+
+    server.on("POST", "/0/private/CancelOrder", ok(json!({"count": 1})));
+    let id = OrderId::Exchange("OABC".into());
+    kraken.cancel_order("BTC/USD", &id).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_call_the_market_lacks_is_unsupported() {
     let (server, spot) = kraken(MarketType::Spot).await;
     for error in [

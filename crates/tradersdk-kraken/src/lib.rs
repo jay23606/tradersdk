@@ -12,6 +12,8 @@
 //!   `connect_orders` first. Balances, positions and orders of contracts are
 //!   read from the private stream, which holds no closed orders and only the
 //!   last 50 fills: a read beyond that is an error, never an empty list.
+//! - Spot keeps the last 720 candles of each interval: with an earlier start the
+//!   answer begins at the oldest one kept.
 //! - Kraken has no test network, so a configuration with one is refused.
 
 mod account;
