@@ -191,16 +191,39 @@ fn number(request: &Request, name: &str) -> i64 {
     request.field(name).unwrap().parse().unwrap()
 }
 
-/// The newest hours of the asked window, newest first, as BingX answers.
+/// The newest hours of the asked window, newest first, as BingX answers: never
+/// more than a thousand, whatever limit is asked for.
 fn hours(request: &Request) -> Vec<i64> {
-    let (start, end) = (number(request, "startTime"), number(request, "endTime"));
-    let limit = number(request, "limit") as usize;
+    let (start, end) = match request.field("startTime") {
+        Some(_) => (number(request, "startTime"), number(request, "endTime")),
+        None => (0, tradersdk_core::utils::timestamp_ms()),
+    };
+    let limit = number(request, "limit").min(1_000);
     let last = end / HOUR_MS * HOUR_MS;
     let first = (start + HOUR_MS - 1) / HOUR_MS * HOUR_MS;
-    (0..limit as i64)
+    (0..limit)
         .map(|back| last - back * HOUR_MS)
         .take_while(|open| *open >= first)
         .collect()
+}
+
+fn contracts(opens: Vec<i64>) -> Answer {
+    let rows: Vec<Value> = opens
+        .into_iter()
+        .map(|open| {
+            json!({"open": "1", "close": "1", "high": "1", "low": "1",
+                   "volume": "1", "time": open})
+        })
+        .collect();
+    ok(json!(rows))
+}
+
+fn spot_rows(opens: Vec<i64>) -> Answer {
+    let rows: Vec<Value> = opens
+        .into_iter()
+        .map(|open| json!([open, 1.0, 1.0, 1.0, 1.0, 1.0, open + HOUR_MS - 1, 1.0]))
+        .collect();
+    ok(json!(rows))
 }
 
 /// Every candle once, however many pages it takes.
@@ -208,16 +231,7 @@ fn hours(request: &Request) -> Vec<i64> {
 async fn candles_longer_than_a_page_are_paged() {
     let (server, bingx) = bingx(MarketType::Swap).await;
     let path = "/openApi/swap/v3/quote/klines";
-    server.on_fn("GET", path, |request: &Request| {
-        let rows: Vec<Value> = hours(request)
-            .into_iter()
-            .map(|open| {
-                json!({"open": "1", "close": "1", "high": "1", "low": "1",
-                       "volume": "1", "time": open})
-            })
-            .collect();
-        ok(json!(rows))
-    });
+    server.on_fn("GET", path, |request: &Request| contracts(hours(request)));
     let since = bingx.server_time_us().await.unwrap() - 4_000 * HOUR_MS * 1_000;
     let candles = bingx
         .candles(SWAP, Interval::H1, Some(since), 3_000)
@@ -230,6 +244,97 @@ async fn candles_longer_than_a_page_are_paged() {
     for pair in candles.windows(2) {
         assert_eq!(pair[1].open_us - pair[0].open_us, HOUR_MS * 1_000);
     }
+}
+
+/// A history that begins years after the moment asked is found, not walked to.
+#[tokio::test]
+async fn candles_begin_where_the_history_begins() {
+    let (server, bingx) = bingx(MarketType::Swap).await;
+    let path = "/openApi/swap/v3/quote/klines";
+    let listed = bingx.server_time_us().await.unwrap() / 1_000 / HOUR_MS * HOUR_MS - 500 * HOUR_MS;
+    server.on_fn("GET", path, move |request: &Request| {
+        let mut opens = hours(request);
+        opens.retain(|open| *open >= listed);
+        contracts(opens)
+    });
+    let candles = bingx
+        .candles(SWAP, Interval::H1, Some(0), 100)
+        .await
+        .unwrap();
+    assert_eq!(candles.len(), 100);
+    assert_eq!(candles[0].open_us, listed * 1_000);
+    let asked = server.requests_to("GET", path).len();
+    assert!(asked < 30, "{asked} requests");
+
+    // Nothing at all is no reason to walk either.
+    server.on("GET", path, contracts(Vec::new()));
+    let none = bingx.candles(SWAP, Interval::H1, Some(0), 100).await;
+    assert_eq!(none.unwrap(), []);
+    assert_eq!(server.requests_to("GET", path).len(), asked + 2);
+}
+
+/// The spot call leaves out what is older than it keeps and says nothing.
+#[tokio::test]
+async fn older_spot_candles_come_from_the_archive() {
+    let (server, bingx) = bingx(MarketType::Spot).await;
+    let (path, archive) = (
+        "/openApi/spot/v2/market/kline",
+        "/openApi/market/his/v1/kline",
+    );
+    let now = bingx.server_time_us().await.unwrap() / 1_000 / HOUR_MS * HOUR_MS;
+    let (kept, archived) = (now - 1_500 * HOUR_MS, now - 2_500 * HOUR_MS);
+    let too_old = || refused(100204, "The query time range exceeds the valid period.");
+    server.on_fn("GET", path, move |request: &Request| {
+        assert_eq!(request.field("timeZone").as_deref(), Some("0"));
+        if request.field("endTime").is_some() && number(request, "endTime") < kept {
+            return too_old();
+        }
+        let mut opens = hours(request);
+        opens.retain(|open| *open >= kept);
+        spot_rows(opens)
+    });
+    server.on_fn("GET", archive, move |request: &Request| {
+        if number(request, "startTime") < archived {
+            return too_old();
+        }
+        let mut opens = hours(request);
+        opens.reverse();
+        spot_rows(opens)
+    });
+    let since = (now - 9_000 * HOUR_MS) * 1_000;
+    let candles = bingx
+        .candles(SPOT, Interval::H1, Some(since), 2_000)
+        .await
+        .unwrap();
+    assert_eq!(candles.len(), 2_000);
+    assert_eq!(candles[0].open_us, archived * 1_000);
+    for pair in candles.windows(2) {
+        assert_eq!(pair[1].open_us - pair[0].open_us, HOUR_MS * 1_000);
+    }
+}
+
+/// BingX refuses some of a few calls made at once, with most of its limit left.
+#[tokio::test]
+async fn a_refused_burst_of_reads_holds_no_order_back() {
+    let (server, bingx) = bingx(MarketType::Swap).await;
+    let path = "/openApi/swap/v2/quote/ticker";
+    let busy = || refused(100410, "Too many requests, please retry later");
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    server.on_fn("GET", path, move |_: &Request| {
+        match asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 => busy(),
+            _ => Answer::json(recorded("ticker_swap")),
+        }
+    });
+    bingx.ticker(SWAP).await.unwrap();
+    assert_eq!(server.requests_to("GET", path).len(), 2);
+
+    server.on("GET", path, busy());
+    let error = bingx.ticker(SWAP).await.unwrap_err();
+    assert_eq!(error.code(), Some("100410"));
+    server.on("POST", SWAP_ORDER, ok(json!({"order": order("7", "NEW")})));
+    let request = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(d("0.05")));
+    assert_eq!(bingx.place_order(&request).await.unwrap().order_id, "7");
 }
 
 #[tokio::test]

@@ -4,6 +4,15 @@
 //! BingX has no WebSocket to place or cancel orders over, so orders go over
 //! HTTP and there is no `ConnectOrders` capability. Orders and fills of the
 //! account come from its listen key stream.
+//!
+//! What to know before trading:
+//!
+//! - Contracts keep client order ids in lowercase, so the adapter sends and
+//!   returns them in lowercase. Spot keeps them as they are.
+//! - Only market and limit orders are found by their client id. When the answer
+//!   to a trigger order is lost, look for it among the open orders.
+//! - Spot candles of a day and a week go back about 380 and 2,500 days. Shorter
+//!   ones come from an archive that begins in 2024 or 2025, by interval.
 
 mod account;
 mod api;

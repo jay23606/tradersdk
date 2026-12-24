@@ -1,5 +1,6 @@
 //! BingX's JSON and how it becomes the unified types.
 
+use chrono::DateTime;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::Value;
@@ -797,44 +798,28 @@ pub(crate) fn moment_us(value: &Value) -> Option<i64> {
     if let Ok(ms) = text.parse::<i64>() {
         return ms.checked_mul(1_000);
     }
-    let (date, rest) = text.split_once('T')?;
-    let zone_at = rest.find(['Z', '+', '-'])?;
-    let (clock, zone) = rest.split_at(zone_at);
-    let mut date = date.split('-').map(str::parse::<i64>);
-    let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
-    let (clock, fraction) = clock.split_once('.').unwrap_or((clock, ""));
-    let mut clock = clock.split(':').map(str::parse::<i64>);
-    let (hour, minute, second) = (
-        clock.next()?.ok()?,
-        clock.next()?.ok()?,
-        clock.next()?.ok()?,
-    );
-    let micros: i64 = format!("{fraction:0<6}").get(..6)?.parse().ok()?;
-    let offset = match zone {
-        "Z" => 0,
-        _ => {
-            let digits: String = zone[1..].chars().filter(char::is_ascii_digit).collect();
-            let hours: i64 = digits.get(..2)?.parse().ok()?;
-            let minutes: i64 = digits
-                .get(2..)
-                .filter(|m| !m.is_empty())
-                .unwrap_or("0")
-                .parse()
-                .ok()?;
-            let seconds = hours * 3600 + minutes * 60;
-            match zone.starts_with('-') {
-                true => -seconds,
-                false => seconds,
-            }
+    let moment = DateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f%#z").ok()?;
+    Some(moment.timestamp_micros())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn moments_are_read_in_every_form() {
+        for given in [
+            json!(1_798_085_000_123_i64),
+            json!("1798085000123"),
+            json!("2026-12-24T04:03:20.123Z"),
+            json!("2026-12-24T12:03:20.123+0800"),
+            json!("2026-12-24T12:03:20.123+08:00"),
+        ] {
+            assert_eq!(moment_us(&given), Some(1_798_085_000_123_000), "{given}");
         }
-    };
-    // Days since 1970-01-01 in the proleptic Gregorian calendar.
-    let year = year - i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let of_era = year - era * 400;
-    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let day_of_era = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    let seconds = days * 86_400 + hour * 3600 + minute * 60 + second - offset;
-    Some(seconds * 1_000_000 + micros)
+        for given in [json!(null), json!(""), json!("yesterday")] {
+            assert_eq!(moment_us(&given), None, "{given}");
+        }
+    }
 }

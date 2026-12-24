@@ -11,6 +11,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::warn;
+use tradersdk_core::exchange::ErrorKind;
+use tradersdk_core::http::Mode;
 use tradersdk_core::models::{
     now_ns, BookUpdate, BookUpdateKind, MarketDataEvent, MarketDataSubscription, MarketType,
     ObservedMarketDataEvent, OrderbookLevel, PublicTrade, StreamObservation, TakerSide,
@@ -19,6 +21,7 @@ use tradersdk_core::traits::MarketDataStream;
 use tradersdk_core::ws::{Backoff, Frame, Packing, WsConfig, WsConnection};
 
 use crate::account::pong;
+use crate::api::refusal;
 use crate::config::{public_ws, COIN_WS, NAME};
 
 /// BingX pings every five seconds, so a longer silence is a dead connection.
@@ -471,10 +474,16 @@ impl Stream {
         let reason = message["msg"].as_str().unwrap_or("no reason given");
         let refused = format!("a subscription is refused: {reason}");
         warn!("bingx: {refused}");
-        match self.output.observed() {
-            true => Ok(()),
-            false => Err(End::Refused(refused)),
+        if self.output.observed() {
+            return Ok(());
         }
+        let code = message["code"].as_i64().unwrap_or(0);
+        let error = refusal(code, reason, "", Mode::Read);
+        // These pass: the connection is opened again after a pause.
+        if error.is_rate_limited() || error.kind() == ErrorKind::Unavailable {
+            return Err(End::Lost(LOOP_ENDED));
+        }
+        Err(End::Refused(refused))
     }
 
     async fn trades(

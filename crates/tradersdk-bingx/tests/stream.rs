@@ -1,5 +1,6 @@
 //! The market stream against a local WebSocket.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -158,6 +159,21 @@ async fn a_refused_subscription_ends_the_stream() {
     let mut events = started(&socket, subscription("BTC/USDT", true, false)).await;
     assert!(next(&mut events).await.is_none());
     assert_eq!(socket.connections().len(), 1);
+}
+
+/// Too many requests pass, so the stream asks again.
+#[tokio::test]
+async fn a_subscription_over_the_limit_is_tried_again() {
+    let refused = AtomicBool::new(false);
+    let socket = MockWs::start(move |frame| match refused.swap(true, Ordering::SeqCst) {
+        false => vec![json!({"id": frame["id"], "code": 100410, "msg": "slow down"})],
+        true => accept(frame),
+    })
+    .await;
+    let mut events = started(&socket, subscription("BTC/USDT", true, false)).await;
+    let event = next(&mut events).await.expect("an open stream");
+    assert!(matches!(event, MarketDataEvent::Reconnected { .. }));
+    assert_eq!(socket.connections().len(), 2);
 }
 
 #[tokio::test]

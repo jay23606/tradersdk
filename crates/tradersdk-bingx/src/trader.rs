@@ -276,7 +276,7 @@ impl BingxTrader {
             params.push(("newClientOrderId", client_id.to_owned()));
             return Ok(params);
         }
-        params.push(("clientOrderId", client_id.to_owned()));
+        params.push(("clientOrderId", contract_client_id(client_id)));
         if order.trigger_price.is_some() {
             params.push(("workingType", working_type(order.trigger_by).to_owned()));
         }
@@ -418,7 +418,10 @@ impl BingxTrader {
             "/openApi/swap/v1/trade/cancelReplace"
         };
         let result = self.api.post::<Value>(path, params).await;
-        let data = self.check_mode(result)?;
+        // An order whose answer was lost is found by this id.
+        let data = self
+            .check_mode(result)
+            .map_err(|error| error.with_client_order_id(&client_id))?;
         let failed = |field: &str| {
             data[field]
                 .as_str()
@@ -477,10 +480,22 @@ fn exit_json(kind: &str, exit: &PreparedExit) -> String {
     )
 }
 
+/// BingX turns the client order ids of contracts into lowercase, and that is how
+/// they come back in reads and events.
+fn contract_client_id(id: &str) -> String {
+    id.to_ascii_lowercase()
+}
+
 fn named(instrument: &Instrument, id: &OrderId) -> Params {
     let id = match id {
         OrderId::Exchange(id) => ("orderId", id.clone()),
-        OrderId::Client(id) => ("clientOrderId", id.clone()),
+        OrderId::Client(id) => {
+            let id = match instrument.market_type {
+                MarketType::Spot => id.clone(),
+                MarketType::Swap => contract_client_id(id),
+            };
+            ("clientOrderId", id)
+        }
     };
     vec![("symbol", instrument.native.clone()), id]
 }
@@ -861,6 +876,9 @@ impl Exchange for BingxTrader {
             .id()
             .ok_or_else(|| unknown("the answer has no order id".to_owned()))?;
         let mut ack = OrderAck::new(order, id);
+        if instrument.market_type != MarketType::Spot {
+            ack.client_order_id = contract_client_id(&order.client_order_id);
+        }
         let (status, raw) = row.status();
         if !raw.is_empty() {
             ack.status = status;

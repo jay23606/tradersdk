@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tradersdk_core::exchange::{
-    history_from, Candle, ExchangeError, ExchangeResult, Fill, FundingRate, Instrument,
-    InstrumentKind, Interval, MarketType, Order, Part, Window,
+    first_filled, history_from, Candle, ExchangeError, ExchangeResult, Fill, FundingRate,
+    Instrument, InstrumentKind, Interval, MarketType, Order, Part, Window,
 };
 use tradersdk_core::utils::timestamp_us;
 
@@ -21,6 +21,13 @@ const PAGE: usize = 1_000;
 const SPOT_PAGE: usize = 100;
 /// The spot order history refuses pages past this many entries.
 const SPOT_HISTORY_MOST: usize = 10_000;
+/// The most candles one answer holds, whatever limit is asked for.
+const CANDLES: usize = 1_000;
+/// Spot candles shorter than a day from before the days `SPOT_CANDLES` keeps.
+const SPOT_ARCHIVE: &str = "/openApi/market/his/v1/kline";
+const SPOT_CANDLES: &str = "/openApi/spot/v2/market/kline";
+/// The answer for a time BingX has no candles of.
+const NO_CANDLES: &str = "100204";
 
 pub(crate) fn interval_name(interval: Interval) -> (&'static str, i64) {
     match interval {
@@ -52,23 +59,23 @@ fn duration_us(us: i64) -> Duration {
 }
 
 impl BingxTrader {
-    async fn candle_page(
+    async fn candles_at(
         &self,
+        path: &str,
         instrument: &Instrument,
-        interval: &str,
+        interval: Interval,
         window: Option<Window>,
         limit: usize,
     ) -> ExchangeResult<Vec<Candle>> {
-        let path = match (instrument.market_type, instrument.kind) {
-            (MarketType::Spot, _) => "/openApi/spot/v2/market/kline",
-            (_, InstrumentKind::Inverse) => "/openApi/cswap/v1/market/klines",
-            _ => "/openApi/swap/v3/quote/klines",
-        };
         let mut params = vec![
             ("symbol", instrument.native.clone()),
-            ("interval", interval.to_owned()),
+            ("interval", interval_name(interval).0.to_owned()),
             ("limit", limit.to_string()),
         ];
+        if path == SPOT_CANDLES {
+            // Without it a spot day opens at 16:00 UTC.
+            params.push(("timeZone", "0".to_owned()));
+        }
         if let Some(window) = window {
             times(window, &mut params, "startTime", "endTime");
             // The coin margined call leaves the end moment out.
@@ -78,9 +85,51 @@ impl BingxTrader {
                 }
             }
         }
-        let found: Vec<CandleRow> = self.api.public(path, params).await?.data;
+        let found: Vec<CandleRow> = match self.api.public(path, params).await {
+            Ok(answer) => answer.data,
+            Err(error) if error.code() == Some(NO_CANDLES) => Vec::new(),
+            Err(error) => return Err(error),
+        };
         let mut candles: Vec<Candle> = found.into_iter().map(|c| c.candle(instrument)).collect();
         candles.sort_by_key(|candle| candle.open_us);
+        Ok(candles)
+    }
+
+    /// The candles of a window that holds no more than `limit`, or the newest.
+    async fn candle_page(
+        &self,
+        instrument: &Instrument,
+        interval: Interval,
+        window: Option<Window>,
+        limit: usize,
+    ) -> ExchangeResult<Vec<Candle>> {
+        let path = match (instrument.market_type, instrument.kind) {
+            (MarketType::Spot, _) => SPOT_CANDLES,
+            (_, InstrumentKind::Inverse) => "/openApi/cswap/v1/market/klines",
+            _ => "/openApi/swap/v3/quote/klines",
+        };
+        let mut candles = self
+            .candles_at(path, instrument, interval, window, limit)
+            .await?;
+        let (_, length) = interval_name(interval);
+        let Some(window) = window.filter(|_| path == SPOT_CANDLES && length < DAY) else {
+            return Ok(candles);
+        };
+        // The call leaves candles out without a word when they are too old for it.
+        let first = candles
+            .first()
+            .map_or(window.end_us + 1, |candle| candle.open_us);
+        if candles.len() < limit && first - length >= window.start_us {
+            let older = Window {
+                start_us: window.start_us,
+                end_us: first - 1,
+            };
+            let mut all = self
+                .candles_at(SPOT_ARCHIVE, instrument, interval, Some(older), limit)
+                .await?;
+            all.append(&mut candles);
+            candles = all;
+        }
         Ok(candles)
     }
 
@@ -94,37 +143,71 @@ impl BingxTrader {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let (name, length) = interval_name(interval);
-        let page = match instrument.kind {
-            InstrumentKind::Inverse => 1_000,
-            _ => 1_440,
-        };
-        if since_us.is_none() && limit as usize <= page {
+        if since_us.is_none() && limit as usize <= CANDLES {
             return self
-                .candle_page(instrument, name, None, limit as usize)
+                .candle_page(instrument, interval, None, limit as usize)
                 .await;
         }
-        let now = timestamp_us();
-        let since = since_us.unwrap_or_else(|| now - length * i64::from(limit));
+        let (_, length) = interval_name(interval);
+        let mut until = timestamp_us();
+        let mut since = since_us.unwrap_or_else(|| until - length * i64::from(limit));
         // No window holds more candles than a page, so every page is complete.
-        let longest = duration_us(length * page as i64);
+        let longest = length * CANDLES as i64;
+        let window = |start_us: i64| Window {
+            start_us,
+            end_us: start_us + longest - 1,
+        };
+        let first = Window {
+            end_us: window(since).end_us.min(until),
+            ..window(since)
+        };
+        let mut ready = Some(
+            self.candle_page(instrument, interval, Some(first), CANDLES)
+                .await?,
+        );
+        if ready.as_ref().is_some_and(Vec::is_empty) && first.end_us < until {
+            // The history begins later: look for its start.
+            let newest = self.candle_page(instrument, interval, None, 1).await?;
+            let Some(newest) = newest.last() else {
+                return Ok(Vec::new());
+            };
+            until = newest.open_us;
+            let start = first_filled(since, until, duration_us(length), |start| async move {
+                let page = Some(window(start));
+                let found = self.candle_page(instrument, interval, page, 1).await?;
+                Ok(!found.is_empty())
+            })
+            .await?;
+            let Some(start) = start else {
+                return Ok(Vec::new());
+            };
+            since = start;
+            ready = None;
+        }
         let found = history_from(
             since,
-            now,
-            longest,
+            until,
+            duration_us(longest),
             match since_us {
                 Some(_) => limit,
                 None => limit.saturating_add(1),
             },
             |candle: &Candle| candle.open_us,
-            |window| async move {
-                let entries = self
-                    .candle_page(instrument, name, Some(window), page)
-                    .await?;
-                Ok(Part {
-                    entries,
-                    complete: true,
-                })
+            |window| {
+                let ready = ready.take();
+                async move {
+                    let entries = match ready {
+                        Some(entries) => entries,
+                        None => {
+                            self.candle_page(instrument, interval, Some(window), CANDLES)
+                                .await?
+                        }
+                    };
+                    Ok(Part {
+                        entries,
+                        complete: true,
+                    })
+                }
             },
         )
         .await?;

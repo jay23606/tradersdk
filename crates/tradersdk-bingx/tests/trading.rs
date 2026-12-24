@@ -178,6 +178,53 @@ async fn a_lost_answer_names_the_order() {
     assert_eq!(sent(&server, SWAP_ORDER).len(), 1);
 }
 
+/// The answer to a replacement is lost: the new order is found by its own id.
+#[tokio::test]
+async fn a_lost_replacement_names_the_new_order() {
+    let (server, bingx) = bingx(MarketType::Swap).await;
+    server.on("GET", SWAP_ORDER, ok(json!({"order": order("7", "NEW")})));
+    let path = "/openApi/swap/v1/trade/cancelReplace";
+    server.on("POST", path, Answer::Drop);
+    let id = OrderId::Exchange("7".into());
+    let error = bingx
+        .edit_order(SWAP, &id, Some(d("61000")), None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+    let id = error.client_order_id().expect("the id of the new order");
+    let request = &sent(&server, path)[0];
+    let field = request
+        .field("clientOrderId")
+        .or_else(|| request.field("newClientOrderId"));
+    assert_eq!(field.as_deref(), Some(id));
+}
+
+/// Contracts keep client ids in lowercase, spot keeps them as they are.
+#[tokio::test]
+async fn client_ids_are_named_as_bingx_keeps_them() {
+    let (server, swap) = bingx(MarketType::Swap).await;
+    server.on("POST", SWAP_ORDER, ok(json!({"order": order("7", "NEW")})));
+    server.on("GET", SWAP_ORDER, ok(json!({"order": order("7", "NEW")})));
+    let ack = swap
+        .place_order(&market(OrderSide::Buy).client_order_id("Mine-A1"))
+        .await
+        .unwrap();
+    assert_eq!(ack.client_order_id, "mine-a1");
+    let request = &server.requests_to("POST", SWAP_ORDER)[0];
+    let field = request
+        .field("clientOrderId")
+        .or_else(|| request.field("clientOrderID"));
+    assert_eq!(field.as_deref(), Some("mine-a1"));
+    swap.order(SWAP, &OrderId::Client("Mine-A1".into()))
+        .await
+        .unwrap();
+    let request = &server.requests_to("GET", SWAP_ORDER)[0];
+    let field = request
+        .field("clientOrderId")
+        .or_else(|| request.field("clientOrderID"));
+    assert_eq!(field.as_deref(), Some("mine-a1"));
+}
+
 /// A list with a row that cannot be read is an error, not a shorter list.
 #[tokio::test]
 async fn an_unreadable_row_is_an_error() {

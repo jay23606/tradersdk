@@ -45,6 +45,51 @@ async fn coin_margined_data_is_readable() {
     println!("{instrument:?}\n{ticker:?}\n{funding:?}\n{interest:?}");
 }
 
+/// Pages follow each other without a hole, from the first candle BingX has.
+#[tokio::test]
+#[ignore = "asks the real exchange"]
+async fn old_candles_are_complete() {
+    const DAY_US: i64 = 86_400_000_000;
+    let now = tradersdk_core::models::now_ns() / 1_000;
+    for (market, symbol, interval, length, since) in [
+        (
+            MarketType::Spot,
+            "BTC/USDT",
+            Interval::M1,
+            60,
+            now - 9 * DAY_US,
+        ),
+        (MarketType::Spot, "BTC/USDT", Interval::H1, 3_600, 0),
+        (
+            MarketType::Spot,
+            "BTC/USDT",
+            Interval::D1,
+            86_400,
+            now - 300 * DAY_US,
+        ),
+        (MarketType::Swap, "BTC/USDT:USDT", Interval::H1, 3_600, 0),
+        (MarketType::Swap, "BTC/USD:BTC", Interval::H1, 3_600, 0),
+    ] {
+        let started = Instant::now();
+        let candles = trader(market)
+            .candles(symbol, interval, Some(since), 4_000)
+            .await
+            .unwrap();
+        let holes = candles
+            .windows(2)
+            .filter(|pair| pair[1].open_us - pair[0].open_us != length * 1_000_000)
+            .count();
+        println!(
+            "{symbol} {interval:?}: {} candles from {} days ago, {holes} holes, {:?}",
+            candles.len(),
+            (now - candles[0].open_us) / DAY_US,
+            started.elapsed(),
+        );
+        assert_eq!(candles[0].open_us % (length * 1_000_000), 0);
+        assert!(holes <= candles.len() / 100, "{holes} holes");
+    }
+}
+
 /// Follow a stream book and compare it with the REST book every ten seconds.
 async fn follow(market: MarketType, symbol: &str, time: Duration) -> (String, bool) {
     let rest = trader(market);

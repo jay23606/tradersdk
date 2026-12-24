@@ -18,9 +18,6 @@ const RECV_WINDOW: &str = "5000";
 
 const LIMIT: RateLimit = RateLimit::per_second(10);
 
-/// How long BingX keeps a path closed after it answers 100410.
-const BLOCK: Duration = Duration::from_secs(300);
-
 pub(crate) type Params = Vec<(&'static str, String)>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,7 +52,10 @@ struct Envelope {
 #[derive(Clone)]
 pub(crate) struct Api {
     config: ExchangeConfig,
-    http: HttpClient,
+    /// Public calls. BingX limits them apart from the calls of the account, so
+    /// too many of them must not hold an order back.
+    market: HttpClient,
+    account: HttpClient,
     /// Absent when this market has no test environment and one was asked for.
     base: Option<String>,
 }
@@ -71,8 +71,14 @@ impl Api {
             .choose(NAME, HTTP, test)
             .ok()
             .map(|url| config.http_url(url));
-        let http = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
-        Ok(Self { config, http, base })
+        let market = HttpClient::new(NAME, None, Some(LIMIT))?;
+        let account = HttpClient::new(NAME, config.credentials.clone(), Some(LIMIT))?;
+        Ok(Self {
+            config,
+            market,
+            account,
+            base,
+        })
     }
 
     pub fn config(&self) -> &ExchangeConfig {
@@ -135,7 +141,11 @@ impl Api {
                 time_us: envelope.timestamp,
             })
         };
-        self.http.send(mode, request, decode).await
+        let http = match access {
+            Access::Public => &self.market,
+            Access::Key | Access::Signed => &self.account,
+        };
+        http.send(mode, request, decode).await
     }
 
     /// The private stream's key. These answers have no envelope.
@@ -152,7 +162,7 @@ impl Api {
             let key: Key = reply.json()?;
             Ok(key.listen_key)
         };
-        self.http.send(Mode::Write, request, decode).await
+        self.account.send(Mode::Write, request, decode).await
     }
 
     pub async fn renew_listen_key(&self, key: &str) -> ExchangeResult<()> {
@@ -166,7 +176,7 @@ impl Api {
             }
             check(reply, path, Mode::Write)
         };
-        self.http.send(Mode::Write, request, decode).await
+        self.account.send(Mode::Write, request, decode).await
     }
 
     fn request(
@@ -249,8 +259,10 @@ fn check(reply: &Reply, path: &str, mode: Mode) -> ExchangeResult<()> {
     if error.is_rate_limited() {
         if let Some(wait) = retry_after(reply, &head.msg) {
             error = error.with_retry_after(wait);
-        } else if code == 100_410 {
-            error = error.with_retry_after(BLOCK);
+        } else if mode == Mode::Read && reply.status < 300 {
+            // A few calls at once get this with most of the limit left, and the
+            // next call passes. Core repeats a read that was unavailable.
+            error = error.with_kind(ErrorKind::Unavailable);
         }
     }
     Err(error)
