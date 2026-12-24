@@ -227,21 +227,24 @@ async fn a_slow_read_ends_with_a_timeout() {
 
 #[tokio::test]
 async fn a_limit_stops_every_client_of_the_host() {
-    for status in [429, 418] {
-        let answers: &[Answer] = match status {
-            429 => &[Answer::Reply(429, "retry-after: 30\r\n", "")],
-            _ => &[Answer::Reply(418, "retry-after: 30\r\n", "")],
-        };
-        let server = Server::start(answers).await;
-        let error = call(&client(), Mode::Read, &server).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::RateLimited);
-        assert_eq!(error.retry_after(), Some(Duration::from_secs(30)));
-        for mode in [Mode::Read, Mode::Write] {
-            let error = call(&client(), mode, &server).await.unwrap_err();
+    const LIMIT: &[Answer] = &[Answer::Reply(429, "retry-after: 30\r\n", ""), OK];
+    const BAN: &[Answer] = &[Answer::Reply(418, "retry-after: 30\r\n", ""), OK];
+    let both = [Mode::Read, Mode::Write];
+    for (met_by, other) in [(both[0], both[1]), (both[1], both[0])] {
+        for (answers, banned) in [(LIMIT, false), (BAN, true)] {
+            let server = Server::start(answers).await;
+            let error = call(&client(), met_by, &server).await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::RateLimited);
+            assert_eq!(error.retry_after(), Some(Duration::from_secs(30)));
+            let error = call(&client(), met_by, &server).await.unwrap_err();
             assert_eq!(error.kind(), ErrorKind::RateLimited);
             assert!(error.retry_after().unwrap() > Duration::from_secs(28));
+            assert_eq!(server.requests().len(), 1);
+            // An order does not wait for the limit of the reads, nor the other
+            // way round. A ban of the address stops both.
+            assert_eq!(call(&client(), other, &server).await.is_err(), banned);
+            assert_eq!(server.requests().len(), if banned { 1 } else { 2 });
         }
-        assert_eq!(server.requests().len(), 1);
     }
 }
 
@@ -266,7 +269,7 @@ async fn a_limit_keeps_what_the_exchange_says_of_it() {
         assert_eq!(error.retry_after(), Some(Duration::from_secs(waits)));
         assert!(error.message().starts_with("slow down"), "{error}");
         assert!(!error.to_string().contains("1234"), "{error}");
-        assert!(call(&client(), Mode::Read, &server).await.is_err());
+        assert!(call(&client(), Mode::Write, &server).await.is_err());
         assert_eq!(server.requests().len(), 1);
     }
 }
@@ -287,6 +290,7 @@ async fn a_limit_of_the_account_stops_only_its_client() {
     assert!(call(&limited, Mode::Read, &server).await.is_err());
     assert_eq!(server.requests().len(), 1);
     assert!(call(&client(), Mode::Read, &server).await.is_ok());
+    assert!(call(&limited, Mode::Write, &server).await.is_ok());
 }
 
 #[tokio::test]
@@ -345,20 +349,34 @@ fn the_bucket_refills_with_time() {
     let mut host = HostState::default();
     let limit = Some(RateLimit::per_second(10));
     let start = Instant::now();
-    assert_eq!(host.take(start, limit, 8), None);
-    assert_eq!(host.take(start, limit, 2), None);
-    let wait = host.take(start, limit, 5).unwrap();
+    let later = start + Duration::from_millis(501);
+    let read = Mode::Read;
+    assert_eq!(host.take(start, read, limit, 8), None);
+    assert_eq!(host.take(start, read, limit, 2), None);
+    let wait = host.take(start, read, limit, 5).unwrap();
     assert!((wait.as_secs_f64() - 0.5).abs() < 1e-6);
-    assert_eq!(
-        host.take(start + Duration::from_millis(501), limit, 5),
-        None
-    );
+    assert_eq!(host.take(later, read, limit, 5), None);
     // A request heavier than the whole limit waits for a full bucket, not forever.
-    let wait = host
-        .take(start + Duration::from_millis(501), limit, 50)
-        .unwrap();
+    let wait = host.take(later, read, limit, 50).unwrap();
     assert!(wait <= Duration::from_secs(1));
-    assert_eq!(host.take(start, None, 1), None);
+    assert_eq!(host.take(start, read, None, 1), None);
+}
+
+#[test]
+fn a_write_goes_ahead_of_the_reads() {
+    let mut host = HostState::default();
+    let limit = Some(RateLimit::per_second(10));
+    let start = Instant::now();
+    assert_eq!(host.take(start, Mode::Read, limit, 10), None);
+    assert!(host.take(start, Mode::Read, limit, 1).is_some());
+    // It borrows one more budget, and the next read waits until it is repaid.
+    for _ in 0..10 {
+        assert_eq!(host.take(start, Mode::Write, limit, 1), None);
+    }
+    let wait = host.take(start, Mode::Write, limit, 1).unwrap();
+    assert!((wait.as_secs_f64() - 0.1).abs() < 1e-6);
+    let wait = host.take(start, Mode::Read, limit, 1).unwrap();
+    assert!((wait.as_secs_f64() - 1.1).abs() < 1e-6);
 }
 
 #[test]
