@@ -1,42 +1,16 @@
-//! Gate.io exchange adapter.
+//! Gate: spot, and perpetual contracts settled in USDT, BTC and USD1.
 //!
-//! This module provides trading functionality for the Gate.io exchange.
-//!
-//! # Architecture
-//!
-//! The Gate.io adapter uses a service-based architecture:
-//! - `trader.rs` - Main trader implementation using services (preferred)
-//! - `client.rs` - Legacy implementation (kept for reference)
-//! - `services/` - Dedicated services for REST and WebSocket operations
-//!
-//! # Authentication
-//! Gate.io API v4 uses HMAC-SHA512 signatures with the following headers:
-//! - `KEY` - API key
-//! - `SIGN` - HMAC-SHA512 signature
-//! - `Timestamp` - Unix timestamp in seconds
-//!
-//! # Symbol Formats
-//! - Spot: BTC_USDT
-//! - Futures: BTC_USDT (same format for perpetual contracts)
-//!
-//! # WebSocket Trading
-//! Gate.io supports WebSocket trading for order operations:
-//! - ~2x faster than REST API
-//! - Place, cancel, and amend orders via WebSocket
-//! - Per-request authentication (no persistent auth handshake)
+//! [`GateTrader`] implements [`tradersdk_core::exchange::Exchange`] and
+//! [`MarketStreamService`] the public streams. Sizes are in the base coin, or in
+//! US dollars for an inverse contract.
 
-mod client;
-pub mod config;
-pub mod helpers;
-pub mod models;
-pub mod services;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
 mod trader;
+mod wire;
 
-// Export the service-based trader as the main GateTrader
+pub use market_stream::MarketStreamService;
 pub use trader::GateTrader;
-
-// Also export legacy client if needed for backward compatibility
-pub use client::GateTrader as GateTraderLegacy;
-
-pub use models::*;
-pub use services::{MarketStreamService, RestService, UserDataService, WsTradingService};

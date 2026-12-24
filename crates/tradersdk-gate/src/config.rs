@@ -1,63 +1,45 @@
-//! Gate.io configuration constants.
+//! Addresses of Gate.
 
-// === API URLs ===
-pub const SPOT_MAINNET_URL: &str = "https://api.gateio.ws/api/v4";
-pub const FUTURES_MAINNET_URL: &str = "https://api.gateio.ws/api/v4";
+use tradersdk_core::exchange::MarketType;
 
-// === WebSocket URLs ===
-pub const SPOT_WS_URL: &str = "wss://api.gateio.ws/ws/v4/";
-pub const FUTURES_WS_URL: &str = "wss://fx-ws.gateio.ws/v4/ws/usdt";
+/// Name of the exchange in errors and events.
+pub(crate) const NAME: &str = "gate";
 
-// === WebSocket Trading URLs (for order operations) ===
-pub const SPOT_WS_TRADE_URL: &str = "wss://api.gateio.ws/ws/v4/";
-pub const FUTURES_WS_TRADE_URL: &str = "wss://fx-ws.gateio.ws/v4/ws/usdt";
+/// Hosts of the HTTP API. Every path starts with [`ROOT`], which is signed too.
+pub(crate) const HTTP: &str = "https://api.gateio.ws";
+pub(crate) const HTTP_TEST: &str = "https://api-testnet.gateapi.io";
 
-// === Reconnection settings ===
-pub const INITIAL_RECONNECT_DELAY_SECS: u64 = 1;
-pub const MAX_RECONNECT_DELAY_SECS: u64 = 30;
+/// The start of every HTTP path.
+pub(crate) const ROOT: &str = "/api/v4";
 
-// === API Endpoints ===
-pub mod endpoints {
-    pub mod spot {
-        pub const TIME: &str = "/spot/time";
-        pub const ACCOUNTS: &str = "/spot/accounts";
-        pub const ORDERS: &str = "/spot/orders";
-        pub const TICKERS: &str = "/spot/tickers";
-        pub const ORDER_BOOK: &str = "/spot/order_book";
-    }
+/// Coins that perpetuals are settled in.
+pub(crate) const SETTLES: [&str; 3] = ["usdt", "btc", "usd1"];
 
-    pub mod futures {
-        pub const CONTRACTS: &str = "/futures/usdt/contracts";
-        pub const ACCOUNTS: &str = "/futures/usdt/accounts";
-        pub const ORDERS: &str = "/futures/usdt/orders";
-        pub const TICKERS: &str = "/futures/usdt/tickers";
-        pub const POSITIONS: &str = "/futures/usdt/positions";
-        pub const ORDER_BOOK: &str = "/futures/usdt/order_book";
-        pub const FUNDING_RATE: &str = "/futures/usdt/funding_rate";
+/// The websocket of the spot market, public and private.
+pub(crate) fn spot_ws(testnet: bool) -> &'static str {
+    match testnet {
+        false => "wss://api.gateio.ws/ws/v4/",
+        true => "wss://ws-testnet.gate.com/v4/ws/spot",
     }
 }
 
-// === WebSocket Channels ===
-pub mod ws_channels {
-    pub mod spot {
-        pub const ORDER_BOOK: &str = "spot.order_book";
-        pub const TRADES: &str = "spot.trades";
-        pub const TICKERS: &str = "spot.tickers";
-        pub const ORDERS: &str = "spot.orders";
-        pub const ORDER_PLACE: &str = "spot.order_place";
-        pub const ORDER_CANCEL: &str = "spot.order_cancel";
-        pub const ORDER_AMEND: &str = "spot.order_amend";
-        pub const PING: &str = "spot.ping";
-    }
+/// The websocket of the contracts of one settlement coin. The test network has
+/// none for USD1.
+pub(crate) fn futures_ws(settle: &str, testnet: bool) -> Option<&'static str> {
+    Some(match (settle, testnet) {
+        ("usdt", false) => "wss://fx-ws.gateio.ws/v4/ws/usdt",
+        ("btc", false) => "wss://fx-ws.gateio.ws/v4/ws/btc",
+        ("usd1", false) => "wss://fx-ws.gateio.ws/v4/ws/usd1",
+        ("usdt", true) => "wss://ws-testnet.gate.com/v4/ws/futures/usdt",
+        ("btc", true) => "wss://fx-ws-testnet.gateio.ws/v4/ws/btc",
+        _ => return None,
+    })
+}
 
-    pub mod futures {
-        pub const ORDER_BOOK: &str = "futures.order_book";
-        pub const TRADES: &str = "futures.trades";
-        pub const TICKERS: &str = "futures.tickers";
-        pub const ORDERS: &str = "futures.orders";
-        pub const ORDER_PLACE: &str = "futures.order_place";
-        pub const ORDER_CANCEL: &str = "futures.order_cancel";
-        pub const ORDER_AMEND: &str = "futures.order_amend";
-        pub const PING: &str = "futures.ping";
+/// The channel that keeps a stream of the market open.
+pub(crate) fn ping_channel(market: MarketType) -> &'static str {
+    match market {
+        MarketType::Spot => "spot.ping",
+        MarketType::Swap => "futures.ping",
     }
 }
