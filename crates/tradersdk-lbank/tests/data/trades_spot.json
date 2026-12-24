@@ -1,0 +1,33 @@
+{
+ "code": 200,
+ "message": "Success",
+ "data": {
+  "list": [
+   {
+    "execId": "",
+    "price": "48374.97",
+    "size": "3.0E-5",
+    "side": "SELL",
+    "ts": "1798141433328",
+    "isBuyerMaker": false
+   },
+   {
+    "execId": "",
+    "price": "48374.97",
+    "size": "6.0E-5",
+    "side": "SELL",
+    "ts": "1798141433304",
+    "isBuyerMaker": false
+   },
+   {
+    "execId": "",
+    "price": "48374.96",
+    "size": "4.8E-4",
+    "side": "BUY",
+    "ts": "1798141433280",
+    "isBuyerMaker": false
+   }
+  ]
+ },
+ "extras": null
+}

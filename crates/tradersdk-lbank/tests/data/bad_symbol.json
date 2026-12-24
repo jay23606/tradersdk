@@ -1,0 +1,12 @@
+{
+ "code": 2012001,
+ "message": "invalid symbol",
+ "data": {
+  "symbol": "",
+  "snapshotTime": "0",
+  "bids": [],
+  "asks": [],
+  "lastPrice": ""
+ },
+ "extras": null
+}

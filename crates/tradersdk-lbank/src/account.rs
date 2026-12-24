@@ -145,7 +145,7 @@ async fn ask(socket: &mut WsConnection, op: &str, tid: &str, request: Value) -> 
         .as_str()
         .unwrap_or("no reason given");
     let kind = match (op, code.as_str()) {
-        ("login", "1000001") => ErrorKind::Authentication,
+        ("login", "1000001" | "1703401") => ErrorKind::Authentication,
         (_, "40001" | "1703401" | "1703403") => ErrorKind::PermissionDenied,
         _ => refusal(&code, text).kind(),
     };
@@ -240,5 +240,20 @@ impl AccountFeed for Feed {
             self.book = book;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Made with openssl from the rule in the documentation, not with this
+    /// code.
+    #[test]
+    fn signs_the_sign_in() {
+        assert_eq!(
+            sign_in_signature("test-secret", "your-api-key", 1_710_000_000_000),
+            "5c39466baee846f0df819481f14420db56ea32987870ea1ad69d5c41cdfa0944"
+        );
     }
 }

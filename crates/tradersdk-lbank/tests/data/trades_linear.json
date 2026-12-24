@@ -1,0 +1,33 @@
+{
+ "code": 200,
+ "message": "Success",
+ "data": {
+  "list": [
+   {
+    "execId": "298c9832-5711-49dd-babc-71cbad66c185.0",
+    "price": "48339.7",
+    "size": "0.0002",
+    "side": "BUY",
+    "ts": "1798141432970",
+    "isBuyerMaker": false
+   },
+   {
+    "execId": "8a7bbfb7-dc04-4e65-804d-e74b10ec29fe.0",
+    "price": "48336.3",
+    "size": "0.0003",
+    "side": "SELL",
+    "ts": "1798141432769",
+    "isBuyerMaker": false
+   },
+   {
+    "execId": "4c41242a-ff54-4e65-8378-a96f56e8ebb8.0",
+    "price": "48336.2",
+    "size": "0.0003",
+    "side": "SELL",
+    "ts": "1798141432569",
+    "isBuyerMaker": false
+   }
+  ]
+ },
+ "extras": null
+}

@@ -523,10 +523,6 @@ impl OrderRow {
         self.created_time.unwrap_or_default()
     }
 
-    pub fn updated_us(&self) -> i64 {
-        self.updated_time.unwrap_or_else(|| self.created_us())
-    }
-
     fn order_type(&self) -> Option<OrderType> {
         let kind = self
             .order_type

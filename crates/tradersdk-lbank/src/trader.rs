@@ -183,8 +183,12 @@ impl LbankTrader {
             OrderSide::Sell => PositionSide::Short,
         });
         for row in self.position_rows(Some(&order.instrument.native)).await? {
+            // The empty row of a symbol has no side to read.
+            if row.qty.is_zero() {
+                continue;
+            }
             let same = row.position_side()? == wanted;
-            if row.qty.is_zero() || (row.position_mode == 3 && !same) {
+            if row.position_mode == 3 && !same {
                 continue;
             }
             let (kept, set_by, name, trigger) = match take_profit {

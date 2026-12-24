@@ -239,8 +239,8 @@ mod tests {
     const TIME: &str = "1716508800000000000";
     const NONCE: &str = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
 
-    /// The expected values were computed with Python's `hmac` from the rule in
-    /// the documentation.
+    /// The expected values were made with openssl from the rule in the
+    /// documentation, not with this code.
     #[test]
     fn signs_as_documented() {
         let body = concat!(
