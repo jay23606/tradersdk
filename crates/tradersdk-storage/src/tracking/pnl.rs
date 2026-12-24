@@ -1,29 +1,33 @@
 //! PnL (Profit and Loss) tracking.
 
+use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use tradersdk_core::models::PositionSide;
 
 /// A single trade record.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// The profit is counted for spot and for perpetuals that settle in their quote
+/// currency.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TradeRecord {
     /// Trade ID.
     pub id: String,
     /// Trading symbol.
     pub symbol: String,
-    /// Trade side (buy/sell).
-    pub side: String,
+    /// Side of the position. `"BUY".parse()` gives a long one.
+    pub side: PositionSide,
     /// Trade quantity.
     pub quantity: Decimal,
     /// Entry price.
     pub entry_price: Decimal,
     /// Exit price (if closed).
     pub exit_price: Option<Decimal>,
-    /// Entry timestamp (ms).
-    pub entry_time: i64,
-    /// Exit timestamp (ms, if closed).
-    pub exit_time: Option<i64>,
-    /// Realized PnL (if closed).
+    /// Entry timestamp in microseconds.
+    pub entry_time_us: i64,
+    /// Exit timestamp in microseconds (if closed).
+    pub exit_time_us: Option<i64>,
+    /// Realized PnL before fees (if closed).
     pub realized_pnl: Option<Decimal>,
     /// Fees paid.
     pub fees: Decimal,
@@ -36,7 +40,7 @@ impl TradeRecord {
     pub fn new(
         id: &str,
         symbol: &str,
-        side: &str,
+        side: PositionSide,
         quantity: Decimal,
         entry_price: Decimal,
         exchange: &str,
@@ -44,12 +48,12 @@ impl TradeRecord {
         Self {
             id: id.to_string(),
             symbol: symbol.to_string(),
-            side: side.to_string(),
+            side,
             quantity,
             entry_price,
             exit_price: None,
-            entry_time: chrono::Utc::now().timestamp_millis(),
-            exit_time: None,
+            entry_time_us: chrono::Utc::now().timestamp_micros(),
+            exit_time_us: None,
             realized_pnl: None,
             fees: Decimal::ZERO,
             exchange: exchange.to_string(),
@@ -59,16 +63,12 @@ impl TradeRecord {
     /// Close the trade and calculate PnL.
     pub fn close(&mut self, exit_price: Decimal) {
         self.exit_price = Some(exit_price);
-        self.exit_time = Some(chrono::Utc::now().timestamp_millis());
-
-        let price_diff = exit_price - self.entry_price;
-        let pnl = if self.side == "buy" || self.side == "long" {
-            price_diff * self.quantity
-        } else {
-            -price_diff * self.quantity
+        self.exit_time_us = Some(chrono::Utc::now().timestamp_micros());
+        let gain = match self.side {
+            PositionSide::Long => exit_price - self.entry_price,
+            PositionSide::Short => self.entry_price - exit_price,
         };
-
-        self.realized_pnl = Some(pnl - self.fees);
+        self.realized_pnl = Some(gain * self.quantity);
     }
 
     /// Check if trade is closed.
@@ -76,14 +76,21 @@ impl TradeRecord {
         self.exit_price.is_some()
     }
 
-    /// Get trade duration in milliseconds.
-    pub fn duration_ms(&self) -> Option<i64> {
-        self.exit_time.map(|exit| exit - self.entry_time)
+    /// Realized PnL after fees (if closed).
+    pub fn net_pnl(&self) -> Option<Decimal> {
+        self.realized_pnl.map(|pnl| pnl - self.fees)
+    }
+
+    /// Get trade duration in microseconds.
+    pub fn duration_us(&self) -> Option<i64> {
+        self.exit_time_us.map(|exit| exit - self.entry_time_us)
     }
 }
 
-/// PnL summary for a symbol or period.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// PnL summary of closed trades.
+///
+/// Whether a trade won, and how much, is counted after its fees.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PnLSummary {
     /// Total number of trades.
     pub total_trades: u32,
@@ -91,7 +98,7 @@ pub struct PnLSummary {
     pub winning_trades: u32,
     /// Number of losing trades.
     pub losing_trades: u32,
-    /// Total realized PnL.
+    /// Total realized PnL before fees.
     pub total_pnl: Decimal,
     /// Total fees paid.
     pub total_fees: Decimal,
@@ -101,21 +108,61 @@ pub struct PnLSummary {
     pub win_rate: f64,
     /// Average win amount.
     pub avg_win: Decimal,
-    /// Average loss amount.
+    /// Average loss amount, below zero.
     pub avg_loss: Decimal,
     /// Largest win.
     pub largest_win: Decimal,
-    /// Largest loss.
+    /// Largest loss, below zero.
     pub largest_loss: Decimal,
-    /// Profit factor (gross profit / gross loss).
-    pub profit_factor: f64,
+    /// Profit factor (gross profit / gross loss). `None` without a losing trade.
+    pub profit_factor: Option<f64>,
+}
+
+impl PnLSummary {
+    /// Count the closed trades among `trades`.
+    pub fn of<'a>(trades: impl IntoIterator<Item = &'a TradeRecord>) -> Self {
+        let mut summary = Self::default();
+        let (mut wins, mut losses) = (Decimal::ZERO, Decimal::ZERO);
+        for trade in trades {
+            let (Some(gross), Some(net)) = (trade.realized_pnl, trade.net_pnl()) else {
+                continue;
+            };
+            summary.total_trades += 1;
+            summary.total_pnl += gross;
+            summary.total_fees += trade.fees;
+            summary.net_pnl += net;
+            if net > Decimal::ZERO {
+                summary.winning_trades += 1;
+                summary.largest_win = summary.largest_win.max(net);
+                wins += net;
+            } else if net < Decimal::ZERO {
+                summary.losing_trades += 1;
+                summary.largest_loss = summary.largest_loss.min(net);
+                losses += net;
+            }
+        }
+        if summary.total_trades > 0 {
+            summary.win_rate =
+                f64::from(summary.winning_trades) / f64::from(summary.total_trades) * 100.0;
+        }
+        if summary.winning_trades > 0 {
+            summary.avg_win = wins / Decimal::from(summary.winning_trades);
+        }
+        if summary.losing_trades > 0 {
+            summary.avg_loss = losses / Decimal::from(summary.losing_trades);
+            summary.profit_factor = wins
+                .to_f64()
+                .zip(losses.abs().to_f64())
+                .map(|(wins, losses)| wins / losses);
+        }
+        summary
+    }
 }
 
 /// PnL tracker for trading performance analysis.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct PnLTracker {
     trades: Vec<TradeRecord>,
-    summaries: HashMap<String, PnLSummary>,
 }
 
 impl PnLTracker {
@@ -126,9 +173,7 @@ impl PnLTracker {
 
     /// Add a trade record.
     pub fn add_trade(&mut self, trade: TradeRecord) {
-        let symbol = trade.symbol.clone();
         self.trades.push(trade);
-        self.update_summary(&symbol);
     }
 
     /// Get all trades.
@@ -141,193 +186,93 @@ impl PnLTracker {
         self.trades.iter().filter(|t| t.symbol == symbol).collect()
     }
 
-    /// Get PnL summary for a symbol.
-    pub fn get_summary(&self, symbol: &str) -> Option<&PnLSummary> {
-        self.summaries.get(symbol)
+    /// Get PnL summary for a symbol. `None` when it has no trades.
+    pub fn get_summary(&self, symbol: &str) -> Option<PnLSummary> {
+        let trades = self.trades_for_symbol(symbol);
+        (!trades.is_empty()).then(|| PnLSummary::of(trades))
     }
 
     /// Get overall PnL summary.
     pub fn get_total_summary(&self) -> PnLSummary {
-        let mut summary = PnLSummary::default();
-
-        for trade in &self.trades {
-            if !trade.is_closed() {
-                continue;
-            }
-
-            summary.total_trades += 1;
-            summary.total_fees += trade.fees;
-
-            if let Some(pnl) = trade.realized_pnl {
-                summary.total_pnl += pnl;
-
-                if pnl > Decimal::ZERO {
-                    summary.winning_trades += 1;
-                    if pnl > summary.largest_win {
-                        summary.largest_win = pnl;
-                    }
-                } else if pnl < Decimal::ZERO {
-                    summary.losing_trades += 1;
-                    if pnl < summary.largest_loss {
-                        summary.largest_loss = pnl;
-                    }
-                }
-            }
-        }
-
-        summary.net_pnl = summary.total_pnl - summary.total_fees;
-
-        if summary.total_trades > 0 {
-            summary.win_rate =
-                (summary.winning_trades as f64 / summary.total_trades as f64) * 100.0;
-
-            if summary.winning_trades > 0 {
-                // Calculate average win from winning trades
-                let total_wins: Decimal = self
-                    .trades
-                    .iter()
-                    .filter_map(|t| t.realized_pnl)
-                    .filter(|p| *p > Decimal::ZERO)
-                    .sum();
-                summary.avg_win = total_wins / Decimal::from(summary.winning_trades);
-            }
-
-            if summary.losing_trades > 0 {
-                // Calculate average loss from losing trades
-                let total_losses: Decimal = self
-                    .trades
-                    .iter()
-                    .filter_map(|t| t.realized_pnl)
-                    .filter(|p| *p < Decimal::ZERO)
-                    .sum();
-                summary.avg_loss = total_losses / Decimal::from(summary.losing_trades);
-            }
-
-            // Profit factor
-            let gross_profit: Decimal = self
-                .trades
-                .iter()
-                .filter_map(|t| t.realized_pnl)
-                .filter(|p| *p > Decimal::ZERO)
-                .sum();
-            let gross_loss: Decimal = self
-                .trades
-                .iter()
-                .filter_map(|t| t.realized_pnl)
-                .filter(|p| *p < Decimal::ZERO)
-                .map(|p| p.abs())
-                .sum();
-
-            if gross_loss > Decimal::ZERO {
-                use rust_decimal::prelude::ToPrimitive;
-                summary.profit_factor =
-                    gross_profit.to_f64().unwrap_or(0.0) / gross_loss.to_f64().unwrap_or(1.0);
-            }
-        }
-
-        summary
+        PnLSummary::of(&self.trades)
     }
 
-    /// Update summary for a symbol.
-    fn update_summary(&mut self, symbol: &str) {
-        let trades: Vec<_> = self.trades.iter().filter(|t| t.symbol == symbol).collect();
-
-        let mut summary = PnLSummary::default();
-
-        for trade in trades {
-            if !trade.is_closed() {
-                continue;
-            }
-
-            summary.total_trades += 1;
-            summary.total_fees += trade.fees;
-
-            if let Some(pnl) = trade.realized_pnl {
-                summary.total_pnl += pnl;
-
-                if pnl > Decimal::ZERO {
-                    summary.winning_trades += 1;
-                    if pnl > summary.largest_win {
-                        summary.largest_win = pnl;
-                    }
-                } else if pnl < Decimal::ZERO {
-                    summary.losing_trades += 1;
-                    if pnl < summary.largest_loss {
-                        summary.largest_loss = pnl;
-                    }
-                }
-            }
-        }
-
-        summary.net_pnl = summary.total_pnl - summary.total_fees;
-
-        if summary.total_trades > 0 {
-            summary.win_rate =
-                (summary.winning_trades as f64 / summary.total_trades as f64) * 100.0;
-        }
-
-        self.summaries.insert(symbol.to_string(), summary);
-    }
-
-    /// Clear all trades and summaries.
+    /// Clear all trades.
     pub fn clear(&mut self) {
         self.trades.clear();
-        self.summaries.clear();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tradersdk_core::models::OrderSide;
 
-    #[test]
-    fn test_trade_record_close() {
+    fn trade(side: PositionSide, entry: i64, exit: i64, fees: i64) -> TradeRecord {
         let mut trade = TradeRecord::new(
             "1",
             "BTCUSDT",
-            "buy",
-            Decimal::from(1),
-            Decimal::from(50000),
+            side,
+            Decimal::ONE,
+            Decimal::from(entry),
             "binance",
         );
-
-        trade.close(Decimal::from(51000));
-
-        assert!(trade.is_closed());
-        assert_eq!(trade.realized_pnl, Some(Decimal::from(1000)));
+        trade.fees = Decimal::from(fees);
+        trade.close(Decimal::from(exit));
+        trade
     }
 
     #[test]
-    fn test_pnl_tracker() {
+    fn the_side_decides_the_sign() {
+        let long = trade(PositionSide::Long, 50_000, 51_000, 0);
+        assert_eq!(long.realized_pnl, Some(Decimal::from(1000)));
+        let short = trade(PositionSide::Short, 50_000, 51_000, 0);
+        assert_eq!(short.realized_pnl, Some(Decimal::from(-1000)));
+
+        // An order side in capitals was counted as a short position before.
+        let bought = OrderSide::Buy.to_string().parse().unwrap();
+        let trade = trade(bought, 50_000, 51_000, 0);
+        assert_eq!(trade.realized_pnl, Some(Decimal::from(1000)));
+        assert!(trade.duration_us().unwrap() >= 0);
+    }
+
+    #[test]
+    fn fees_are_taken_once() {
         let mut tracker = PnLTracker::new();
+        tracker.add_trade(trade(PositionSide::Long, 50_000, 51_000, 10));
+        let summary = tracker.get_total_summary();
+        assert_eq!(summary.total_pnl, Decimal::from(1000));
+        assert_eq!(summary.total_fees, Decimal::from(10));
+        assert_eq!(summary.net_pnl, Decimal::from(990));
+        assert_eq!(summary.profit_factor, None);
+    }
 
-        let mut trade1 = TradeRecord::new(
-            "1",
-            "BTCUSDT",
-            "buy",
-            Decimal::from(1),
-            Decimal::from(50000),
-            "binance",
-        );
-        trade1.close(Decimal::from(51000)); // +1000
-
-        let mut trade2 = TradeRecord::new(
-            "2",
-            "BTCUSDT",
-            "buy",
-            Decimal::from(1),
-            Decimal::from(51000),
-            "binance",
-        );
-        trade2.close(Decimal::from(50500)); // -500
-
-        tracker.add_trade(trade1);
-        tracker.add_trade(trade2);
+    #[test]
+    fn a_symbol_and_the_total_are_counted_the_same_way() {
+        let mut tracker = PnLTracker::new();
+        tracker.add_trade(trade(PositionSide::Long, 50_000, 51_000, 0));
+        tracker.add_trade(trade(PositionSide::Long, 51_000, 50_500, 0));
+        // Won 5 before fees, lost 5 after them.
+        tracker.add_trade(trade(PositionSide::Long, 50_000, 50_005, 10));
 
         let summary = tracker.get_total_summary();
-        assert_eq!(summary.total_trades, 2);
-        assert_eq!(summary.winning_trades, 1);
-        assert_eq!(summary.losing_trades, 1);
-        assert_eq!(summary.total_pnl, Decimal::from(500));
+        assert_eq!(tracker.get_summary("BTCUSDT"), Some(summary.clone()));
+        assert_eq!(tracker.get_summary("ETHUSDT"), None);
+        assert_eq!((summary.winning_trades, summary.losing_trades), (1, 2));
+        assert_eq!(summary.total_pnl, Decimal::from(505));
+        assert_eq!(summary.net_pnl, Decimal::from(495));
+        assert_eq!(summary.avg_win, Decimal::from(1000));
+        assert_eq!(summary.avg_loss, "-252.5".parse().unwrap());
+        assert_eq!(summary.largest_loss, Decimal::from(-500));
+        assert_eq!(summary.profit_factor, Some(1000.0 / 505.0));
+    }
+
+    #[test]
+    fn an_open_trade_is_not_counted() {
+        let mut tracker = PnLTracker::new();
+        let (side, one) = (PositionSide::Long, Decimal::ONE);
+        tracker.add_trade(TradeRecord::new("1", "BTCUSDT", side, one, one, "okx"));
+        assert_eq!(tracker.get_summary("BTCUSDT"), Some(PnLSummary::default()));
+        assert_eq!(tracker.trades()[0].net_pnl(), None);
     }
 }

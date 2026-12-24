@@ -1,14 +1,16 @@
-//! Exchange-specific symbol formatting.
+//! The name an exchange gives to a pair.
 //!
-//! Ported from Python `position_exit_manager.py` methods
-//! `_format_symbol_for_exchange` and `_extract_base_symbol`.
-//! Pure computation — no exchange API calls.
+//! The names follow the naming rules of the exchanges, without asking them.
+//! They fit the common pairs. For orders use the list of the exchange,
+//! `Exchange::instruments()`: only it knows what is really listed.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::str::FromStr;
+use tradersdk_core::{Symbol, SymbolError, UnknownName};
 
 /// Supported exchanges for symbol formatting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Exchange {
     Bybit,
     Binance,
@@ -31,362 +33,425 @@ pub enum Exchange {
     Ourbit,
 }
 
-impl fmt::Display for Exchange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Exchange::Bybit => write!(f, "bybit"),
-            Exchange::Binance => write!(f, "binance"),
-            Exchange::BingX => write!(f, "bingx"),
-            Exchange::Hyperliquid => write!(f, "hyperliquid"),
-            Exchange::OKX => write!(f, "okx"),
-            Exchange::Gate => write!(f, "gate"),
-            Exchange::MEXC => write!(f, "mexc"),
-            Exchange::Bitget => write!(f, "bitget"),
-            Exchange::Kraken => write!(f, "kraken"),
-            Exchange::Kucoin => write!(f, "kucoin"),
-            Exchange::Deribit => write!(f, "deribit"),
-            Exchange::Phemex => write!(f, "phemex"),
-            Exchange::XT => write!(f, "xt"),
-            Exchange::HTX => write!(f, "htx"),
-            Exchange::Bitfinex => write!(f, "bitfinex"),
-            Exchange::Bitmart => write!(f, "bitmart"),
-            Exchange::Lbank => write!(f, "lbank"),
-            Exchange::Weex => write!(f, "weex"),
-            Exchange::Ourbit => write!(f, "ourbit"),
-        }
-    }
+/// Why a pair has no name on an exchange.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FormatError {
+    /// The text is not a trading pair.
+    #[error(transparent)]
+    Symbol(#[from] SymbolError),
+    /// The exchange is not known.
+    #[error(transparent)]
+    Exchange(#[from] UnknownName),
+    /// The exchange has no such market, or its name cannot be worked out.
+    #[error("{symbol} has no name on {exchange}: {reason}")]
+    Unsupported {
+        /// The exchange.
+        exchange: Exchange,
+        /// The pair.
+        symbol: Symbol,
+        /// What is missing.
+        reason: &'static str,
+    },
 }
 
 impl Exchange {
-    /// Parse exchange name from a case-insensitive string.
-    ///
-    /// Returns `None` for unrecognized names.
-    #[allow(clippy::should_implement_trait)] // returns Option, not Result
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s.to_lowercase().as_str() {
-            "bybit" => Some(Exchange::Bybit),
-            "binance" => Some(Exchange::Binance),
-            "bingx" => Some(Exchange::BingX),
-            "hyperliquid" => Some(Exchange::Hyperliquid),
-            "okx" => Some(Exchange::OKX),
-            "gate" => Some(Exchange::Gate),
-            "mexc" => Some(Exchange::MEXC),
-            "bitget" => Some(Exchange::Bitget),
-            "kraken" => Some(Exchange::Kraken),
-            "kucoin" => Some(Exchange::Kucoin),
-            "deribit" => Some(Exchange::Deribit),
-            "phemex" => Some(Exchange::Phemex),
-            "xt" => Some(Exchange::XT),
-            "htx" => Some(Exchange::HTX),
-            "bitfinex" => Some(Exchange::Bitfinex),
-            "bitmart" => Some(Exchange::Bitmart),
-            "lbank" => Some(Exchange::Lbank),
-            "weex" => Some(Exchange::Weex),
-            "ourbit" => Some(Exchange::Ourbit),
-            _ => None,
+    /// Every exchange.
+    pub const ALL: [Self; 19] = [
+        Self::Bybit,
+        Self::Binance,
+        Self::BingX,
+        Self::Hyperliquid,
+        Self::OKX,
+        Self::Gate,
+        Self::MEXC,
+        Self::Bitget,
+        Self::Kraken,
+        Self::Kucoin,
+        Self::Deribit,
+        Self::Phemex,
+        Self::XT,
+        Self::HTX,
+        Self::Bitfinex,
+        Self::Bitmart,
+        Self::Lbank,
+        Self::Weex,
+        Self::Ourbit,
+    ];
+
+    /// The name used in `create_exchange` and in configuration files.
+    pub fn name(self) -> &'static str {
+        match self {
+            Exchange::Bybit => "bybit",
+            Exchange::Binance => "binance",
+            Exchange::BingX => "bingx",
+            Exchange::Hyperliquid => "hyperliquid",
+            Exchange::OKX => "okx",
+            Exchange::Gate => "gate",
+            Exchange::MEXC => "mexc",
+            Exchange::Bitget => "bitget",
+            Exchange::Kraken => "kraken",
+            Exchange::Kucoin => "kucoin",
+            Exchange::Deribit => "deribit",
+            Exchange::Phemex => "phemex",
+            Exchange::XT => "xt",
+            Exchange::HTX => "htx",
+            Exchange::Bitfinex => "bitfinex",
+            Exchange::Bitmart => "bitmart",
+            Exchange::Lbank => "lbank",
+            Exchange::Weex => "weex",
+            Exchange::Ourbit => "ourbit",
         }
     }
 
-    /// Format a base symbol (e.g. `"BTC"`) into the exchange-specific format.
+    /// The name of a pair on this exchange. A pair with a settlement currency is
+    /// a perpetual, a pair without one is spot.
     ///
     /// # Examples
     /// ```
     /// use tradersdk_trading::symbol::Exchange;
     ///
-    /// assert_eq!(Exchange::Bybit.format_symbol("BTC"), "BTCUSDT");
-    /// assert_eq!(Exchange::BingX.format_symbol("BTC"), "BTC-USDT");
-    /// assert_eq!(Exchange::Hyperliquid.format_symbol("BTC"), "BTC");
-    /// assert_eq!(Exchange::OKX.format_symbol("BTC"), "BTC-USDT-SWAP");
-    /// assert_eq!(Exchange::Gate.format_symbol("BTC"), "BTC_USDT");
+    /// let spot = "BTC/USDT".parse().unwrap();
+    /// let perp = "BTC/USDT:USDT".parse().unwrap();
+    /// assert_eq!(Exchange::OKX.format_symbol(&spot).unwrap(), "BTC-USDT");
+    /// assert_eq!(Exchange::OKX.format_symbol(&perp).unwrap(), "BTC-USDT-SWAP");
+    /// assert_eq!(Exchange::Kucoin.format_symbol(&perp).unwrap(), "XBTUSDTM");
+    /// assert_eq!(Exchange::Phemex.format_symbol(&spot).unwrap(), "sBTCUSDT");
     /// ```
-    pub fn format_symbol(&self, base: &str) -> String {
-        let base_upper = base.to_uppercase();
-        match self {
-            Exchange::Bybit | Exchange::Binance | Exchange::Bitget => {
-                format!("{}USDT", base_upper)
+    pub fn format_symbol(self, symbol: &Symbol) -> Result<String, FormatError> {
+        let (base, quote) = (symbol.base(), symbol.quote());
+        let result = match symbol.settle() {
+            None => self.spot(base, quote),
+            Some(settle) if settle == base && quote == "USD" => self.inverse(base),
+            Some(settle) if settle == quote => self.linear(base, quote),
+            Some(_) => Err("it settles in neither its quote currency nor, for USD, its coin"),
+        };
+        result.map_err(|reason| FormatError::Unsupported {
+            exchange: self,
+            symbol: symbol.clone(),
+            reason,
+        })
+    }
+
+    fn spot(self, base: &str, quote: &str) -> Result<String, &'static str> {
+        Ok(match self {
+            Self::Binance | Self::Bybit | Self::Bitget | Self::MEXC | Self::Weex => {
+                format!("{base}{quote}")
             }
-            Exchange::BingX => format!("{}-USDT", base_upper),
-            Exchange::Hyperliquid => base_upper,
-            Exchange::OKX => format!("{}-USDT-SWAP", base_upper),
-            Exchange::Gate | Exchange::MEXC => format!("{}_USDT", base_upper),
-            // All other exchanges default to {BASE}USDT
-            _ => format!("{}USDT", base_upper),
+            Self::OKX | Self::Kucoin | Self::BingX => format!("{base}-{quote}"),
+            Self::Gate | Self::Bitmart | Self::Deribit => format!("{base}_{quote}"),
+            Self::HTX => format!("{base}{quote}").to_lowercase(),
+            Self::Lbank | Self::XT => format!("{base}_{quote}").to_lowercase(),
+            Self::Phemex => format!("s{base}{quote}"),
+            Self::Kraken => format!("{}{}", kraken_spot(base), kraken_spot(quote)),
+            Self::Bitfinex => {
+                let (base, quote) = (bitfinex(base), bitfinex(quote));
+                let colon = if base.len() > 3 || quote.len() > 3 {
+                    ":"
+                } else {
+                    ""
+                };
+                format!("t{base}{colon}{quote}")
+            }
+            Self::Hyperliquid => {
+                return Err("its spot pairs have numbers, see its instrument list")
+            }
+            Self::Ourbit => return Err("the adapter trades perpetuals only"),
+        })
+    }
+
+    /// A perpetual that settles in its quote currency.
+    fn linear(self, base: &str, quote: &str) -> Result<String, &'static str> {
+        if quote == "USD" && self != Self::Kraken {
+            return Err("it has no regular name for a perpetual in USD, see the instrument list");
         }
+        Ok(match self {
+            Self::Bybit | Self::Bitget if quote == "USDC" => format!("{base}PERP"),
+            Self::Binance
+            | Self::Bybit
+            | Self::Bitget
+            | Self::Phemex
+            | Self::Bitmart
+            | Self::Lbank
+            | Self::Weex => format!("{base}{quote}"),
+            Self::OKX => format!("{base}-{quote}-SWAP"),
+            Self::BingX | Self::HTX => format!("{base}-{quote}"),
+            Self::Gate | Self::MEXC | Self::Ourbit => format!("{base}_{quote}"),
+            Self::XT => format!("{base}_{quote}").to_lowercase(),
+            Self::Kucoin => format!("{}{quote}M", xbt(base)),
+            Self::Deribit => format!("{base}_{quote}-PERPETUAL"),
+            Self::Bitfinex => format!("t{}F0:{}F0", bitfinex(base), bitfinex(quote)),
+            Self::Kraken if quote == "USD" => format!("PF_{}USD", xbt(base)),
+            Self::Kraken => return Err("its perpetuals are quoted in USD"),
+            Self::Hyperliquid if quote == "USDC" => base.to_string(),
+            Self::Hyperliquid => return Err("its perpetuals are quoted in USDC"),
+        })
+    }
+
+    /// A perpetual in USD that settles in its coin.
+    fn inverse(self, base: &str) -> Result<String, &'static str> {
+        Ok(match self {
+            Self::Binance => format!("{base}USD_PERP"),
+            Self::Bybit | Self::Bitget => format!("{base}USD"),
+            Self::OKX => format!("{base}-USD-SWAP"),
+            Self::BingX | Self::HTX => format!("{base}-USD"),
+            Self::Gate | Self::MEXC => format!("{base}_USD"),
+            Self::XT => format!("{base}_usd").to_lowercase(),
+            Self::Kucoin => format!("{}USDM", xbt(base)),
+            Self::Deribit => format!("{base}-PERPETUAL"),
+            Self::Kraken => format!("PI_{}USD", xbt(base)),
+            Self::Phemex => return Err("its names in USD are irregular, see the instrument list"),
+            Self::Bitfinex
+            | Self::Bitmart
+            | Self::Hyperliquid
+            | Self::Lbank
+            | Self::Weex
+            | Self::Ourbit => return Err("no perpetual that settles in its coin"),
+        })
     }
 }
 
-/// Extract the base symbol from any exchange-specific format.
-///
-/// Strips known suffixes in priority order:
-/// - `-USDT-SWAP` (OKX)
-/// - `-USDT` / `-USDC` (BingX, etc.)
-/// - `_USDT` (Gate, MEXC)
-/// - `USDT` / `USDC` (Bybit, Binance, etc.)
+/// Bitcoin is XBT on the futures of KuCoin and on Kraken.
+fn xbt(coin: &str) -> &str {
+    match coin {
+        "BTC" => "XBT",
+        other => other,
+    }
+}
+
+fn kraken_spot(coin: &str) -> &str {
+    match coin {
+        "DOGE" => "XDG",
+        other => xbt(other),
+    }
+}
+
+fn bitfinex(coin: &str) -> &str {
+    match coin {
+        "USDT" => "UST",
+        "USDC" => "UDC",
+        other => other,
+    }
+}
+
+impl fmt::Display for Exchange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl FromStr for Exchange {
+    type Err = UnknownName;
+
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        let wanted = name.trim();
+        Self::ALL
+            .into_iter()
+            .find(|exchange| exchange.name().eq_ignore_ascii_case(wanted))
+            .ok_or_else(|| UnknownName::new("a supported exchange", name))
+    }
+}
+
+/// The base coin of a pair, in any spelling [`Symbol`] reads.
 ///
 /// # Examples
 /// ```
 /// use tradersdk_trading::symbol::extract_base_symbol;
 ///
-/// assert_eq!(extract_base_symbol("BTCUSDT"), "BTC");
-/// assert_eq!(extract_base_symbol("BTC-USDT"), "BTC");
-/// assert_eq!(extract_base_symbol("BTC_USDT"), "BTC");
-/// assert_eq!(extract_base_symbol("BTC-USDT-SWAP"), "BTC");
-/// assert_eq!(extract_base_symbol("BTC"), "BTC");
+/// assert_eq!(extract_base_symbol("BTCUSDT").unwrap(), "BTC");
+/// assert_eq!(extract_base_symbol("btc-usdc").unwrap(), "BTC");
+/// assert_eq!(extract_base_symbol("BTC-USDT-SWAP").unwrap(), "BTC");
+/// assert!(extract_base_symbol("BTC").is_err());
 /// ```
-pub fn extract_base_symbol(symbol: &str) -> &str {
-    let s = symbol.trim();
-
-    // Check longest suffixes first to avoid partial matches.
-    // OKX: -USDT-SWAP
-    if let Some(base) = strip_suffix_ci(s, "-USDT-SWAP") {
-        return base;
-    }
-    // Dash-separated: -USDT, -USDC
-    if let Some(base) = strip_suffix_ci(s, "-USDT") {
-        return base;
-    }
-    if let Some(base) = strip_suffix_ci(s, "-USDC") {
-        return base;
-    }
-    // Underscore-separated: _USDT
-    if let Some(base) = strip_suffix_ci(s, "_USDT") {
-        return base;
-    }
-    // No separator: USDT, USDC
-    if let Some(base) = strip_suffix_ci(s, "USDT") {
-        return base;
-    }
-    if let Some(base) = strip_suffix_ci(s, "USDC") {
-        return base;
-    }
-    s
+pub fn extract_base_symbol(symbol: &str) -> Result<String, SymbolError> {
+    Ok(symbol.parse::<Symbol>()?.base().to_string())
 }
 
-/// Case-insensitive suffix stripping that returns the original slice prefix.
-fn strip_suffix_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
-    if s.len() >= suffix.len() && s[s.len() - suffix.len()..].eq_ignore_ascii_case(suffix) {
-        let base = &s[..s.len() - suffix.len()];
-        if base.is_empty() {
-            None
-        } else {
-            Some(base)
-        }
-    } else {
-        None
-    }
-}
-
-/// Format a symbol for a specific exchange given the exchange name as a string.
+/// The name of a pair on an exchange, both given as text.
 ///
-/// If the exchange name is not recognized, defaults to `{BASE}USDT`.
-///
-/// The input `symbol` may be in any format — the base is extracted first.
+/// The quote currency is kept. A bare coin, an unknown exchange and a market the
+/// exchange does not have are errors.
 ///
 /// # Examples
 /// ```
 /// use tradersdk_trading::symbol::format_symbol_for_exchange;
 ///
-/// assert_eq!(format_symbol_for_exchange("SOLUSDT", "bybit"), "SOLUSDT");
-/// assert_eq!(format_symbol_for_exchange("SOL-USDT", "bingx"), "SOL-USDT");
-/// assert_eq!(format_symbol_for_exchange("SOLUSDT", "hyperliquid"), "SOL");
-/// assert_eq!(format_symbol_for_exchange("SOL", "okx"), "SOL-USDT-SWAP");
+/// assert_eq!(format_symbol_for_exchange("SOLUSDC", "okx").unwrap(), "SOL-USDC");
+/// assert_eq!(format_symbol_for_exchange("SOL/USDT:USDT", "okx").unwrap(), "SOL-USDT-SWAP");
+/// assert!(format_symbol_for_exchange("SOLUSDT", "nowhere").is_err());
 /// ```
-pub fn format_symbol_for_exchange(symbol: &str, exchange: &str) -> String {
-    let base = extract_base_symbol(symbol);
-    match Exchange::from_str(exchange) {
-        Some(ex) => ex.format_symbol(base),
-        None => format!("{}USDT", base.to_uppercase()),
-    }
+pub fn format_symbol_for_exchange(symbol: &str, exchange: &str) -> Result<String, FormatError> {
+    let exchange: Exchange = exchange.parse()?;
+    exchange.format_symbol(&symbol.parse()?)
 }
-
-// ── Tests ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // ── Exchange::from_str ──────────────────────────────────────────
+    const NONE: &str = "-";
 
-    #[test]
-    fn test_exchange_from_str() {
-        assert_eq!(Exchange::from_str("bybit"), Some(Exchange::Bybit));
-        assert_eq!(Exchange::from_str("Bybit"), Some(Exchange::Bybit));
-        assert_eq!(Exchange::from_str("BYBIT"), Some(Exchange::Bybit));
-        assert_eq!(Exchange::from_str("bingx"), Some(Exchange::BingX));
-        assert_eq!(
-            Exchange::from_str("hyperliquid"),
-            Some(Exchange::Hyperliquid)
-        );
-        assert_eq!(Exchange::from_str("okx"), Some(Exchange::OKX));
-        assert_eq!(Exchange::from_str("gate"), Some(Exchange::Gate));
-        assert_eq!(Exchange::from_str("mexc"), Some(Exchange::MEXC));
-        assert_eq!(Exchange::from_str("bitget"), Some(Exchange::Bitget));
-        assert_eq!(Exchange::from_str("kraken"), Some(Exchange::Kraken));
-        assert_eq!(Exchange::from_str("kucoin"), Some(Exchange::Kucoin));
-        assert_eq!(Exchange::from_str("deribit"), Some(Exchange::Deribit));
-        assert_eq!(Exchange::from_str("phemex"), Some(Exchange::Phemex));
-        assert_eq!(Exchange::from_str("xt"), Some(Exchange::XT));
-        assert_eq!(Exchange::from_str("htx"), Some(Exchange::HTX));
-        assert_eq!(Exchange::from_str("bitfinex"), Some(Exchange::Bitfinex));
-        assert_eq!(Exchange::from_str("bitmart"), Some(Exchange::Bitmart));
-        assert_eq!(Exchange::from_str("lbank"), Some(Exchange::Lbank));
-        assert_eq!(Exchange::from_str("weex"), Some(Exchange::Weex));
-        assert_eq!(Exchange::from_str("ourbit"), Some(Exchange::Ourbit));
-        assert_eq!(Exchange::from_str("unknown"), None);
-    }
-
-    // ── Exchange::format_symbol ─────────────────────────────────────
-
-    #[test]
-    fn test_format_symbol_bybit() {
-        assert_eq!(Exchange::Bybit.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Bybit.format_symbol("sol"), "SOLUSDT");
+    fn name(exchange: Exchange, symbol: &str) -> String {
+        exchange
+            .format_symbol(&symbol.parse().unwrap())
+            .unwrap_or_else(|_| NONE.to_string())
     }
 
     #[test]
-    fn test_format_symbol_binance() {
-        assert_eq!(Exchange::Binance.format_symbol("ETH"), "ETHUSDT");
-    }
-
-    #[test]
-    fn test_format_symbol_bingx() {
-        assert_eq!(Exchange::BingX.format_symbol("SOL"), "SOL-USDT");
-    }
-
-    #[test]
-    fn test_format_symbol_hyperliquid() {
-        assert_eq!(Exchange::Hyperliquid.format_symbol("BTC"), "BTC");
-    }
-
-    #[test]
-    fn test_format_symbol_okx() {
-        assert_eq!(Exchange::OKX.format_symbol("BTC"), "BTC-USDT-SWAP");
-    }
-
-    #[test]
-    fn test_format_symbol_gate() {
-        assert_eq!(Exchange::Gate.format_symbol("BTC"), "BTC_USDT");
-    }
-
-    #[test]
-    fn test_format_symbol_mexc() {
-        assert_eq!(Exchange::MEXC.format_symbol("BTC"), "BTC_USDT");
-    }
-
-    #[test]
-    fn test_format_symbol_bitget() {
-        assert_eq!(Exchange::Bitget.format_symbol("BTC"), "BTCUSDT");
-    }
-
-    #[test]
-    fn test_format_symbol_defaults() {
-        // Exchanges that fall through to default {BASE}USDT
-        assert_eq!(Exchange::Kraken.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Kucoin.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Deribit.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Phemex.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::XT.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::HTX.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Bitfinex.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Bitmart.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Lbank.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Weex.format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(Exchange::Ourbit.format_symbol("BTC"), "BTCUSDT");
-    }
-
-    // ── extract_base_symbol ─────────────────────────────────────────
-
-    #[test]
-    fn test_extract_base_btcusdt() {
-        assert_eq!(extract_base_symbol("BTCUSDT"), "BTC");
-    }
-
-    #[test]
-    fn test_extract_base_dash_usdt() {
-        assert_eq!(extract_base_symbol("BTC-USDT"), "BTC");
-    }
-
-    #[test]
-    fn test_extract_base_underscore_usdt() {
-        assert_eq!(extract_base_symbol("BTC_USDT"), "BTC");
-    }
-
-    #[test]
-    fn test_extract_base_okx_swap() {
-        assert_eq!(extract_base_symbol("BTC-USDT-SWAP"), "BTC");
-    }
-
-    #[test]
-    fn test_extract_base_usdc() {
-        assert_eq!(extract_base_symbol("BTCUSDC"), "BTC");
-        assert_eq!(extract_base_symbol("BTC-USDC"), "BTC");
-    }
-
-    #[test]
-    fn test_extract_base_plain() {
-        assert_eq!(extract_base_symbol("BTC"), "BTC");
-        assert_eq!(extract_base_symbol("SOL"), "SOL");
-    }
-
-    #[test]
-    fn test_extract_base_lowercase() {
-        // Case-insensitive suffix stripping preserves original prefix case
-        assert_eq!(extract_base_symbol("btcusdt"), "btc");
-        assert_eq!(extract_base_symbol("sol-usdt"), "sol");
-    }
-
-    // ── format_symbol_for_exchange ──────────────────────────────────
-
-    #[test]
-    fn test_format_symbol_for_exchange_bybit() {
-        assert_eq!(format_symbol_for_exchange("SOLUSDT", "bybit"), "SOLUSDT");
-        assert_eq!(format_symbol_for_exchange("SOL-USDT", "bybit"), "SOLUSDT");
-        assert_eq!(format_symbol_for_exchange("SOL", "bybit"), "SOLUSDT");
-    }
-
-    #[test]
-    fn test_format_symbol_for_exchange_bingx() {
-        assert_eq!(format_symbol_for_exchange("SOLUSDT", "bingx"), "SOL-USDT");
-        assert_eq!(format_symbol_for_exchange("SOL", "bingx"), "SOL-USDT");
-    }
-
-    #[test]
-    fn test_format_symbol_for_exchange_hyperliquid() {
-        assert_eq!(format_symbol_for_exchange("SOLUSDT", "hyperliquid"), "SOL");
-    }
-
-    #[test]
-    fn test_format_symbol_for_exchange_okx() {
-        assert_eq!(format_symbol_for_exchange("SOL", "okx"), "SOL-USDT-SWAP");
-    }
-
-    #[test]
-    fn test_format_symbol_for_exchange_gate() {
-        assert_eq!(format_symbol_for_exchange("SOL", "gate"), "SOL_USDT");
-    }
-
-    #[test]
-    fn test_format_symbol_for_exchange_unknown() {
-        // Unknown exchange defaults to {BASE}USDT
-        assert_eq!(format_symbol_for_exchange("SOL", "foobar"), "SOLUSDT");
-    }
-
-    #[test]
-    fn test_roundtrip_extract_format() {
-        let exchanges = [
-            "bybit",
-            "binance",
-            "bitget",
-            "bingx",
-            "hyperliquid",
-            "okx",
-            "gate",
-            "mexc",
-        ];
-        for ex in &exchanges {
-            let formatted = format_symbol_for_exchange("BTC", ex);
-            let base = extract_base_symbol(&formatted);
-            assert_eq!(base, "BTC", "roundtrip failed for exchange {}", ex);
+    fn exchange_names_round_trip() {
+        for exchange in Exchange::ALL {
+            assert_eq!(exchange.to_string().parse(), Ok(exchange));
+            assert_eq!(exchange.name().to_uppercase().parse(), Ok(exchange));
         }
+        assert!("unknown".parse::<Exchange>().is_err());
+    }
+
+    /// Names read from the public market lists of the exchanges in December 2026.
+    /// Those of BitMart and Ourbit come from their adapters.
+    #[test]
+    fn names_match_the_exchanges() {
+        // BTC/USDT, BTC/USDC, BTC/USDT:USDT, BTC/USDC:USDC, BTC/USD:BTC
+        for (exchange, expected) in [
+            (
+                "binance",
+                ["BTCUSDT", "BTCUSDC", "BTCUSDT", "BTCUSDC", "BTCUSD_PERP"],
+            ),
+            (
+                "bybit",
+                ["BTCUSDT", "BTCUSDC", "BTCUSDT", "BTCPERP", "BTCUSD"],
+            ),
+            (
+                "okx",
+                [
+                    "BTC-USDT",
+                    "BTC-USDC",
+                    "BTC-USDT-SWAP",
+                    "BTC-USDC-SWAP",
+                    "BTC-USD-SWAP",
+                ],
+            ),
+            (
+                "gate",
+                ["BTC_USDT", "BTC_USDC", "BTC_USDT", "BTC_USDC", "BTC_USD"],
+            ),
+            (
+                "bitget",
+                ["BTCUSDT", "BTCUSDC", "BTCUSDT", "BTCPERP", "BTCUSD"],
+            ),
+            (
+                "mexc",
+                ["BTCUSDT", "BTCUSDC", "BTC_USDT", "BTC_USDC", "BTC_USD"],
+            ),
+            (
+                "bingx",
+                ["BTC-USDT", "BTC-USDC", "BTC-USDT", "BTC-USDC", "BTC-USD"],
+            ),
+            (
+                "kucoin",
+                ["BTC-USDT", "BTC-USDC", "XBTUSDTM", "XBTUSDCM", "XBTUSDM"],
+            ),
+            (
+                "htx",
+                ["btcusdt", "btcusdc", "BTC-USDT", "BTC-USDC", "BTC-USD"],
+            ),
+            (
+                "phemex",
+                ["sBTCUSDT", "sBTCUSDC", "BTCUSDT", "BTCUSDC", NONE],
+            ),
+            ("kraken", ["XBTUSDT", "XBTUSDC", NONE, NONE, "PI_XBTUSD"]),
+            (
+                "deribit",
+                [
+                    "BTC_USDT",
+                    "BTC_USDC",
+                    "BTC_USDT-PERPETUAL",
+                    "BTC_USDC-PERPETUAL",
+                    "BTC-PERPETUAL",
+                ],
+            ),
+            (
+                "bitfinex",
+                ["tBTCUST", "tBTCUDC", "tBTCF0:USTF0", "tBTCF0:UDCF0", NONE],
+            ),
+            (
+                "bitmart",
+                ["BTC_USDT", "BTC_USDC", "BTCUSDT", "BTCUSDC", NONE],
+            ),
+            (
+                "lbank",
+                ["btc_usdt", "btc_usdc", "BTCUSDT", "BTCUSDC", NONE],
+            ),
+            (
+                "xt",
+                ["btc_usdt", "btc_usdc", "btc_usdt", "btc_usdc", "btc_usd"],
+            ),
+            ("weex", ["BTCUSDT", "BTCUSDC", "BTCUSDT", "BTCUSDC", NONE]),
+            ("hyperliquid", [NONE, NONE, NONE, "BTC", NONE]),
+            ("ourbit", [NONE, NONE, "BTC_USDT", "BTC_USDC", NONE]),
+        ] {
+            let exchange: Exchange = exchange.parse().unwrap();
+            let names = [
+                "BTC/USDT",
+                "BTC/USDC",
+                "BTC/USDT:USDT",
+                "BTC/USDC:USDC",
+                "BTC/USD:BTC",
+            ]
+            .map(|symbol| name(exchange, symbol));
+            assert_eq!(names, expected, "{exchange}");
+        }
+    }
+
+    #[test]
+    fn coins_with_another_name() {
+        assert_eq!(name(Exchange::Kraken, "DOGE/USD"), "XDGUSD");
+        assert_eq!(name(Exchange::Kraken, "ETH/BTC"), "ETHXBT");
+        assert_eq!(name(Exchange::Kraken, "DOGE/USD:USD"), "PF_DOGEUSD");
+        assert_eq!(name(Exchange::Kucoin, "DOGE/USDT:USDT"), "DOGEUSDTM");
+        assert_eq!(name(Exchange::Bitfinex, "BTC/USD"), "tBTCUSD");
+        assert_eq!(name(Exchange::Bitfinex, "DOGE/USDT"), "tDOGE:UST");
+    }
+
+    #[test]
+    fn a_market_without_a_name_is_an_error() {
+        for exchange in Exchange::ALL {
+            assert_eq!(name(exchange, "BTC/USDT:BTC"), NONE, "{exchange}");
+            assert_eq!(name(exchange, "ETH/USD:USDT"), NONE, "{exchange}");
+            if exchange != Exchange::Kraken {
+                assert_eq!(name(exchange, "BTC/USD:USD"), NONE, "{exchange}");
+            }
+        }
+        let error = format_symbol_for_exchange("BTC/USDT:USDT", "kraken").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "BTC/USDT:USDT has no name on kraken: its perpetuals are quoted in USD"
+        );
+    }
+
+    #[test]
+    fn nothing_is_guessed() {
+        // The quote currency was replaced by USDT before.
+        assert_eq!(
+            format_symbol_for_exchange("BTCUSD", "bybit").unwrap(),
+            "BTCUSD"
+        );
+        assert_eq!(
+            format_symbol_for_exchange("BTCUSDC", "gate").unwrap(),
+            "BTC_USDC"
+        );
+        assert!(matches!(
+            format_symbol_for_exchange("SOL", "bybit"),
+            Err(FormatError::Symbol(_))
+        ));
+        assert!(matches!(
+            format_symbol_for_exchange("SOLUSDT", "foobar"),
+            Err(FormatError::Exchange(_))
+        ));
+    }
+
+    #[test]
+    fn the_base_coin_is_found_in_any_alphabet() {
+        assert_eq!(extract_base_symbol("币安人生USDT").unwrap(), "币安人生");
+        assert_eq!(extract_base_symbol("sol_usdt").unwrap(), "SOL");
+        assert!(extract_base_symbol("币安人生").is_err());
     }
 }

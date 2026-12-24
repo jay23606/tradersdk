@@ -44,6 +44,11 @@ pub fn timestamp_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+/// Get current timestamp in microseconds.
+pub fn timestamp_us() -> i64 {
+    chrono::Utc::now().timestamp_micros()
+}
+
 /// Get current timestamp in seconds.
 pub fn timestamp_secs() -> i64 {
     chrono::Utc::now().timestamp()
@@ -73,39 +78,12 @@ pub fn format_price(price: f64, precision: u8) -> String {
     format!("{:.prec$}", price, prec = precision as usize)
 }
 
-/// Parse symbol into base and quote currencies.
+/// Base and quote currency of a pair, in any spelling [`Symbol`] reads.
 ///
-/// Handles formats like "BTCUSDT", "BTC/USDT", "BTC-USDT"
+/// [`Symbol`]: crate::Symbol
 pub fn parse_symbol(symbol: &str) -> Option<(String, String)> {
-    let symbol = symbol.to_uppercase();
-
-    // Handle BTC/USDT or BTC-USDT format
-    if symbol.contains('/') {
-        let parts: Vec<&str> = symbol.split('/').collect();
-        if parts.len() == 2 {
-            return Some((parts[0].to_string(), parts[1].to_string()));
-        }
-    }
-
-    if symbol.contains('-') {
-        let parts: Vec<&str> = symbol.split('-').collect();
-        if parts.len() == 2 {
-            return Some((parts[0].to_string(), parts[1].to_string()));
-        }
-    }
-
-    // Handle BTCUSDT format
-    let quote_currencies = ["USDT", "USDC", "BUSD", "USD", "BTC", "ETH"];
-    for quote in quote_currencies {
-        if symbol.ends_with(quote) {
-            let base = &symbol[..symbol.len() - quote.len()];
-            if !base.is_empty() {
-                return Some((base.to_string(), quote.to_string()));
-            }
-        }
-    }
-
-    None
+    let symbol: crate::Symbol = symbol.parse().ok()?;
+    Some((symbol.base().to_string(), symbol.quote().to_string()))
 }
 
 /// Normalize symbol to standard format (BTCUSDT).
