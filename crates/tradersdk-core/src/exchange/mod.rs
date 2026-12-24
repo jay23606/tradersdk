@@ -321,6 +321,9 @@ pub trait Exchange: Send + Sync {
 
     /// Set the leverage and open a position worth `margin` × `leverage`.
     ///
+    /// An exchange without [`Capability::SetLeverage`] has no such setting. The
+    /// position has the same size there, and the exchange works out its margin.
+    ///
     /// On a hedged account the order names the side of the position, where the
     /// adapter can read the mode ([`Capability::PositionMode`]).
     async fn open_position(&self, entry: &EntryRequest) -> ExchangeResult<OrderAck> {
@@ -562,7 +565,9 @@ async fn open_position<E: Exchange + ?Sized>(
         if known && exchange.position_mode(symbol).await? == PositionMode::Hedge {
             order.position_side = Some(entry.side);
         }
-        exchange.set_leverage(symbol, entry.leverage).await?;
+        if exchange.capabilities().has(Capability::SetLeverage) {
+            exchange.set_leverage(symbol, entry.leverage).await?;
+        }
     }
     place_prepared(exchange, order).await
 }

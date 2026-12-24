@@ -56,6 +56,56 @@ async fn candles_are_read_in_parts_from_either_end() {
     assert_eq!(server.requests_to("GET", path).len(), 6);
 }
 
+/// Days open at 08:00 UTC, and a request that starts inside a candle gets it.
+#[tokio::test]
+async fn candles_begin_at_the_moment_asked_and_at_the_listing() {
+    const DAY_MS: i64 = 24 * HOUR_MS;
+    let (server, deribit) = deribit(MarketType::Swap).await;
+    let path = "/api/v2/public/get_tradingview_chart_data";
+    let today = timestamp_ms() / DAY_MS * DAY_MS;
+    let listed = today - 100 * DAY_MS + 8 * HOUR_MS;
+    server.on_fn("GET", path, move |request| {
+        let (step, shift) = match text(request, "resolution").as_str() {
+            "1D" => (DAY_MS, 8 * HOUR_MS),
+            "60" => (HOUR_MS, 0),
+            other => panic!("resolution {other}"),
+        };
+        let start = number(request, "start_timestamp");
+        let end = number(request, "end_timestamp");
+        let first = (start - shift).div_euclid(step) * step + shift;
+        let ticks: Vec<i64> = (0..5_000)
+            .map(|n| first.max(listed) + n * step)
+            .filter(|time| *time <= end)
+            .collect();
+        let flat = vec![1.0; ticks.len()];
+        ok(
+            json!({"status": "ok", "ticks": ticks, "open": flat, "high": flat,
+            "low": flat, "close": flat, "volume": flat, "cost": flat}),
+        )
+    });
+    let opens = |interval, since: Option<i64>, limit| {
+        let deribit = &deribit;
+        async move {
+            let since = since.map(|time| time * 1_000);
+            let candles = deribit.candles(INVERSE, interval, since, limit).await;
+            let opens = candles.unwrap().into_iter().map(|c| c.open_us / 1_000);
+            opens.collect::<Vec<_>>()
+        }
+    };
+    let midnight = today - 10 * DAY_MS;
+    let from = |first: i64, step: i64| [first, first + step, first + 2 * step];
+    let days = opens(Interval::D1, Some(midnight), 3).await;
+    assert_eq!(days, from(midnight + 8 * HOUR_MS, DAY_MS));
+    let newest = opens(Interval::D1, None, 3).await;
+    assert_eq!(newest.len(), 3);
+    assert!(newest[2] <= timestamp_ms() && newest[2] > timestamp_ms() - DAY_MS);
+
+    let before = server.requests_to("GET", path).len();
+    let hours = opens(Interval::H1, Some(0), 3).await;
+    assert_eq!(hours, from(listed, HOUR_MS));
+    assert_eq!(server.requests_to("GET", path).len() - before, 3);
+}
+
 #[tokio::test]
 async fn funding_history_is_read_in_parts() {
     let (server, deribit) = deribit(MarketType::Swap).await;

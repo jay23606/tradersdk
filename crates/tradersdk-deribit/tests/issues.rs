@@ -65,13 +65,19 @@ async fn sizes_are_dollars_on_inverse_and_coins_on_linear_contracts() {
 }
 
 #[tokio::test]
-async fn an_entry_that_needs_leverage_sends_nothing() {
+async fn the_leverage_of_an_entry_is_in_its_size() {
     let (server, deribit) = deribit(MarketType::Swap).await;
+    server.on("POST", "/api/v2/private/buy", accepted("filled"));
     let mut entry = EntryRequest::new(INVERSE, PositionSide::Long, d("0.002"), 10);
+    entry.reference_price = Some(d("50000"));
     entry.stop_loss_percent = Some(d("1"));
-    let error = deribit.open_position(&entry).await.unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Unsupported);
-    assert!(orders_sent(&server).is_empty());
+    deribit.open_position(&entry).await.unwrap();
+    // 0.002 × 10 = 0.02 BTC, 1000 dollars at 50000. Nothing else is sent:
+    // Deribit has no setting of leverage.
+    let orders = orders_sent(&server);
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0]["amount"].to_string().trim_matches('"'), "1000");
+    assert_eq!(orders[0]["otoco_config"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -89,14 +95,16 @@ async fn an_unknown_direction_sends_nothing() {
 #[tokio::test]
 async fn positions_with_and_without_leverage_are_read_and_closed() {
     let (server, deribit) = deribit(MarketType::Swap).await;
-    let mut option = position("BTC-25DEC26-100000-C", 1.5, 1.5, None);
-    option["kind"] = "option".into();
-    let future = position("BTC-PERPETUAL", 1000.0, 0.0213, Some(35.639422));
-    server.on("GET", POSITIONS, ok(json!([future, option])));
+    let perpetual = position("BTC-PERPETUAL", 1000.0, 0.0213, Some(35.639422));
+    let dated = position("BTC-25JUN27", 500.0, 0.0106, None);
+    server.on("GET", POSITIONS, ok(json!([perpetual, dated])));
     server.on("POST", "/api/v2/private/sell", accepted("filled"));
     let positions = deribit.positions(None).await.unwrap();
     assert_eq!(positions[0].leverage, Some(d("35.639422")));
     assert_eq!(positions[1].leverage, None);
+    // Options are not a part of this adapter.
+    let read = &server.requests_to("GET", POSITIONS)[0];
+    assert_eq!(text(read, "kind"), "future");
     let closed = deribit.close_position(INVERSE, None).await.unwrap();
     closed[0].result.as_ref().unwrap();
     let order = &orders_sent(&server)[0];

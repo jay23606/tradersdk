@@ -263,6 +263,23 @@ async fn a_subscription_that_is_refused_ends_the_stream() {
     assert_eq!(kind_of(next(&mut events).await), ("end", None));
 }
 
+#[tokio::test]
+async fn a_subscription_over_the_limit_is_tried_again() {
+    let subscriptions = Arc::new(AtomicUsize::new(0));
+    let count = subscriptions.clone();
+    let ws = MockWs::start(move |frame| {
+        let subscribes = frame["method"] == "public/subscribe";
+        match subscribes && count.fetch_add(1, Ordering::SeqCst) == 0 {
+            true => vec![failed(frame, 10028)],
+            false => market(frame),
+        }
+    })
+    .await;
+    let mut events = subscribe(&ws).await;
+    assert_eq!(kind_of(next(&mut events).await), ("reconnected", None));
+    assert_eq!(kind_of(next(&mut events).await), ("snapshot", Some(10)));
+}
+
 /// Takes ten seconds: the time a subscription is waited for.
 #[tokio::test]
 async fn a_server_that_stops_answering_is_left() {

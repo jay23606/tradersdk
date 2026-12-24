@@ -44,6 +44,15 @@ fn resolution(interval: Interval) -> Option<&'static str> {
     }
 }
 
+/// The moment after which candles open on whole steps: days start at 08:00 UTC,
+/// when Deribit settles.
+fn first_open_ms(interval: Interval) -> i64 {
+    match interval {
+        Interval::D1 => 8 * 3_600_000,
+        _ => 0,
+    }
+}
+
 /// Which orders or fills to read: those of one instrument, or those of the whole
 /// market, which the exchange gives currency by currency.
 enum Scope {
@@ -116,10 +125,12 @@ impl DeribitTrader {
         let resolution = resolution(interval)
             .ok_or_else(|| self.unsupported(&format!("candles of {interval:?}")))?;
         let step = interval.to_seconds() as i64 * 1_000;
+        let shift = first_open_ms(interval);
         let now = timestamp_ms();
         let limit = limit as usize;
-        // The range of one request, both ends included.
-        let range = |start: i64, end: i64| {
+        // The range of one request, both ends included. A start inside a candle
+        // gives that candle too.
+        let chart = |resolution: &'static str, start: i64, end: i64| {
             let params = Params::new()
                 .text("instrument_name", &instrument.native)
                 .int("start_timestamp", start)
@@ -131,16 +142,29 @@ impl DeribitTrader {
                 chart.candles(instrument)
             }
         };
+        let range = |start: i64, end: i64| chart(resolution, start, end);
         let mut found: Vec<Candle> = Vec::new();
         match since_us {
             Some(since) => {
                 // Candles open on whole steps; round the moment up to one.
-                let since = (since.max(0) + 999) / 1_000;
-                let mut start = (since + step - 1) / step * step;
+                let next_open =
+                    |time: i64| (time - shift + step - 1).div_euclid(step) * step + shift;
+                let mut start = next_open((since.max(0) + 999) / 1_000);
+                let mut listed = false;
                 while found.len() < limit && start <= now {
                     let count = ((limit - found.len()) as i64).min(CANDLES);
                     let end = start + (count - 1) * step;
-                    found.extend(range(start, end.min(now)).await?);
+                    let page = range(start, end.min(now)).await?;
+                    // There may be years before the listing. One request of
+                    // daily candles finds the first day.
+                    if page.is_empty() && !listed {
+                        listed = true;
+                        let days = chart("1D", start, now).await?;
+                        let Some(first) = days.first() else { break };
+                        start = start.max(next_open(first.open_us / 1_000));
+                        continue;
+                    }
+                    found.extend(page);
                     start = end + step;
                 }
             }
@@ -148,7 +172,8 @@ impl DeribitTrader {
                 let mut end = now;
                 while found.len() < limit && end > 0 {
                     let count = ((limit - found.len()) as i64).min(CANDLES);
-                    let start = (end / step - (count - 1)) * step;
+                    let last = (end - shift).div_euclid(step) * step + shift;
+                    let start = last - (count - 1) * step;
                     let mut page = range(start.max(0), end).await?;
                     if page.is_empty() {
                         break;

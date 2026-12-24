@@ -59,7 +59,11 @@ const SWAP: Capabilities = SPOT.with(&[
 /// - The funding rate is the one of eight hours. Funding is charged all the
 ///   time, and its history has one rate for each hour.
 /// - Positions are net: there is no hedge mode, and no call sets leverage or the
-///   margin mode.
+///   margin mode. [`open_position`](Exchange::open_position) uses the leverage
+///   for the size only, and the whole account is the margin of the position.
+/// - A client id is a label, which Deribit does not keep unique. Cancelling by
+///   it cancels every open order that has it.
+/// - Daily candles open at 08:00 UTC.
 /// - Spot pairs that are routed to Coinbase have no public trades, and take
 ///   market, limit and stop limit orders only.
 /// - The history of spot orders and fills is read by instrument, so it needs a
@@ -493,7 +497,9 @@ impl Exchange for DeribitTrader {
             None => None,
         };
         let method = "private/get_positions";
-        let params = Params::new().text("currency", "any");
+        let params = Params::new()
+            .text("currency", "any")
+            .text("kind", self.kind());
         let rows: Vec<Box<RawValue>> = self.api.get(method, &params).await?.result;
         let mut positions = Vec::new();
         for row in rows {

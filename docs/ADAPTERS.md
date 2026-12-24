@@ -81,7 +81,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 ## What the core does for you
 
 - `place_order` rounds the size down and never up. Below the minimum it is an error before sending. A limit price goes to the passive side, a trigger price to the nearest tick.
-- `open_position` checks the order first, then sets the leverage, and stops if that fails. On a hedged account it names the side.
+- `open_position` checks the order first, then sets the leverage, and stops if that fails. On a hedged account it names the side. An adapter without `SetLeverage` says that the exchange has no such setting: the leverage is then only in the size of the order. An exchange that has the setting must have the call.
 - `close_position` closes both sides of a hedged account with reduce-only orders, in parts of the largest market size.
 - A size in coins on a spot market that buys by value only is converted at the best price.
 - `GTX` is `PostOnly`. A trailing stop is `Unsupported`.

@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::warn;
+use tradersdk_core::exchange::ErrorKind;
 use tradersdk_core::models::{
     now_ns, BookUpdate, BookUpdateKind, MarketDataEvent, MarketDataSubscription, MarketType,
     OrderbookLevel, PublicTrade, TakerSide,
@@ -19,6 +20,7 @@ use tradersdk_core::models::{
 use tradersdk_core::traits::MarketDataStream;
 use tradersdk_core::ws::{Backoff, Frame, Ping, WsConfig, WsConnection};
 
+use crate::api::{refusal, Refusal};
 use crate::config::{NAME, WS, WS_TEST};
 use crate::wire::{message, Arg, Params};
 
@@ -154,7 +156,7 @@ struct Incoming {
     method: Option<String>,
     params: Option<Published>,
     result: Option<Value>,
-    error: Option<Value>,
+    error: Option<Refusal>,
 }
 
 #[derive(Deserialize)]
@@ -375,13 +377,19 @@ fn answered(id: &str, incoming: &Incoming, asked: &mut Asked) -> Result<(), End>
     let Some(missing) = missing else {
         return Ok(());
     };
-    let reason = incoming
-        .error
-        .as_ref()
-        .map_or_else(String::new, |error| format!(": {error}"));
+    let error = incoming.error.as_ref();
+    let error = error.map(|error| refusal(error, "public/subscribe"));
+    // A limit or a pause of the exchange passes, an unknown channel does not.
+    let passes = error.as_ref().is_some_and(|error| {
+        matches!(
+            error.kind(),
+            ErrorKind::RateLimited | ErrorKind::Unavailable
+        )
+    });
+    let reason = error.map_or_else(String::new, |error| format!(": {error}"));
     let refused = format!("the subscription to {missing} is refused{reason}");
     warn!("deribit: {refused}");
-    match again {
+    match again || passes {
         true => Err(End::Lost),
         false => Err(End::Refused(refused)),
     }

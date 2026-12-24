@@ -534,8 +534,6 @@ pub(crate) struct PositionRow {
     pub instrument_name: String,
     direction: String,
     #[serde(default)]
-    kind: String,
-    #[serde(default)]
     size: Num,
     #[serde(default)]
     size_currency: Num,
@@ -568,10 +566,9 @@ impl PositionRow {
                 return Err(ExchangeError::invalid_response(NAME, message));
             }
         };
-        // `size` is in dollars for every inverse future and in the base currency
-        // for every option. A linear future, which has a pair for its name, is
-        // traded in the base currency, given apart.
-        let linear = self.kind != "option" && self.instrument_name.contains('_');
+        // `size` is in dollars for every future. A linear future, which has a
+        // pair for its name, is traded in the base currency, given apart.
+        let linear = self.instrument_name.contains('_');
         let quantity = match linear {
             true => self.size_currency.need("size_currency")?,
             false => size,
