@@ -3,9 +3,9 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.3.0, kucoin 0.3.0, okx 0.3.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bitget 0.3.0, bybit 0.3.0, gate 0.3.0, kucoin 0.3.0, okx 0.3.0, warming 0.3.0.
 ### Added
-- Binance, Bybit, Gate, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #119, #127, #129)
+- Binance, Bitget, Bybit, Gate, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
@@ -22,6 +22,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bitget 0.2.0, bybit 0.3.0, gate 0.3.0
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
 - Bitget: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#29)
+- Bitget: only regular orders and their cancellation go over the WebSocket, on spot and on perpetuals in USDT, because Bitget documents no more than that for it. Trigger orders, changes of an order, `cancel_all_orders`, spot orders with a take profit or a stop loss, perpetuals in USDC and demo trading go over REST. (#114)
 - Gate: an entry with a take profit or a stop loss is refused. Before, both were ignored, and the position stayed without a stop. (#26)
 - Gate: an entry is not sent when the leverage cannot be set. (#26)
 - Gate: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#26)
