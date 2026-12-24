@@ -174,7 +174,11 @@ async fn a_refused_sign_in_is_an_error() {
     ] {
         let ws = MockWs::start(move |frame| vec![answered(frame, code, "no")]).await;
         let (_server, trader) = signed_in(MarketType::Swap, &ws).await;
-        let error = trader.account_events(16).await.err().expect("accepted");
+        let error = trader
+            .account_events(16)
+            .await
+            .map(drop)
+            .expect_err("accepted");
         assert_eq!(error.kind(), kind, "{error}");
         assert!(frames(&ws, "sub").is_empty());
     }
@@ -188,7 +192,11 @@ async fn a_refused_subscription_is_an_error() {
     })
     .await;
     let (_server, trader) = signed_in(MarketType::Swap, &ws).await;
-    let error = trader.account_events(16).await.err().expect("accepted");
+    let error = trader
+        .account_events(16)
+        .await
+        .map(drop)
+        .expect_err("accepted");
     assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{error}");
     assert_eq!(error.code(), Some("1703403"));
 }
