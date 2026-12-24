@@ -1,6 +1,6 @@
 //! Sending requests to Hyperliquid and reading what it answers.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
@@ -46,6 +46,9 @@ pub(crate) struct Api {
     base: String,
     orders: OrderSocket,
     posts: Posts,
+    /// Whether the order connection has been asked for: a read alone does not
+    /// open it.
+    ordering: Arc<AtomicBool>,
     nonce: Arc<AtomicU64>,
 }
 
@@ -61,6 +64,7 @@ impl Api {
         Ok(Self {
             orders: OrderSocket::new(&http, protocol),
             posts,
+            ordering: Arc::default(),
             http,
             base: config.http_url(base),
             config,
@@ -72,9 +76,33 @@ impl Api {
         &self.config
     }
 
-    /// The connection for orders.
+    /// The connection for orders, asked for from now on.
     pub fn orders(&self) -> &OrderSocket {
+        self.ordering.store(true, Ordering::SeqCst);
         &self.orders
+    }
+
+    /// Change a setting: over the order connection if it has been asked for.
+    /// A setting alone does not open it.
+    pub async fn change(&self, action: &Action) -> ExchangeResult<Value> {
+        if self.ordering.load(Ordering::SeqCst) {
+            self.order(action).await
+        } else {
+            self.post(action).await
+        }
+    }
+
+    /// Read what an order needs: over the order connection while it is open,
+    /// and over HTTP otherwise. A read can be asked twice.
+    pub async fn read<T: DeserializeOwned>(&self, body: Value, weight: u32) -> ExchangeResult<T> {
+        if self.ordering.load(Ordering::SeqCst) {
+            let text = body.to_string();
+            let request = |id: &str| Ok(self.posts.request(id, "info", &text));
+            if let Some(Ok(answer)) = self.orders.call(request, crate::orders::decode_info).await {
+                return Ok(answer);
+            }
+        }
+        self.info(body, weight).await
     }
 
     /// The address of the account, which all private reads name.
@@ -168,9 +196,9 @@ impl Api {
     pub async fn order(&self, action: &Action) -> ExchangeResult<Value> {
         let request = |id: &str| {
             let payload = serialize(&self.signed(action)?)?;
-            Ok(self.posts.request(id, &payload))
+            Ok(self.posts.request(id, "action", &payload))
         };
-        match self.orders.call(request, crate::orders::decode).await {
+        match self.orders().call(request, crate::orders::decode).await {
             Some(answer) => answer,
             None => self.post(action).await,
         }

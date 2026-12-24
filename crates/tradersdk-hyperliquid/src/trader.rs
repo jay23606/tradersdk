@@ -221,7 +221,7 @@ impl HyperliquidTrader {
         } else {
             "metaAndAssetCtxs"
         };
-        let (_, rows): (Value, Vec<Value>) = self.api.info(json!({ "type": kind }), HEAVY).await?;
+        let (_, rows): (Value, Vec<Value>) = self.api.read(json!({ "type": kind }), HEAVY).await?;
         // The list of spot has coins that no market of the list of instruments
         // has, so it is searched by name.
         let row = if spot {
@@ -237,12 +237,12 @@ impl HyperliquidTrader {
 
     async fn depth(&self, instrument: &Instrument) -> ExchangeResult<Depth> {
         let body = json!({ "type": "l2Book", "coin": instrument.native });
-        self.api.info(body, LIGHT).await
+        self.api.read(body, LIGHT).await
     }
 
     async fn mid(&self, instrument: &Instrument) -> ExchangeResult<Decimal> {
         let body = json!({ "type": "allMids" });
-        let mids: std::collections::HashMap<String, Decimal> = self.api.info(body, LIGHT).await?;
+        let mids: std::collections::HashMap<String, Decimal> = self.api.read(body, LIGHT).await?;
         mids.get(&instrument.native).copied().ok_or_else(|| {
             let message = format!("no price of {}", instrument.symbol);
             ExchangeError::invalid_response(NAME, message)
@@ -257,7 +257,7 @@ impl HyperliquidTrader {
             OrderId::Client(id) => json!(id),
         };
         let body = json!({ "type": "orderStatus", "user": user, "oid": oid });
-        let answer: Lookup = self.api.info(body, LIGHT).await?;
+        let answer: Lookup = self.api.read(body, LIGHT).await?;
         match (answer.status.as_str(), answer.order) {
             ("order", Some(row)) => Ok(Some(row)),
             ("unknownOid", _) => Ok(None),
@@ -281,7 +281,7 @@ impl HyperliquidTrader {
 
     async fn open_rows(&self) -> ExchangeResult<Vec<OrderRow>> {
         let body = json!({ "type": "frontendOpenOrders", "user": self.api.user()? });
-        self.api.info(body, HEAVY).await
+        self.api.read(body, HEAVY).await
     }
 
     /// The order of an action, and after it the ones of its exits.
@@ -383,7 +383,7 @@ impl HyperliquidTrader {
             "user": self.api.user()?,
             "coin": instrument.native,
         });
-        let active: Active = self.api.info(body, HEAVY).await?;
+        let active: Active = self.api.read(body, HEAVY).await?;
         Ok(active.leverage)
     }
 
@@ -398,7 +398,7 @@ impl HyperliquidTrader {
             is_cross,
             leverage,
         };
-        self.api.post(&action).await.map(|_| ())
+        self.api.change(&action).await.map(|_| ())
     }
 
     /// Whether spot and perpetuals share one balance, which is then that of spot.

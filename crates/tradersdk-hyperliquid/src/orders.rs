@@ -1,4 +1,4 @@
-//! Orders over the WebSocket, as `post` requests.
+//! Orders, and the reads they need, over the WebSocket as `post` requests.
 //!
 //! There is no sign-in: each action carries its signature.
 
@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
 use tradersdk_core::exchange::*;
@@ -27,7 +28,7 @@ pub(crate) struct Posts(Arc<Mutex<(u64, VecDeque<(u64, String)>)>>);
 
 impl Posts {
     /// The message that posts an action, numbered and remembered.
-    pub fn request(&self, id: &str, payload: &str) -> String {
+    pub fn request(&self, id: &str, kind: &str, payload: &str) -> String {
         let mut posts = self.0.lock().unwrap_or_else(|e| e.into_inner());
         posts.0 += 1;
         let number = posts.0;
@@ -36,7 +37,7 @@ impl Posts {
             posts.1.pop_front();
         }
         format!(
-            r#"{{"method":"post","id":{number},"request":{{"type":"action","payload":{payload}}}}}"#
+            r#"{{"method":"post","id":{number},"request":{{"type":"{kind}","payload":{payload}}}}}"#
         )
     }
 
@@ -98,6 +99,20 @@ impl OrderProtocol for Protocol {
     }
 }
 
+/// Read an answer to a posted read.
+pub(crate) fn decode_info<T: DeserializeOwned>(text: &str) -> ExchangeResult<T> {
+    let unreadable = |error: serde_json::Error| {
+        ExchangeError::invalid_response(NAME, format!("order connection: {error}"))
+    };
+    let mut message: Message = serde_json::from_str(text).map_err(unreadable)?;
+    if message.data["response"]["type"] != "info" {
+        let error = "order connection: the read was not answered";
+        return Err(ExchangeError::invalid_response(NAME, error));
+    }
+    let data = message.data["response"]["payload"]["data"].take();
+    serde_json::from_value(data).map_err(unreadable)
+}
+
 /// Read an answer to a posted action.
 pub(crate) fn decode(text: &str) -> ExchangeResult<Value> {
     let unreadable = |error: serde_json::Error| {
@@ -139,7 +154,7 @@ mod tests {
     #[test]
     fn an_answer_finds_its_request() {
         let posts = Posts::default();
-        let sent = posts.request("first", "{}");
+        let sent = posts.request("first", "action", "{}");
         assert_eq!(sent, r#"{"method":"post","id":1,"request":{"type":"action","payload":{}}}"#);
         let protocol = Protocol {
             config: ExchangeConfig::new(MarketType::Swap),
