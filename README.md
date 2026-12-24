@@ -54,6 +54,9 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 swaps on BingX and Kraken. Elsewhere `create_trader` returns an error, so an order meant
 for a test never reaches the real market.
 
+What only one adapter has, such as its stream types, is in its own module:
+`tradersdk::exchanges::binance`, `tradersdk::exchanges::bybit` and so on.
+
 Coverage is not uniform — every adapter reports what it actually supports through
 `trader.capabilities()`, so you can check before you call rather than discovering
 at runtime.
@@ -312,7 +315,7 @@ maturin develop
 
 Pre-1.0. The trait is stable in shape but not yet frozen — minor releases may
 break it while adapter coverage fills in. Pin a tag if that matters to you:
-`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.9.0" }`.
+`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.9.1" }`.
 
 ## License
 

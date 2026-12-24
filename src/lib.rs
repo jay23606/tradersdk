@@ -189,5 +189,6 @@ pub use models::{
     Orderbook, TickerInfo,
 };
 pub use tradersdk_core::{
-    exchange, Credentials, ErrorKind, ExchangeError, ExchangeResult, Secret, Symbol, SymbolError,
+    exchange, Credentials, ErrorKind, ExchangeError, ExchangeResult, MarketDataStream, Secret,
+    Symbol, SymbolError,
 };
