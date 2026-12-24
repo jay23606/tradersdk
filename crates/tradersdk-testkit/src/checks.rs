@@ -226,8 +226,10 @@ async fn call(exchange: &dyn Exchange, subject: &Subject, what: Capability) -> E
         Capability::SetLeverage => exchange.set_leverage(symbol, 2).await,
         Capability::SetMarginMode => exchange.set_margin_mode(symbol, MarginMode::Isolated).await,
         Capability::PositionMode => {
-            let read = done(exchange.position_mode()).await;
-            let written = exchange.set_position_mode(PositionMode::OneWay).await;
+            let read = done(exchange.position_mode(symbol)).await;
+            let written = exchange
+                .set_position_mode(symbol, PositionMode::OneWay)
+                .await;
             match read {
                 Err(error) if error.kind() == ErrorKind::Unsupported => Err(error),
                 _ => written,

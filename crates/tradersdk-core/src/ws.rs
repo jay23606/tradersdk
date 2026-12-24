@@ -175,19 +175,24 @@ impl WsConnection {
     /// Dropping the future before it ends loses nothing.
     pub async fn next(&mut self) -> ExchangeResult<Frame> {
         loop {
+            let now = Instant::now();
+            if self.ping_at.is_some_and(|ping| now >= ping) {
+                self.send_ping(now).await?;
+            }
             let silent_at = self.heard_at + self.idle_timeout;
             let wake_at = self.ping_at.map_or(silent_at, |ping| ping.min(silent_at));
             let message = tokio::select! {
+                // What has arrived comes first: after a long pause of the
+                // caller the silence is not the exchange's.
+                biased;
                 message = self.socket.next() => message,
                 () = tokio::time::sleep_until(wake_at) => {
-                    let now = Instant::now();
-                    if now >= silent_at {
+                    if Instant::now() >= silent_at {
                         return Err(self.lost(format!(
                             "no message in {} s",
                             self.idle_timeout.as_secs()
                         )));
                     }
-                    self.send_ping(now).await?;
                     continue;
                 }
             };
