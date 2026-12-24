@@ -87,6 +87,14 @@ const SPOT_CODE: u64 = 3;
 fn read_message(message: &Value, credentials: &Credentials) -> Result<Heard, String> {
     let (method, path, allowed): (_, _, &[&str]) = match message["op"].as_str() {
         Some("login") => return read_sign_in(message, credentials),
+        Some("subscribe") => {
+            let positions = json!([{"channel": "positions", "instType": "SWAP"}]);
+            if message["args"] != positions {
+                return Err("the channel is not positions".into());
+            }
+            let answer = json!({"event": "subscribe", "arg": positions[0], "connId": "a4d3ae55"});
+            return Ok(Heard::Other(Some(answer)));
+        }
         Some("order") => (
             "POST",
             ORDER,

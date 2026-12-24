@@ -11,10 +11,13 @@ use tradersdk_core::ws::WsConnection;
 use crate::account::{sign_in, RECONNECT_NOTICE};
 use crate::api;
 use crate::config::{NAME, PRIVATE_WS, PRIVATE_WS_DEMO};
+use crate::held::{self, Held};
 
-/// The order connection of an account.
+/// The order connection of an account. It also tells the open positions,
+/// because an order that closes one has to name its margin mode.
 pub(crate) struct Protocol {
     pub config: ExchangeConfig,
+    pub held: Held,
 }
 
 #[derive(Deserialize)]
@@ -24,6 +27,13 @@ struct Head {
     event: Option<String>,
     #[serde(default)]
     code: String,
+    arg: Option<Channel>,
+}
+
+#[derive(Deserialize)]
+struct Channel {
+    #[serde(default)]
+    channel: String,
 }
 
 #[async_trait]
@@ -32,7 +42,15 @@ impl OrderProtocol for Protocol {
         let host = self
             .config
             .choose(NAME, PRIVATE_WS, Some(PRIVATE_WS_DEMO))?;
-        sign_in(&self.config, host).await
+        // What the last connection said is out of date.
+        self.held.forget();
+        let mut socket = sign_in(&self.config, host).await?;
+        if self.config.market_type == MarketType::Swap {
+            // Orders do not wait for the answer: without the channel the
+            // positions are read before an order that closes one.
+            socket.send(held::subscribe().to_string()).await?;
+        }
+        Ok(socket)
     }
 
     fn read(&self, text: &str) -> Incoming {
@@ -40,8 +58,17 @@ impl OrderProtocol for Protocol {
             // The pong is not JSON.
             return Incoming::Other;
         };
-        if head.event.as_deref() == Some("notice") && head.code == RECONNECT_NOTICE {
-            return Incoming::Leaving { refused: None };
+        match head.event.as_deref() {
+            Some("notice") if head.code == RECONNECT_NOTICE => {
+                return Incoming::Leaving { refused: None };
+            }
+            // Too many connections of the account have the channel. OKX ends the
+            // newest subscription, sometimes an older one.
+            Some("channel-conn-count-error" | "unsubscribe") => self.held.forget(),
+            None if head.arg.is_some_and(|arg| arg.channel == held::CHANNEL) => {
+                self.held.update(text);
+            }
+            _ => {}
         }
         // An error event with an id answers that request. One without an id
         // names no order: the order waits until the core gives up on it, and
@@ -115,6 +142,7 @@ mod tests {
     fn messages_are_told_apart() {
         let protocol = Protocol {
             config: ExchangeConfig::new(MarketType::Spot),
+            held: Held::default(),
         };
         for (text, expected) in [
             ("pong", Incoming::Other),
