@@ -1,0 +1,33 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "category": "linear",
+    "list": [
+      {
+        "execId": "bbd125d3-2fe9-591d-b62c-5d2b0e927d99",
+        "symbol": "BTCUSDT",
+        "price": "47112.90",
+        "size": "0.045",
+        "side": "Sell",
+        "time": "1798085400495",
+        "isBlockTrade": false,
+        "isRPITrade": false,
+        "seq": "879150280192"
+      },
+      {
+        "execId": "f82ee231-5660-588b-881f-9016078f631a",
+        "symbol": "BTCUSDT",
+        "price": "47112.90",
+        "size": "0.009",
+        "side": "Sell",
+        "time": "1798085400444",
+        "isBlockTrade": false,
+        "isRPITrade": false,
+        "seq": "879150279335"
+      }
+    ]
+  },
+  "retExtInfo": {},
+  "time": 1798085401016
+}

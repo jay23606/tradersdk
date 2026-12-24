@@ -16,6 +16,7 @@
 mod account;
 mod compat;
 mod config;
+mod history;
 mod instrument;
 mod order;
 #[cfg(test)]
@@ -24,6 +25,7 @@ mod types;
 
 pub use account::*;
 pub use config::*;
+pub use history::*;
 pub use instrument::*;
 pub use order::*;
 pub use types::*;
@@ -99,6 +101,10 @@ pub trait Exchange: Send + Sync {
     }
 
     /// Past funding payments, oldest first.
+    ///
+    /// Like every history call: with `since_us` the first `limit` entries from
+    /// that time on, without it the newest `limit` of the period the exchange
+    /// looks back by default. The adapter turns as many pages as this takes.
     async fn funding_history(
         &self,
         _symbol: &str,
@@ -113,7 +119,8 @@ pub trait Exchange: Send + Sync {
         Err(self.unsupported("open_interest"))
     }
 
-    /// Past open interest, oldest first.
+    /// Past open interest, oldest first. See [`Exchange::funding_history`] for
+    /// `since_us` and `limit`.
     async fn open_interest_history(
         &self,
         _symbol: &str,
@@ -144,13 +151,15 @@ pub trait Exchange: Send + Sync {
         Err(self.unsupported("set_margin_mode"))
     }
 
-    /// Whether the account holds one position per symbol or two.
-    async fn position_mode(&self) -> ExchangeResult<PositionMode> {
+    /// Whether the account holds one position in this symbol or two. Most
+    /// exchanges have one mode for the whole account and ignore the symbol.
+    async fn position_mode(&self, _symbol: &str) -> ExchangeResult<PositionMode> {
         Err(self.unsupported("position_mode"))
     }
 
-    /// Change the position mode. `Ok` when it is already set.
-    async fn set_position_mode(&self, _mode: PositionMode) -> ExchangeResult<()> {
+    /// Change the position mode. `Ok` when it is already set. The change is for
+    /// this symbol, or for the whole account where the exchange has one mode.
+    async fn set_position_mode(&self, _symbol: &str, _mode: PositionMode) -> ExchangeResult<()> {
         Err(self.unsupported("set_position_mode"))
     }
 
@@ -191,7 +200,8 @@ pub trait Exchange: Send + Sync {
         Err(self.unsupported("open_orders"))
     }
 
-    /// Finished orders, oldest first.
+    /// Finished orders, oldest first. See [`Exchange::funding_history`] for
+    /// `since_us` and `limit`.
     async fn order_history(
         &self,
         _symbol: Option<&str>,
@@ -201,7 +211,8 @@ pub trait Exchange: Send + Sync {
         Err(self.unsupported("order_history"))
     }
 
-    /// Executions, oldest first.
+    /// Executions, oldest first. See [`Exchange::funding_history`] for
+    /// `since_us` and `limit`.
     async fn fills(
         &self,
         _symbol: Option<&str>,
@@ -295,6 +306,9 @@ pub trait Exchange: Send + Sync {
     }
 
     /// Set the leverage and open a position worth `margin` × `leverage`.
+    ///
+    /// On a hedged account the order names the side of the position, where the
+    /// adapter can read the mode ([`Capability::PositionMode`]).
     async fn open_position(&self, entry: &EntryRequest) -> ExchangeResult<OrderAck> {
         open_position(self, entry).await
     }
@@ -521,7 +535,7 @@ async fn open_position<E: Exchange + ?Sized>(
 
     // Refuse a bad order before the leverage of the account is changed.
     let rules = exchange.order_rules();
-    let order = order::prepare(
+    let mut order = order::prepare(
         exchange.name(),
         &request,
         instrument.clone(),
@@ -529,9 +543,12 @@ async fn open_position<E: Exchange + ?Sized>(
         Some(price),
     )?;
     if !spot {
-        exchange
-            .set_leverage(&instrument.symbol, entry.leverage)
-            .await?;
+        let symbol = &instrument.symbol;
+        let known = rules.position_side && exchange.capabilities().has(Capability::PositionMode);
+        if known && exchange.position_mode(symbol).await? == PositionMode::Hedge {
+            order.position_side = Some(entry.side);
+        }
+        exchange.set_leverage(symbol, entry.leverage).await?;
     }
     place_prepared(exchange, order).await
 }

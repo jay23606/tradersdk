@@ -3,8 +3,32 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-24
+Bybit is the first adapter with the `Exchange` interface. Code that uses it through `create_trader` keeps working, with the changes listed below.
 ### Added
-- `tradersdk-testkit`, a test-only crate: a mock HTTP and WebSocket server and one list of checks for all adapters, among them what an order looks like to the exchange, lost answers, signatures and leaked secrets. No adapter uses it yet. The request signers are checked against RFC 4231. (#8)
+- `create_exchange(name, ExchangeConfig)` returns an exchange with the new interface. It works for Bybit; the other names return `Unsupported` until their adapters move.
+- Bybit: candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, margin mode, position mode and an account stream with orders and fills. USDC perpetuals (`BTC/USDC:USDC`) work in every call. (#20, #21)
+- [docs/ADAPTERS.md](docs/ADAPTERS.md): how an adapter is written, with Bybit as the reference.
+- `history_from` in the core reads the first entries of a history since a moment from exchanges that answer with the newest ones.
+- `tradersdk-testkit`, a test-only crate: a mock HTTP and WebSocket server and one list of checks for all adapters, among them what an order looks like to the exchange, lost answers, signatures and leaked secrets. The request signers are checked against RFC 4231. (#8)
+### Changed
+- `Exchange::position_mode` and `set_position_mode` take a symbol: on some exchanges each instrument has its own mode. `open_position` names the side on a hedged account.
+- Bybit sends orders over REST. The WebSocket for orders is gone: it signed in again for each order and could lose the answer. (#20, #22)
+- Bybit: an entry is not sent when the leverage cannot be set. Before, the failure was ignored and the order went out with the old leverage. (#20)
+- Bybit: a take profit or stop loss on spot is refused before sending. Before, it was dropped without a word. (#20)
+- Bybit: an order size is rounded down to the step of the instrument, and an order below the minimum is refused before sending. (#20)
+- Bybit: the public stream takes a symbol, not a bare coin (`BTCUSDT`, not `BTC`), and ends with an error when Bybit refuses a subscription. Order book depths are 1, 50, 200 and 1000. (#21, #22)
+### Removed
+- `tradersdk-bybit`: the client, service and model modules. Use `BybitTrader` and `MarketStreamService`.
+### Fixed
+- Bybit: a lost answer to an order is `OutcomeUnknown` with the client order id, and a refused order carries the code and message of Bybit. (#20)
+- Bybit: closing a hedged account closes the side that is open. The first row of the position list was used, also when it was empty. (#20)
+- Bybit: an order that was filled in part and then cancelled is `Cancelled` and keeps its filled size. An unknown status is `Unknown`, not new. (#20)
+- Bybit: the balance is an error when it cannot be read, not zero, and accounts with isolated margin are read. (#21)
+- Bybit: HTTP errors and refusals are typed, rate limits make all requests wait, and requests have a time limit. (#22)
+- Bybit: a public or private stream that goes silent is connected again. (#22)
+- `WsConnection` sends its ping on time also when the exchange never stops sending.
 
 ## [0.6.0] - 2026-12-24
 This release prepares every adapter for a new trait. The adapters themselves have not moved yet: their open problems are listed in the issues.

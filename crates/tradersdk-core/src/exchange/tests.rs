@@ -23,6 +23,8 @@ struct Fake {
     cache: InstrumentCache,
     positions: Vec<Position>,
     leverage: ExchangeResult<()>,
+    /// `None`: this exchange does not tell its mode.
+    mode: Option<PositionMode>,
     answers: Mutex<Vec<Answer>>,
     sent: Mutex<Vec<PreparedOrder>>,
     calls: Mutex<Vec<String>>,
@@ -48,6 +50,7 @@ impl Fake {
             cache: InstrumentCache::new(),
             positions: Vec::new(),
             leverage: Ok(()),
+            mode: None,
             answers: Mutex::default(),
             sent: Mutex::default(),
             calls: Mutex::default(),
@@ -120,13 +123,15 @@ impl Exchange for Fake {
             Capability::CancelOrder,
             Capability::AccountEvents,
         ]);
+        const SWAP: Capabilities = SPOT.with(&[
+            Capability::Positions,
+            Capability::SetLeverage,
+            Capability::FundingRate,
+        ]);
         match self.market {
             MarketType::Spot => SPOT,
-            MarketType::Swap => SPOT.with(&[
-                Capability::Positions,
-                Capability::SetLeverage,
-                Capability::FundingRate,
-            ]),
+            MarketType::Swap if self.mode.is_some() => SWAP.with(&[Capability::PositionMode]),
+            MarketType::Swap => SWAP,
         }
     }
 
@@ -184,6 +189,11 @@ impl Exchange for Fake {
         let call = format!("leverage {symbol} {leverage}");
         self.calls.lock().unwrap().push(call);
         self.leverage.clone()
+    }
+
+    async fn position_mode(&self, symbol: &str) -> ExchangeResult<PositionMode> {
+        self.calls.lock().unwrap().push(format!("mode {symbol}"));
+        self.mode.ok_or_else(|| self.unsupported("position_mode"))
     }
 
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
@@ -308,6 +318,25 @@ async fn an_entry_sets_the_leverage_first_and_carries_its_exits() {
     assert!(price(&sent[0].stop_loss) > d("104"));
     assert_eq!(ack.take_profit, ExitLeg::Attached);
     assert_eq!(ack.stop_loss, ExitLeg::Attached);
+}
+
+#[tokio::test]
+async fn an_entry_on_a_hedged_account_names_its_side() {
+    for (mode, side) in [
+        (PositionMode::Hedge, Some(PositionSide::Short)),
+        (PositionMode::OneWay, None),
+    ] {
+        let mut fake = Fake::swap();
+        fake.rules.attached_exits = false;
+        fake.mode = Some(mode);
+        fake.open_position(&entry(PositionSide::Short))
+            .await
+            .unwrap();
+        assert!(fake.calls().contains(&"mode BTC/USDT:USDT".to_string()));
+        let sent = fake.sent();
+        assert_eq!(sent.len(), 3, "the entry and its two exits");
+        assert!(sent.iter().all(|order| order.position_side == side));
+    }
 }
 
 #[tokio::test]

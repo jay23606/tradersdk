@@ -1,5 +1,5 @@
 //! Run with:
-//! `cargo run -p tradersdk-bybit --example market_stream -- bybit spot BTCUSDT`
+//! `cargo run -p tradersdk-bybit --example bybit_market_stream -- bybit spot BTCUSDT`
 
 use std::{collections::HashMap, env, time::Duration};
 
@@ -14,7 +14,7 @@ use tradersdk_core::{
 async fn main() -> Result<()> {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
     if args.len() < 3 {
-        bail!("usage: market_stream <bybit> <spot|swap> <SYMBOL...>");
+        bail!("usage: bybit_market_stream <bybit> <spot|swap> <SYMBOL...>");
     }
     let exchange = args.remove(0);
     if !exchange.eq_ignore_ascii_case("bybit") {

@@ -1,0 +1,21 @@
+{
+  "retCode": 0,
+  "retMsg": "OK",
+  "result": {
+    "category": "linear",
+    "list": [
+      {
+        "symbol": "BTCUSDT",
+        "fundingRate": "0.0000874",
+        "fundingRateTimestamp": "1798070400000"
+      },
+      {
+        "symbol": "BTCUSDT",
+        "fundingRate": "0.0001",
+        "fundingRateTimestamp": "1798041600000"
+      }
+    ]
+  },
+  "retExtInfo": {},
+  "time": 1798085400984
+}

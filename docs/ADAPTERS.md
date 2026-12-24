@@ -1,0 +1,105 @@
+# How an adapter is written
+
+An adapter is one crate, `crates/tradersdk-<exchange>`, with one type that implements `tradersdk_core::exchange::Exchange`. `crates/tradersdk-bybit` is the reference: when this page and your exchange leave a question open, do what Bybit does.
+
+The core does the work that is the same everywhere: rounding, checks of an order, exits, closing, retries, rate limits, reconnects. The adapter translates. If you are about to round a size, sleep before a retry or generate an order id, the core has it already.
+
+## The crate
+
+| File | Holds |
+|---|---|
+| `config.rs` | `NAME` (lowercase, as in the factory), hosts of the live and the test environment |
+| `api.rs` | Requests: signing, reading the envelope of an answer, codes to `ErrorKind`, pages |
+| `wire.rs` | Rows of the answers as the exchange sends them, and their conversion to the types of the core |
+| `trader.rs` | The type, its capabilities and order rules, `impl Exchange` |
+| `history.rs` | Calls that read the past, when they need pages or windows |
+| `account.rs` | The private stream, an `AccountFeed` |
+| `market_stream.rs` | `MarketDataStream`, the public stream |
+
+The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its old `new(..) -> Self`. It implements `Exchange` and **not** `ExchangeTrader`: the core provides the old trait for it. Remove the code that this replaces; do not leave a second client beside the new one. Then add the adapter to `create_exchange` in `tradersdk-providers`.
+
+## Rules
+
+**Numbers and time.** Prices and sizes are `Decimal`, read from the text of the exchange with `num::dec` and written with `num::plain`. No `f64` on the way. Times are microseconds (`num::ms` and `num::secs` convert); never invent a time or a value the exchange did not send. A field that is absent or empty is `None`, not zero.
+
+**Instruments.** `load_instruments` returns every active instrument of the market with its tick, step, limits and contract size. Use unified symbols: `BTC/USDT`, `BTC/USDT:USDT`, `BTC/USD:BTC`. Dated futures and options are left out. A row that cannot be read is skipped with a warning, so that one new listing does not stop trading. All other calls take the symbol through `self.instrument(symbol)` and send `instrument.native`. An instrument in an answer that is not in the list keeps its native name.
+
+**Units.** The public size is in base coins, for inverse contracts in the quote currency. If the exchange counts contracts, send `order.contracts()` and convert each size that comes back with `from_contracts`: orders, positions, fills, books, trades, candles, open interest.
+
+**Orders.**
+
+- `order_rules()` says what the exchange takes. The core checks an order against it, rounds it and refuses what does not fit; `submit_order` gets a `PreparedOrder` and sends all of it. A field that you cannot send is an error, never left out.
+- Send the client order id always. Choose the `ClientIdRule` by the documentation.
+- A market order on spot has its unit in `order.amount`. Tell the exchange which one it is.
+- `position_side` is `Some` on a hedged account only.
+- With `attached_exits: true` take profit and stop loss travel with the order. With `false` the core places them as separate reduce-only orders after a market entry, and refuses them on a limit entry.
+- Orders go over REST.
+
+**Answers to orders.** `HttpClient::send` with `Mode::Write` never repeats a request and turns a lost or unreadable answer into `OutcomeUnknown` with the client id. Do not catch it. An answer that is accepted but has no order id is unknown as well; the core sees to that.
+
+**Statuses.** Map every status of the documentation. One that is not there is `OrderStatus::Unknown` and keeps its text in `raw_status`. An order that was filled in part and then cancelled is `Cancelled` with the filled size.
+
+**Errors.** The HTTP status and the code of the exchange are checked in one place, `api.rs`. Every code that the documentation lists for the calls you use gets its `ErrorKind`; the rest is `Exchange`. Keep the code (`with_code`) and the message. Pay attention to these:
+
+- `RateLimited` with `retry_after` stops all clients of the host for that time.
+- `InvalidResponse` for an answer that cannot be read. Never a default: a balance that cannot be read is an error, not zero.
+- `OrderNotFound` when an order to cancel is not open, `SymbolNotFound`, `InsufficientFunds`, `Authentication`, `PermissionDenied`: callers act on them.
+- A setting that has the wanted value already (leverage, margin mode, position mode) is a success, also when the exchange calls it an error.
+
+**Capabilities.** `capabilities()` lists exactly the calls that work on this market. All others return `Unsupported`, before a request is sent. Implement every call that the exchange has.
+
+**Lists.**
+
+- Oldest first, at most `limit` entries, as many pages as this takes.
+- With `since_us`: the first `limit` entries from that moment on. Most exchanges answer with the newest entries of a period; `history_from` finds the oldest ones. In the `Part` it asks for, `complete` is `false` as soon as anything was left out, also what you cut off yourself.
+- Without `since_us`: the newest `limit` entries of the period that the exchange looks back by default.
+- An order, position or fill that cannot be read is an error. A missing one is money that nobody watches.
+- When a list exists by settlement coin or kind of order only, ask for each and join them.
+
+**Private stream.** Implement `AccountFeed` and return `run_account_feed(feed, buffer).await`. `open` connects, signs in, subscribes and **waits for the answers**: a refused key is `Authentication`, a refused subscription is `PermissionDenied`. Payments of funding and other rows that are not trades are not fills. A row that cannot be read becomes `Unreadable`; the rows after it still arrive.
+
+**Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot.
+
+**Secrets.** Keys come from `config.require_credentials(NAME)` and are opened with `expose()` only where a request is signed. No request, header or sign-in frame goes to the log.
+
+## What the core does for you
+
+- `place_order` rounds the size down and never up. Below the minimum it is an error before sending. A limit price goes to the passive side, a trigger price to the nearest tick.
+- `open_position` checks the order first, then sets the leverage, and stops if that fails. On a hedged account it names the side.
+- `close_position` closes both sides of a hedged account with reduce-only orders, in parts of the largest market size.
+- A size in coins on a spot market that buys by value only is converted at the best price.
+- `GTX` is `PostOnly`. A trailing stop is `Unsupported`.
+- The instrument list is an hour old at most. An unknown symbol is looked up again every 10 seconds at most.
+- Reads are repeated twice after network errors and signed again each time. Requests of one host share the limit from `RateLimit`.
+
+## Tests
+
+| File | Holds |
+|---|---|
+| `tests/data/*.json` | Answers of the public endpoints, recorded from the live exchange and cut to one or two rows |
+| `tests/common/mod.rs` | The server with instruments, ticker and clock; rows of orders, positions and fills; a check of the signature |
+| `tests/adapter.rs` | A `Subject` for spot and one for contracts, and `check(&subject).await` for each |
+| `tests/market_data.rs`, `trading.rs`, `account.rs` | What is special about this exchange |
+| `tests/live.rs` | `live::check_public` against the real exchange, `#[ignore]` |
+
+- Write the functions of the `Subject` that read a request (`read_order`, `signature`) from the documentation of the exchange, not from your code. Otherwise both make the same mistake.
+- Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).
+- Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss.
+- Test every point of the issues that the change closes.
+- Run the live test before you open the pull request: `cargo test -p tradersdk-<exchange> --test live -- --ignored --nocapture`. Compare tick, step, contract size and volume with the site of the exchange.
+- Never place an order on a real exchange from a test. No test needs a key.
+
+## Before the pull request
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings -A dead_code
+cargo test --workspace
+./scripts/check_schemas.sh
+cargo check -p tradersdk --no-default-features --features <exchange>
+```
+
+- All issues of one exchange go into one pull request, `Closes #N` for each.
+- Raise the version of the adapter crate. Write what changes for the user under `## [Unreleased]` in `CHANGELOG.md`.
+- Say in the documentation of the type what is special about the exchange: what a setting applies to, how long history is kept, what it does not tell.
+- Behavior that you could not check without an account goes into the pull request as a list.

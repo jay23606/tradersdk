@@ -1,802 +1,724 @@
-//! Bybit exchange trader implementation.
-//!
-//! Service-based implementation following the same pattern as binance/trader.rs.
-//! Delegates all functionality to dedicated services:
-//! - RestService: REST API calls
-//! - WsTradingService: WebSocket trading operations
-//! - MarketStreamService: Public market data streams
-//! - UserDataService: Private user data streams
+//! The exchange interface over the HTTP API.
 
-use anyhow::{Context, Result};
+use std::sync::Arc;
+use std::time::Duration;
+
 use async_trait::async_trait;
-use tokio::sync::broadcast;
-use tokio::task::JoinHandle;
-use tracing::warn;
-use tradersdk_core::models::{
-    AccountBalance, ExchangeCapabilities, FundingRateEntry, MarketType, OpenInterestEntry,
-    OrderInfo, OrderResult, OrderSide, OrderType, OrderUpdateEvent, Orderbook, OrderbookLevel,
-    TickerInfo, TimeInForce, WsTestResult,
-};
-use tradersdk_core::utils::timestamp_ms;
-use tradersdk_core::ExchangeTrader;
+use rust_decimal::Decimal;
+use serde_json::{json, Value};
+use tradersdk_core::exchange::*;
+use tradersdk_core::http::percent_encode;
+use tradersdk_core::num::plain;
+use tradersdk_core::Credentials;
 
-use crate::config::endpoints;
-use crate::helpers::{format_symbol, parse_order_status};
-use crate::models::{
-    BybitResponse, FundingHistoryResult, OpenInterestResult, OrderbookResult, PositionInfo,
-    PositionListResult, ServerTimeResult, TickerResult, WalletBalanceResult,
+use crate::account::Feed;
+use crate::api::{Access, Api, List};
+use crate::config::NAME;
+use crate::wire::{
+    AccountInfo, Cancelled, Created, Depth, Listed, MarginChange, Names, OrderRow, Page,
+    PositionRow, ServerTime, TickerRow, TradeRow, Wallet,
 };
-use crate::services::{MarketStreamService, RestService, UserDataService, WsTradingService};
 
-/// Bybit exchange trader.
+/// Coins that perpetuals are settled in. Lists for the whole account are asked
+/// for one of them at a time.
+const SETTLED_IN: [&str; 2] = ["USDT", "USDC"];
+
+/// Most orders that one request cancels.
+const CANCELLED_AT_ONCE: usize = 500;
+
+/// Bybit takes one request a second to cancel all orders on contracts.
+const CANCEL_PAUSE: Duration = Duration::from_secs(1);
+
+/// Orders of a spot account by kind. A request that cancels names one of them.
+const SPOT_KINDS: [&str; 5] = [
+    "Order",
+    "StopOrder",
+    "tpslOrder",
+    "OcoOrder",
+    "BidirectionalTpslOrder",
+];
+
+/// Codes that say a setting has the wanted value already.
+const POSITION_MODE_IS_SET: &str = "110025";
+const LEVERAGE_IS_SET: &str = "110043";
+
+const SPOT: Capabilities = Capabilities::of(&[
+    Capability::Ticker,
+    Capability::OrderBook,
+    Capability::Candles,
+    Capability::PublicTrades,
+    Capability::Balances,
+    Capability::PlaceOrder,
+    Capability::EditOrder,
+    Capability::CancelOrder,
+    Capability::CancelAllOrders,
+    Capability::GetOrder,
+    Capability::OpenOrders,
+    Capability::OrderHistory,
+    Capability::Fills,
+    Capability::AccountEvents,
+]);
+
+const SWAP: Capabilities = SPOT.with(&[
+    Capability::FundingRate,
+    Capability::FundingHistory,
+    Capability::OpenInterest,
+    Capability::OpenInterestHistory,
+    Capability::Positions,
+    Capability::SetLeverage,
+    Capability::SetMarginMode,
+    Capability::PositionMode,
+]);
+
+/// Bybit: a unified account on spot, or on USDT and USDC perpetuals.
 ///
-/// Uses service-based architecture for clean separation of concerns:
-/// - `rest`: REST API service for signed and public requests
-/// - `ws_trading`: WebSocket service for low-latency order operations
-/// - `ws_stream`: WebSocket service for market data streams
+/// Clones share the connections, the request limit and the instrument list.
+///
+/// What is special about Bybit:
+///
+/// - The margin mode belongs to the account:
+///   [`set_margin_mode`](Exchange::set_margin_mode) changes it for every
+///   instrument, and positions do not name it.
+/// - The history keeps orders that ended without a fill for a day, the others
+///   for two years.
+/// - Whether a spot order with a trigger takes a profit or stops a loss is not
+///   said: its `order_type` is `None`.
+#[derive(Clone)]
 pub struct BybitTrader {
-    rest: RestService,
-    ws_trading: WsTradingService,
-    ws_stream: MarketStreamService,
-    testnet: bool,
-    market_type: MarketType,
+    api: Api,
+    cache: Arc<InstrumentCache>,
 }
 
 impl BybitTrader {
-    /// Create a new Bybit trader.
-    ///
-    /// # Arguments
-    /// * `api_key` - Bybit API key
-    /// * `api_secret` - Bybit API secret
-    /// * `testnet` - Whether to use testnet (true) or mainnet (false)
-    /// * `market_type` - Market type (Spot or Swap/Linear perpetual)
-    pub fn new(api_key: &str, api_secret: &str, testnet: bool, market_type: MarketType) -> Self {
-        Self {
-            rest: RestService::new(api_key, api_secret, testnet, market_type),
-            ws_trading: WsTradingService::new(api_key, api_secret, testnet, market_type),
-            ws_stream: MarketStreamService::new(testnet, market_type),
-            testnet,
-            market_type,
-        }
-    }
-
-    /// Get current position for a symbol.
-    ///
-    /// Returns `None` for spot trading or if no position exists.
-    async fn get_position(&self, symbol: &str) -> Result<Option<PositionInfo>> {
-        if self.market_type == MarketType::Spot {
-            return Ok(None);
-        }
-
-        let params = format!("category=linear&symbol={}", symbol);
-        let response: BybitResponse<PositionListResult> = self
-            .rest
-            .signed_get(endpoints::POSITION_LIST, &params)
-            .await?;
-
-        if let Some(result) = response.result {
-            if let Some(pos) = result.list.first() {
-                let size: f64 = pos.size.parse().unwrap_or(0.0);
-                if size.abs() > 0.0 {
-                    return Ok(Some(pos.clone()));
-                }
-            }
-        }
-
-        Ok(None)
-    }
-
-    /// Set Take Profit and Stop Loss for a position.
-    ///
-    /// Only available for perpetual futures (Swap market type).
-    async fn set_trading_stop(
-        &self,
-        symbol: &str,
-        take_profit: Option<f64>,
-        stop_loss: Option<f64>,
-        position_idx: i32,
-    ) -> Result<bool> {
-        if self.market_type == MarketType::Spot {
-            return Ok(true); // TP/SL not supported for spot
-        }
-
-        let mut body = serde_json::json!({
-            "category": "linear",
-            "symbol": symbol,
-            "positionIdx": position_idx,
-        });
-
-        if let Some(tp) = take_profit {
-            body["takeProfit"] = serde_json::json!(format!("{:.8}", tp));
-            body["tpTriggerBy"] = serde_json::json!("LastPrice");
-        }
-
-        if let Some(sl) = stop_loss {
-            body["stopLoss"] = serde_json::json!(format!("{:.8}", sl));
-            body["slTriggerBy"] = serde_json::json!("LastPrice");
-        }
-
-        let response: BybitResponse<serde_json::Value> = self
-            .rest
-            .signed_post(endpoints::TRADING_STOP, &body)
-            .await?;
-
-        if response.is_success() {
-            tracing::info!(
-                "Set trading stop for {}: TP={:?}, SL={:?}",
-                symbol,
-                take_profit,
-                stop_loss
-            );
-            Ok(true)
-        } else {
-            tracing::error!(
-                "Failed to set trading stop for {}: {}",
-                symbol,
-                response.ret_msg
-            );
-            Ok(false)
-        }
-    }
-}
-
-#[async_trait]
-impl ExchangeTrader for BybitTrader {
-    fn exchange_name(&self) -> &str {
-        "bybit"
-    }
-
-    fn market_type(&self) -> MarketType {
-        self.market_type
-    }
-
-    fn capabilities(&self) -> ExchangeCapabilities {
-        tradersdk_core::exchange_capabilities! {
-            spot: Supported,
-            swap: Supported,
-            futures: Supported,
-            option: Supported,
-            create_market_order: Supported,
-            create_limit_order: Supported,
-            cancel_order: Supported,
-            get_order_status: Supported,
-            set_leverage: Supported,
-            close_position: Supported,
-            get_current_price: Supported,
-            get_ticker: Supported,
-            get_orderbook: Supported,
-            get_balance: Supported,
-            get_server_time: Supported,
-            test_connection: Supported,
-            get_funding_rate_history: Supported,
-            get_open_interest_history: Supported,
-            execute_fast_entry: Supported,
-            format_symbol: Supported,
-            ws_orderbook: Supported,
-            ws_trades: Supported,
-            ws_ticker: Supported,
-            ws_orders: Supported,
-        }
-    }
-
-    async fn test_connection(&self) -> Result<bool> {
-        let response: BybitResponse<ServerTimeResult> =
-            self.rest.public_get(endpoints::SERVER_TIME).await?;
-
-        Ok(response.is_success())
-    }
-
-    async fn get_server_time(&self) -> Result<i64> {
-        let response: BybitResponse<ServerTimeResult> =
-            self.rest.public_get(endpoints::SERVER_TIME).await?;
-
-        if let Some(result) = response.result {
-            let seconds: i64 = result
-                .time_second
-                .parse()
-                .context("Failed to parse server time")?;
-            Ok(seconds * 1000)
-        } else {
-            anyhow::bail!("Failed to get server time: {}", response.ret_msg)
-        }
-    }
-
-    async fn get_balance(&self) -> Result<AccountBalance> {
-        let params = "accountType=UNIFIED";
-        let response: BybitResponse<WalletBalanceResult> = self
-            .rest
-            .signed_get(endpoints::WALLET_BALANCE, params)
-            .await?;
-
-        if let Some(result) = response.result {
-            if let Some(account) = result.list.first() {
-                let available: f64 = account
-                    .total_available_balance
-                    .parse()
-                    .context("Failed to parse available balance")?;
-                return Ok(AccountBalance::simple(available, available, "USDT"));
-            }
-        }
-
-        // If no balance found, return zero balance instead of error
-        Ok(AccountBalance::default())
-    }
-
-    async fn get_current_price(&self, symbol: &str) -> Result<f64> {
-        let formatted_symbol = format_symbol(symbol);
-        let params = self
-            .rest
-            .with_category(&format!("symbol={}", formatted_symbol));
-        let response: BybitResponse<TickerResult> = self
-            .rest
-            .public_get_with_params(endpoints::TICKERS, &params)
-            .await?;
-
-        if let Some(result) = response.result {
-            if let Some(ticker) = result.list.first() {
-                let price: f64 = ticker
-                    .last_price
-                    .parse()
-                    .context("Failed to parse last price")?;
-                return Ok(price);
-            }
-        }
-
-        anyhow::bail!("Failed to get price for {}: {}", symbol, response.ret_msg)
-    }
-
-    async fn get_ticker(&self, symbol: &str) -> Result<TickerInfo> {
-        let formatted_symbol = format_symbol(symbol);
-        let params = self
-            .rest
-            .with_category(&format!("symbol={}", formatted_symbol));
-        let response: BybitResponse<TickerResult> = self
-            .rest
-            .public_get_with_params(endpoints::TICKERS, &params)
-            .await?;
-
-        if let Some(result) = response.result {
-            if let Some(t) = result.list.first() {
-                return Ok(TickerInfo {
-                    symbol: t.symbol.clone(),
-                    last_price: t.last_price.parse().unwrap_or(0.0),
-                    bid_price: t.bid1_price.as_ref().and_then(|p| p.parse().ok()),
-                    ask_price: t.ask1_price.as_ref().and_then(|p| p.parse().ok()),
-                    high_24h: t.high_price_24h.as_ref().and_then(|p| p.parse().ok()),
-                    low_24h: t.low_price_24h.as_ref().and_then(|p| p.parse().ok()),
-                    volume_24h: t.volume_24h.as_ref().and_then(|p| p.parse().ok()),
-                    turnover_24h: t.turnover_24h.as_ref().and_then(|p| p.parse().ok()),
-                    change_24h: None,
-                    open_interest: t.open_interest.as_ref().and_then(|p| p.parse().ok()),
-                    open_interest_value: t
-                        .open_interest_value
-                        .as_ref()
-                        .and_then(|p| p.parse().ok()),
-                    funding_rate: t.funding_rate.as_ref().and_then(|p| p.parse().ok()),
-                    next_funding_time: t.next_funding_time.as_ref().and_then(|p| p.parse().ok()),
-                    mark_price: t.mark_price.as_ref().and_then(|p| p.parse().ok()),
-                    index_price: t.index_price.as_ref().and_then(|p| p.parse().ok()),
-                    timestamp: timestamp_ms(),
-                });
-            }
-        }
-
-        anyhow::bail!("Failed to get ticker for {}: {}", symbol, response.ret_msg)
-    }
-
-    async fn get_orderbook(&self, symbol: &str, depth: u32) -> Result<Orderbook> {
-        let formatted_symbol = format_symbol(symbol);
-        let limit = depth.min(200);
-        let params = self
-            .rest
-            .with_category(&format!("symbol={}&limit={}", formatted_symbol, limit));
-
-        let response: BybitResponse<OrderbookResult> = self
-            .rest
-            .public_get_with_params(endpoints::ORDERBOOK, &params)
-            .await?;
-
-        if let Some(result) = response.result {
-            let bids: Vec<OrderbookLevel> = result
-                .b
-                .iter()
-                .filter_map(|level| {
-                    if level.len() >= 2 {
-                        let price: f64 = level[0].parse().ok()?;
-                        let quantity: f64 = level[1].parse().ok()?;
-                        Some(OrderbookLevel::new(price, quantity))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-
-            let asks: Vec<OrderbookLevel> = result
-                .a
-                .iter()
-                .filter_map(|level| {
-                    if level.len() >= 2 {
-                        let price: f64 = level[0].parse().ok()?;
-                        let quantity: f64 = level[1].parse().ok()?;
-                        Some(OrderbookLevel::new(price, quantity))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-
-            return Ok(Orderbook {
-                symbol: if result.s.is_empty() {
-                    formatted_symbol
-                } else {
-                    result.s
-                },
-                bids,
-                asks,
-                timestamp: result.ts,
-            });
-        }
-
-        anyhow::bail!("Failed to get orderbook: {}", response.ret_msg)
-    }
-
-    async fn set_leverage(&self, symbol: Option<&str>, leverage: u32) -> Result<bool> {
-        if self.market_type == MarketType::Spot {
-            return Ok(true);
-        }
-
-        let formatted_symbol = match symbol {
-            Some(sym) => format_symbol(sym),
-            None => return Ok(true),
-        };
-
-        let body = serde_json::json!({
-            "category": "linear",
-            "symbol": formatted_symbol,
-            "buyLeverage": leverage.to_string(),
-            "sellLeverage": leverage.to_string(),
-        });
-
-        let response: BybitResponse<serde_json::Value> = self
-            .rest
-            .signed_post(endpoints::SET_LEVERAGE, &body)
-            .await?;
-
-        // Leverage setting can fail with "leverage not changed" (110043) which is fine
-        if response.is_success() || response.ret_code == 110043 {
-            Ok(true)
-        } else {
-            warn!("Failed to set leverage: {}", response.ret_msg);
-            Ok(false)
-        }
-    }
-
-    async fn execute_fast_entry(
-        &self,
-        symbol: &str,
-        direction: &str,
-        usdt_amount: f64,
-        leverage: u32,
-        tp_percent: Option<f64>,
-        sl_percent: Option<f64>,
-        current_price: Option<f64>,
-    ) -> Result<OrderResult> {
-        let formatted_symbol = format_symbol(symbol);
-
-        // Get current price if not provided
-        let price = match current_price {
-            Some(p) => p,
-            None => self.get_current_price(&formatted_symbol).await?,
-        };
-
-        // Calculate quantity
-        let quantity = if self.market_type == MarketType::Swap {
-            usdt_amount / price * leverage as f64
-        } else {
-            usdt_amount / price
-        };
-
-        // Set leverage for swap trading
-        if self.market_type == MarketType::Swap {
-            if let Err(e) = self.set_leverage(Some(&formatted_symbol), leverage).await {
-                warn!("Failed to set leverage: {}", e);
-            }
-        }
-
-        // Determine side
-        let side = if direction.to_lowercase() == "long" {
-            OrderSide::Buy
-        } else {
-            OrderSide::Sell
-        };
-
-        // Place order via WebSocket trading service
-        let order_result = self
-            .place_market_order(&formatted_symbol, side, quantity)
-            .await?;
-
-        // Set TP/SL if order was successful and we're in swap mode
-        if order_result.success && self.market_type == MarketType::Swap {
-            let has_tp_sl = tp_percent.is_some() || sl_percent.is_some();
-            if has_tp_sl {
-                // Calculate TP/SL prices
-                let is_long = direction.to_lowercase() == "long";
-                let position_idx = if is_long { 1 } else { 2 };
-
-                let take_profit = tp_percent.map(|pct| {
-                    if is_long {
-                        price * (1.0 + pct / 100.0)
-                    } else {
-                        price * (1.0 - pct / 100.0)
-                    }
-                });
-
-                let stop_loss = sl_percent.map(|pct| {
-                    if is_long {
-                        price * (1.0 - pct / 100.0)
-                    } else {
-                        price * (1.0 + pct / 100.0)
-                    }
-                });
-
-                // Small delay to ensure position is registered
-                tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-
-                if let Err(e) = self
-                    .set_trading_stop(&formatted_symbol, take_profit, stop_loss, position_idx)
-                    .await
-                {
-                    warn!("Failed to set TP/SL: {}", e);
-                }
-            }
-        }
-
-        Ok(order_result)
-    }
-
-    async fn place_market_order(
-        &self,
-        symbol: &str,
-        side: OrderSide,
-        quantity: f64,
-    ) -> Result<OrderResult> {
-        let formatted_symbol = format_symbol(symbol);
-
-        // Use WebSocket trading service for low-latency execution
-        self.ws_trading
-            .place_order_ws(
-                &formatted_symbol,
-                side,
-                OrderType::Market,
-                quantity,
-                None,
-                false,
-            )
-            .await
-    }
-
-    async fn place_limit_order(
-        &self,
-        symbol: &str,
-        side: OrderSide,
-        quantity: f64,
-        price: f64,
-        reduce_only: bool,
-    ) -> Result<OrderResult> {
-        let formatted_symbol = format_symbol(symbol);
-
-        // Use WebSocket trading service for low-latency execution
-        self.ws_trading
-            .place_order_ws(
-                &formatted_symbol,
-                side,
-                OrderType::Limit,
-                quantity,
-                Some(price),
-                reduce_only,
-            )
-            .await
-    }
-
-    async fn cancel_order(&self, symbol: &str, order_id: &str) -> Result<bool> {
-        // Use WebSocket trading service for low-latency cancellation
-        self.ws_trading.cancel_order_ws(symbol, order_id).await
-    }
-
-    async fn get_order_status(&self, symbol: &str, order_id: &str) -> Result<OrderInfo> {
-        let params = format!(
-            "category={}&symbol={}&orderId={}",
-            self.rest.category(),
-            symbol,
-            order_id
-        );
-
-        let response: BybitResponse<serde_json::Value> = self
-            .rest
-            .signed_get(endpoints::ORDER_REALTIME, &params)
-            .await?;
-
-        if response.ret_code != 0 {
-            anyhow::bail!("Failed to get order status: {}", response.ret_msg);
-        }
-
-        let result = response
-            .result
-            .ok_or_else(|| anyhow::anyhow!("No order data in response"))?;
-
-        let list = result
-            .get("list")
-            .and_then(|l| l.as_array())
-            .ok_or_else(|| anyhow::anyhow!("Invalid order list format"))?;
-
-        let order_data = list
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("Order not found"))?;
-
-        let status_str = order_data
-            .get("orderStatus")
-            .and_then(|s| s.as_str())
-            .unwrap_or("Unknown");
-
-        let status = parse_order_status(status_str);
-
-        let side_str = order_data
-            .get("side")
-            .and_then(|s| s.as_str())
-            .unwrap_or("Buy");
-        let side = if side_str == "Sell" {
-            OrderSide::Sell
-        } else {
-            OrderSide::Buy
-        };
-
-        let order_type_str = order_data
-            .get("orderType")
-            .and_then(|s| s.as_str())
-            .unwrap_or("Market");
-        let order_type = if order_type_str == "Limit" {
-            OrderType::Limit
-        } else {
-            OrderType::Market
-        };
-
-        let price = order_data
-            .get("price")
-            .and_then(|p| p.as_str())
-            .and_then(|p| p.parse::<f64>().ok())
-            .unwrap_or(0.0);
-
-        let quantity = order_data
-            .get("qty")
-            .and_then(|q| q.as_str())
-            .and_then(|q| q.parse::<f64>().ok())
-            .unwrap_or(0.0);
-
-        let filled_quantity = order_data
-            .get("cumExecQty")
-            .and_then(|q| q.as_str())
-            .and_then(|q| q.parse::<f64>().ok())
-            .unwrap_or(0.0);
-
-        let avg_price = order_data
-            .get("avgPrice")
-            .and_then(|p| p.as_str())
-            .and_then(|p| p.parse::<f64>().ok());
-
-        let timestamp = order_data
-            .get("createdTime")
-            .and_then(|t| t.as_str())
-            .and_then(|t| t.parse::<i64>().ok())
-            .unwrap_or(0);
-
-        Ok(OrderInfo {
-            order_id: order_id.to_string(),
-            client_order_id: order_data
-                .get("orderLinkId")
-                .and_then(|s| s.as_str())
-                .map(|s| s.to_string()),
-            symbol: symbol.to_string(),
-            status,
-            side,
-            order_type,
-            price,
-            quantity,
-            filled_quantity,
-            remaining_quantity: quantity - filled_quantity,
-            avg_price,
-            timestamp,
-            time_in_force: TimeInForce::GTC,
-            reduce_only: order_data
-                .get("reduceOnly")
-                .and_then(|r| r.as_bool())
-                .unwrap_or(false),
+    /// Connect with these settings. Public calls need no credentials.
+    pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        Ok(Self {
+            api: Api::new(config)?,
+            cache: Arc::default(),
         })
     }
 
-    async fn close_position(&self, symbol: &str) -> Result<OrderResult> {
-        if self.market_type == MarketType::Spot {
-            anyhow::bail!("Close position not supported for spot trading");
+    /// Connect with an API key. An empty key or secret leaves the public calls.
+    ///
+    /// # Panics
+    ///
+    /// When the TLS library cannot start. [`BybitTrader::with_config`] returns
+    /// that as an error.
+    #[must_use]
+    pub fn new(api_key: &str, api_secret: &str, testnet: bool, market_type: MarketType) -> Self {
+        let mut config = ExchangeConfig::new(market_type).testnet(testnet);
+        if !api_key.is_empty() && !api_secret.is_empty() {
+            config = config.credentials(Credentials::new(api_key, api_secret));
         }
+        Self::with_config(config).expect("the HTTP client starts")
+    }
 
-        let formatted_symbol = format_symbol(symbol);
+    pub(crate) fn api(&self) -> &Api {
+        &self.api
+    }
 
-        // Get current position
-        let position = self.get_position(&formatted_symbol).await?;
+    /// The name of the market in requests.
+    pub(crate) fn category(&self) -> &'static str {
+        match self.market_type() {
+            MarketType::Spot => "spot",
+            MarketType::Swap => "linear",
+        }
+    }
 
-        match position {
-            Some(pos) => {
-                let size: f64 = pos.size.parse().context("Failed to parse position size")?;
-                if size.abs() < 0.000001 {
-                    return Ok(OrderResult::failure(
-                        formatted_symbol,
-                        OrderSide::Sell,
-                        "No position to close".to_string(),
-                    ));
-                }
+    /// The instruments to read rows with.
+    pub(crate) fn names<'a>(&self, book: &'a InstrumentBook) -> Names<'a> {
+        Names {
+            book,
+            market: self.market_type(),
+        }
+    }
 
-                // Determine close side (opposite of position side)
-                let close_side = if pos.side == "Buy" {
-                    OrderSide::Sell
-                } else {
-                    OrderSide::Buy
-                };
+    /// The query for an instrument.
+    pub(crate) fn of(&self, instrument: &Instrument) -> String {
+        format!("category={}&symbol={}", self.category(), instrument.native)
+    }
 
-                // Place market order to close position with reduceOnly flag
-                self.ws_trading
-                    .place_order_ws(
-                        &formatted_symbol,
-                        close_side,
-                        OrderType::Market,
-                        size.abs(),
-                        None,
-                        true, // reduceOnly
-                    )
-                    .await
+    /// The query for an instrument or for the whole market.
+    pub(crate) async fn scope(&self, symbol: Option<&str>) -> ExchangeResult<String> {
+        Ok(match symbol {
+            Some(symbol) => self.of(&*self.instrument(symbol).await?),
+            None => format!("category={}", self.category()),
+        })
+    }
+
+    /// The same for the lists that contracts have by settlement coin only.
+    async fn scopes(&self, symbol: Option<&str>) -> ExchangeResult<Vec<String>> {
+        let scope = self.scope(symbol).await?;
+        Ok(match (symbol, self.market_type()) {
+            (None, MarketType::Swap) => SETTLED_IN
+                .iter()
+                .map(|coin| format!("{scope}&settleCoin={coin}"))
+                .collect(),
+            _ => vec![scope],
+        })
+    }
+
+    /// Refuse a call that only contracts have.
+    fn contracts_only(&self, call: &str) -> ExchangeResult<()> {
+        match self.market_type() {
+            MarketType::Swap => Ok(()),
+            MarketType::Spot => Err(self.unsupported(call)),
+        }
+    }
+
+    async fn ticker_row(
+        &self,
+        instrument: &Instrument,
+    ) -> ExchangeResult<(TickerRow, Option<i64>)> {
+        let query = self.of(instrument);
+        let path = "/v5/market/tickers";
+        let answer = self.api.get(Access::Public, path, &query).await?;
+        let page: Page<TickerRow> = answer.result;
+        match page.list.into_iter().next() {
+            Some(row) => Ok((row, answer.time_us)),
+            None => Err(ExchangeError::symbol_not_found(NAME, &instrument.symbol)),
+        }
+    }
+
+    async fn position_rows(&self, scope: String) -> ExchangeResult<Vec<PositionRow>> {
+        let list = List {
+            access: Access::Signed,
+            path: "/v5/position/list",
+            query: scope,
+            page: 200,
+        };
+        Ok(self.api.rows(&list, usize::MAX, |_| true).await?.rows)
+    }
+
+    async fn open_rows(&self, scope: String) -> ExchangeResult<Vec<OrderRow>> {
+        let list = List {
+            access: Access::Signed,
+            path: "/v5/order/realtime",
+            query: scope,
+            page: 50,
+        };
+        let open = |row: &OrderRow| !row.status().is_final();
+        Ok(self.api.rows(&list, usize::MAX, open).await?.rows)
+    }
+
+    /// Cancel all orders that a request names, however many there are.
+    async fn cancel_these(&self, request: &Value) -> ExchangeResult<()> {
+        loop {
+            let answer = self.api.post("/v5/order/cancel-all", request).await?;
+            let cancelled: Cancelled = answer.result;
+            if cancelled.list.len() < CANCELLED_AT_ONCE {
+                return Ok(());
             }
-            None => Ok(OrderResult::failure(
-                formatted_symbol,
-                OrderSide::Sell,
-                "No position found".to_string(),
-            )),
+            tokio::time::sleep(CANCEL_PAUSE).await;
         }
-    }
-
-    fn format_symbol(&self, base_symbol: &str) -> String {
-        format_symbol(base_symbol)
-    }
-
-    async fn get_funding_rate_history(
-        &self,
-        symbol: &str,
-        limit: u32,
-    ) -> Result<Vec<FundingRateEntry>> {
-        if self.market_type != MarketType::Swap {
-            anyhow::bail!("Funding rate only available for perpetual futures");
-        }
-
-        let formatted_symbol = format_symbol(symbol);
-        let params = format!(
-            "category=linear&symbol={}&limit={}",
-            formatted_symbol,
-            limit.min(200)
-        );
-
-        let response: BybitResponse<FundingHistoryResult> = self
-            .rest
-            .public_get_with_params(endpoints::FUNDING_HISTORY, &params)
-            .await?;
-
-        if let Some(result) = response.result {
-            let entries: Vec<FundingRateEntry> = result
-                .list
-                .iter()
-                .filter_map(|e| {
-                    let funding_rate: f64 = e.funding_rate.parse().ok()?;
-                    let funding_time: i64 = e.funding_rate_timestamp.parse().ok()?;
-                    Some(FundingRateEntry {
-                        symbol: e.symbol.clone(),
-                        funding_rate,
-                        funding_time,
-                    })
-                })
-                .collect();
-            return Ok(entries);
-        }
-
-        anyhow::bail!("Failed to get funding history: {}", response.ret_msg)
-    }
-
-    async fn get_open_interest_history(
-        &self,
-        symbol: &str,
-        interval: &str,
-        limit: u32,
-    ) -> Result<Vec<OpenInterestEntry>> {
-        if self.market_type != MarketType::Swap {
-            anyhow::bail!("Open interest only available for perpetual futures");
-        }
-
-        let formatted_symbol = format_symbol(symbol);
-        let params = format!(
-            "category=linear&symbol={}&intervalTime={}&limit={}",
-            formatted_symbol,
-            interval,
-            limit.min(200)
-        );
-
-        let response: BybitResponse<OpenInterestResult> = self
-            .rest
-            .public_get_with_params(endpoints::OPEN_INTEREST, &params)
-            .await?;
-
-        if let Some(result) = response.result {
-            let entries: Vec<OpenInterestEntry> = result
-                .list
-                .iter()
-                .filter_map(|e| {
-                    let open_interest: f64 = e.open_interest.parse().ok()?;
-                    let timestamp: i64 = e.timestamp.parse().ok()?;
-                    Some(OpenInterestEntry {
-                        symbol: symbol.to_string(),
-                        open_interest,
-                        open_interest_value: 0.0, // Not provided in this endpoint
-                        timestamp,
-                    })
-                })
-                .collect();
-            return Ok(entries);
-        }
-
-        anyhow::bail!("Failed to get open interest history: {}", response.ret_msg)
-    }
-
-    async fn test_ws_orderbook(
-        &self,
-        symbol: &str,
-        depth: u32,
-        timeout_ms: u64,
-    ) -> Result<WsTestResult> {
-        self.ws_stream
-            .test_ws_orderbook(symbol, depth, timeout_ms)
-            .await
-    }
-
-    async fn test_ws_trades(&self, symbol: &str, timeout_ms: u64) -> Result<WsTestResult> {
-        self.ws_stream.test_ws_trades(symbol, timeout_ms).await
-    }
-
-    async fn test_ws_ticker(&self, symbol: &str, timeout_ms: u64) -> Result<WsTestResult> {
-        self.ws_stream.test_ws_ticker(symbol, timeout_ms).await
-    }
-
-    async fn subscribe_order_updates(
-        &self,
-        sender: broadcast::Sender<OrderUpdateEvent>,
-    ) -> Result<JoinHandle<()>> {
-        let user_data_service =
-            UserDataService::new(self.rest.api_key(), self.rest.api_secret(), self.testnet);
-
-        user_data_service.subscribe_order_updates(sender)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The field that names an order, and its value.
+fn named(id: &OrderId) -> (&'static str, &str) {
+    let field = match id {
+        OrderId::Exchange(_) => "orderId",
+        OrderId::Client(_) => "orderLinkId",
+    };
+    (field, id.as_str())
+}
 
-    #[test]
-    fn test_format_symbol() {
-        assert_eq!(format_symbol("BTC"), "BTCUSDT");
-        assert_eq!(format_symbol("BTCUSDT"), "BTCUSDT");
-        assert_eq!(format_symbol("BTC/USDT"), "BTCUSDT");
-        assert_eq!(format_symbol("eth"), "ETHUSDT");
-        assert_eq!(format_symbol("ETH-USDT"), "ETHUSDT");
+/// An answer that says the setting has this value already is a success.
+fn unless_set<T>(answer: ExchangeResult<T>, code: &str) -> ExchangeResult<()> {
+    match answer {
+        Err(error) if error.code() != Some(code) => Err(error),
+        _ => Ok(()),
+    }
+}
+
+fn trigger_name(trigger: TriggerBy) -> &'static str {
+    match trigger {
+        TriggerBy::Last => "LastPrice",
+        TriggerBy::Mark => "MarkPrice",
+        TriggerBy::Index => "IndexPrice",
+    }
+}
+
+/// The body of a new order.
+fn new_order(category: &str, order: &PreparedOrder) -> Value {
+    let swap = order.instrument.market_type == MarketType::Swap;
+    let (size, unit) = match order.amount {
+        Amount::Base(size) => (size, "baseCoin"),
+        Amount::Quote(size) => (size, "quoteCoin"),
+    };
+    let mut body = json!({
+        "category": category,
+        "symbol": order.instrument.native,
+        "side": match order.side {
+            OrderSide::Buy => "Buy",
+            OrderSide::Sell => "Sell",
+        },
+        "qty": plain(size),
+        "orderLinkId": order.client_order_id,
+    });
+    match order.price {
+        Some(price) => {
+            body["orderType"] = json!("Limit");
+            body["price"] = json!(plain(price));
+            body["timeInForce"] = json!(match order.time_in_force {
+                TimeInForce::GTC => "GTC",
+                TimeInForce::IOC => "IOC",
+                TimeInForce::FOK => "FOK",
+                TimeInForce::GTX | TimeInForce::PostOnly => "PostOnly",
+            });
+        }
+        None => {
+            body["orderType"] = json!("Market");
+            if !swap {
+                body["marketUnit"] = json!(unit);
+            }
+        }
+    }
+    if swap {
+        body["positionIdx"] = json!(match order.position_side {
+            None => 0,
+            Some(PositionSide::Long) => 1,
+            Some(PositionSide::Short) => 2,
+        });
+        body["reduceOnly"] = json!(order.reduce_only);
+    }
+    if let Some(price) = order.trigger_price {
+        body["triggerPrice"] = json!(plain(price));
+        if swap {
+            let rises = order.trigger_rises().unwrap_or(true);
+            body["triggerDirection"] = json!(if rises { 1 } else { 2 });
+            body["triggerBy"] = json!(trigger_name(order.trigger_by));
+        } else {
+            body["orderFilter"] = json!("StopOrder");
+        }
+    }
+    for (exit, name, short) in [
+        (&order.take_profit, "takeProfit", "tp"),
+        (&order.stop_loss, "stopLoss", "sl"),
+    ] {
+        let Some(exit) = exit else { continue };
+        // Only for the size of this order, not for the whole position.
+        body["tpslMode"] = json!("Partial");
+        body[name] = json!(plain(exit.trigger_price));
+        body[format!("{short}TriggerBy")] = json!(trigger_name(exit.trigger_by));
+        body[format!("{short}OrderType")] = json!("Market");
+        if let Some(price) = exit.order_price {
+            body[format!("{short}OrderType")] = json!("Limit");
+            body[format!("{short}LimitPrice")] = json!(plain(price));
+        }
+    }
+    body
+}
+
+#[async_trait]
+impl Exchange for BybitTrader {
+    fn name(&self) -> &'static str {
+        NAME
     }
 
-    #[test]
-    fn test_trader_creation() {
-        let trader = BybitTrader::new("key", "secret", true, MarketType::Swap);
-        assert_eq!(trader.exchange_name(), "bybit");
-        assert_eq!(trader.market_type(), MarketType::Swap);
+    fn market_type(&self) -> MarketType {
+        self.api.config().market_type
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        match self.market_type() {
+            MarketType::Spot => SPOT,
+            MarketType::Swap => SWAP,
+        }
+    }
+
+    fn order_rules(&self) -> OrderRules {
+        let swap = self.market_type() == MarketType::Swap;
+        OrderRules {
+            order_types: &[
+                OrderType::Market,
+                OrderType::Limit,
+                OrderType::StopMarket,
+                OrderType::StopLimit,
+                OrderType::TakeProfitMarket,
+                OrderType::TakeProfitLimit,
+            ],
+            trigger_by: match swap {
+                true => &[TriggerBy::Last, TriggerBy::Mark, TriggerBy::Index],
+                false => &[TriggerBy::Last],
+            },
+            spot_market_buy: MarketUnit::Either,
+            spot_market_sell: MarketUnit::Either,
+            reduce_only: swap,
+            position_side: swap,
+            attached_exits: swap,
+            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 36),
+            ..OrderRules::BASIC
+        }
+    }
+
+    fn instrument_cache(&self) -> &InstrumentCache {
+        &self.cache
+    }
+
+    async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>> {
+        let list = List {
+            access: Access::Public,
+            path: "/v5/market/instruments-info",
+            query: format!("category={}", self.category()),
+            page: 1_000,
+        };
+        let found = self.api.rows::<Value>(&list, usize::MAX, |_| true).await?;
+        let mut instruments = Vec::with_capacity(found.rows.len());
+        for row in found.rows {
+            let name = row["symbol"].as_str().unwrap_or("?").to_owned();
+            // One listing in a new shape must not take the others away.
+            let read = serde_json::from_value::<Listed>(row)
+                .map_err(|error| ExchangeError::invalid_response(NAME, error.to_string()))
+                .and_then(|row| {
+                    row.is_covered()
+                        .then(|| row.instrument(self.market_type()))
+                        .transpose()
+                });
+            match read {
+                Ok(instrument) => instruments.extend(instrument),
+                Err(error) => tracing::warn!("bybit: {name} is left out: {error}"),
+            }
+        }
+        Ok(instruments)
+    }
+
+    async fn server_time_us(&self) -> ExchangeResult<i64> {
+        let answer = self.api.get(Access::Public, "/v5/market/time", "").await?;
+        let time: ServerTime = answer.result;
+        Ok(time.time_nano / 1_000)
+    }
+
+    async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let (row, ts_us) = self.ticker_row(&instrument).await?;
+        Ok(row.ticker(instrument.symbol.clone(), ts_us))
+    }
+
+    async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
+        let instrument = self.instrument(symbol).await?;
+        let query = format!("{}&limit={}", self.of(&instrument), depth.clamp(1, 1_000));
+        let path = "/v5/market/orderbook";
+        let answer = self.api.get(Access::Public, path, &query).await?;
+        let book: Depth = answer.result;
+        Ok(book.book(instrument.symbol.clone()))
+    }
+
+    async fn candles(
+        &self,
+        symbol: &str,
+        interval: Interval,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Candle>> {
+        let instrument = self.instrument(symbol).await?;
+        self.read_candles(&instrument, interval, since_us, limit)
+            .await
+    }
+
+    async fn public_trades(&self, symbol: &str, limit: u32) -> ExchangeResult<Vec<PublicTrade>> {
+        let instrument = self.instrument(symbol).await?;
+        let most = match self.market_type() {
+            MarketType::Spot => 60,
+            MarketType::Swap => 1_000,
+        };
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let query = format!("{}&limit={}", self.of(&instrument), limit.min(most));
+        let path = "/v5/market/recent-trade";
+        let answer = self.api.get(Access::Public, path, &query).await?;
+        let page: Page<TradeRow> = answer.result;
+        let trades = page.list.into_iter().rev();
+        trades
+            .map(|row| row.trade(instrument.symbol.clone()))
+            .collect()
+    }
+
+    async fn funding_rate(&self, symbol: &str) -> ExchangeResult<FundingRate> {
+        self.contracts_only("funding rate")?;
+        let instrument = self.instrument(symbol).await?;
+        let (row, _) = self.ticker_row(&instrument).await?;
+        row.funding(instrument.symbol.clone())
+    }
+
+    async fn funding_history(
+        &self,
+        symbol: &str,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<FundingRate>> {
+        self.contracts_only("funding history")?;
+        let instrument = self.instrument(symbol).await?;
+        self.read_funding(&instrument, since_us, limit).await
+    }
+
+    async fn open_interest(&self, symbol: &str) -> ExchangeResult<OpenInterest> {
+        self.contracts_only("open interest")?;
+        let instrument = self.instrument(symbol).await?;
+        let (row, ts_us) = self.ticker_row(&instrument).await?;
+        row.open_interest(instrument.symbol.clone(), ts_us)
+    }
+
+    async fn open_interest_history(
+        &self,
+        symbol: &str,
+        interval: Interval,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<OpenInterest>> {
+        self.contracts_only("open interest history")?;
+        let instrument = self.instrument(symbol).await?;
+        self.read_open_interest(&instrument, interval, since_us, limit)
+            .await
+    }
+
+    async fn balances(&self) -> ExchangeResult<Balances> {
+        let path = "/v5/account/wallet-balance";
+        let query = "accountType=UNIFIED";
+        let answer = self.api.get(Access::Signed, path, query).await?;
+        let page: Page<Wallet> = answer.result;
+        match page.list.into_iter().next() {
+            Some(wallet) => Ok(wallet.into()),
+            None => Err(ExchangeError::invalid_response(NAME, "no unified account")),
+        }
+    }
+
+    async fn positions(&self, symbol: Option<&str>) -> ExchangeResult<Vec<Position>> {
+        self.contracts_only("positions")?;
+        let book = self.instruments().await?;
+        let mut positions = Vec::new();
+        for scope in self.scopes(symbol).await? {
+            for row in self.position_rows(scope).await? {
+                positions.extend(row.position(self.names(&book))?);
+            }
+        }
+        Ok(positions)
+    }
+
+    async fn set_leverage(&self, symbol: &str, leverage: u32) -> ExchangeResult<()> {
+        self.contracts_only("leverage")?;
+        let instrument = self.instrument(symbol).await?;
+        let body = json!({
+            "category": self.category(),
+            "symbol": instrument.native,
+            "buyLeverage": leverage.to_string(),
+            "sellLeverage": leverage.to_string(),
+        });
+        let path = "/v5/position/set-leverage";
+        unless_set(self.api.post::<Value>(path, &body).await, LEVERAGE_IS_SET)
+    }
+
+    /// Changes the margin mode of the whole account.
+    async fn set_margin_mode(&self, symbol: &str, mode: MarginMode) -> ExchangeResult<()> {
+        self.contracts_only("margin mode")?;
+        self.instrument(symbol).await?;
+        let wanted = match mode {
+            MarginMode::Cross => "REGULAR_MARGIN",
+            MarginMode::Isolated => "ISOLATED_MARGIN",
+        };
+        let path = "/v5/account/info";
+        let info: AccountInfo = self.api.get(Access::Signed, path, "").await?.result;
+        if info.margin_mode == wanted {
+            return Ok(());
+        }
+        let path = "/v5/account/set-margin-mode";
+        let body = json!({ "setMarginMode": wanted });
+        let change: MarginChange = self.api.post(path, &body).await?.result;
+        match change.reasons.into_iter().next() {
+            None => Ok(()),
+            Some(reason) => Err(
+                ExchangeError::new(ErrorKind::Exchange, NAME, reason.reason_msg)
+                    .with_code(reason.reason_code),
+            ),
+        }
+    }
+
+    async fn position_mode(&self, symbol: &str) -> ExchangeResult<PositionMode> {
+        self.contracts_only("position mode")?;
+        let scope = self.scope(Some(symbol)).await?;
+        // An instrument without a position has empty rows, one for each side of
+        // a hedged account.
+        let rows = self.position_rows(scope).await?;
+        if rows.is_empty() {
+            return Err(ExchangeError::invalid_response(
+                NAME,
+                format!("no position rows for {symbol}"),
+            ));
+        }
+        Ok(match rows.iter().any(|row| row.position_idx != 0) {
+            true => PositionMode::Hedge,
+            false => PositionMode::OneWay,
+        })
+    }
+
+    async fn set_position_mode(&self, symbol: &str, mode: PositionMode) -> ExchangeResult<()> {
+        self.contracts_only("position mode")?;
+        let instrument = self.instrument(symbol).await?;
+        let body = json!({
+            "category": self.category(),
+            "symbol": instrument.native,
+            "mode": match mode {
+                PositionMode::OneWay => 0,
+                PositionMode::Hedge => 3,
+            },
+        });
+        let path = "/v5/position/switch-mode";
+        let answer = self.api.post::<Value>(path, &body).await;
+        unless_set(answer, POSITION_MODE_IS_SET)
+    }
+
+    async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
+        let body = new_order(self.category(), order);
+        let answer = self.api.post("/v5/order/create", &body).await?;
+        let created: Created = answer.result;
+        let mut ack = OrderAck::new(order, created.order_id);
+        ack.ts_us = answer.time_us;
+        Ok(ack)
+    }
+
+    async fn edit_order(
+        &self,
+        symbol: &str,
+        id: &OrderId,
+        quantity: Option<Decimal>,
+        price: Option<Decimal>,
+    ) -> ExchangeResult<()> {
+        let instrument = self.instrument(symbol).await?;
+        let (field, id) = named(id);
+        let mut body = json!({
+            "category": self.category(),
+            "symbol": instrument.native,
+            field: id,
+        });
+        for (field, value) in [
+            ("qty", quantity.map(|size| instrument.round_qty(size))),
+            ("price", price.map(|price| instrument.nearest_price(price))),
+        ] {
+            let Some(value) = value else { continue };
+            if value <= Decimal::ZERO {
+                let message = format!("the new {field} is too small for {}", instrument.symbol);
+                return Err(ExchangeError::invalid_order(NAME, message));
+            }
+            body[field] = json!(plain(value));
+        }
+        if quantity.is_none() && price.is_none() {
+            let message = "a change needs a new size or a new price";
+            return Err(ExchangeError::invalid_order(NAME, message));
+        }
+        self.api.post::<Value>("/v5/order/amend", &body).await?;
+        Ok(())
+    }
+
+    async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
+        let instrument = self.instrument(symbol).await?;
+        let (field, id) = named(id);
+        let mut body = json!({
+            "category": self.category(),
+            "symbol": instrument.native,
+            field: id,
+        });
+        // A spot order is looked for among one kind of orders at a time.
+        let kinds: &[&str] = match self.market_type() {
+            MarketType::Swap => &["Order"],
+            MarketType::Spot => &["Order", "StopOrder", "tpslOrder"],
+        };
+        let mut answer = Ok(());
+        for kind in kinds {
+            if self.market_type() == MarketType::Spot {
+                body["orderFilter"] = json!(kind);
+            }
+            let sent = self.api.post::<Value>("/v5/order/cancel", &body).await;
+            answer = sent.map(|_| ());
+            match &answer {
+                Err(error) if error.kind() == ErrorKind::OrderNotFound => {}
+                _ => break,
+            }
+        }
+        answer
+    }
+
+    async fn cancel_all_orders(&self, symbol: Option<&str>) -> ExchangeResult<()> {
+        let mut body = json!({ "category": self.category() });
+        if let Some(symbol) = symbol {
+            body["symbol"] = json!(self.instrument(symbol).await?.native);
+        }
+        if self.market_type() == MarketType::Spot {
+            for kind in SPOT_KINDS {
+                body["orderFilter"] = json!(kind);
+                self.cancel_these(&body).await?;
+            }
+            return Ok(());
+        }
+        if symbol.is_some() {
+            return self.cancel_these(&body).await;
+        }
+        let [first, second] = SETTLED_IN;
+        body["settleCoin"] = json!(first);
+        self.cancel_these(&body).await?;
+        // The second request has to wait, so it is sent only when it is needed.
+        let query = format!("category=linear&settleCoin={second}&limit=1");
+        let path = "/v5/order/realtime";
+        let open: Page<Value> = self.api.get(Access::Signed, path, &query).await?.result;
+        if open.list.is_empty() {
+            return Ok(());
+        }
+        tokio::time::sleep(CANCEL_PAUSE).await;
+        body["settleCoin"] = json!(second);
+        self.cancel_these(&body).await
+    }
+
+    async fn order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<Order> {
+        let scope = self.scope(Some(symbol)).await?;
+        let book = self.instruments().await?;
+        let (field, value) = named(id);
+        let query = format!("{scope}&{field}={}", percent_encode(value));
+        // The first list has the open orders and the last ones that ended.
+        for path in ["/v5/order/realtime", "/v5/order/history"] {
+            let answer = self.api.get(Access::Signed, path, &query).await;
+            let page: Page<OrderRow> = match answer {
+                Ok(answer) => answer.result,
+                Err(error) if error.kind() == ErrorKind::OrderNotFound => continue,
+                Err(error) => return Err(error),
+            };
+            if let Some(row) = page.list.first() {
+                return row.order(self.names(&book));
+            }
+        }
+        let message = format!("no order {value} on {symbol}");
+        Err(ExchangeError::new(ErrorKind::OrderNotFound, NAME, message))
+    }
+
+    async fn open_orders(&self, symbol: Option<&str>) -> ExchangeResult<Vec<Order>> {
+        let book = self.instruments().await?;
+        let mut orders = Vec::new();
+        for scope in self.scopes(symbol).await? {
+            for row in self.open_rows(scope).await? {
+                orders.push(row.order(self.names(&book))?);
+            }
+        }
+        Ok(orders)
+    }
+
+    async fn order_history(
+        &self,
+        symbol: Option<&str>,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Order>> {
+        self.read_orders(symbol, since_us, limit).await
+    }
+
+    async fn fills(
+        &self,
+        symbol: Option<&str>,
+        since_us: Option<i64>,
+        limit: u32,
+    ) -> ExchangeResult<Vec<Fill>> {
+        self.read_fills(symbol, since_us, limit).await
+    }
+
+    async fn account_events(&self, buffer: usize) -> ExchangeResult<AccountStream> {
+        run_account_feed(Feed::new(self.clone()), buffer).await
     }
 }

@@ -4,7 +4,9 @@
 
 pub use tradersdk_providers::ExchangeError;
 pub use tradersdk_providers::ExchangeTrader;
-pub use tradersdk_providers::{create_trader, supported_exchanges, ExchangeCredentials};
+pub use tradersdk_providers::{
+    create_exchange, create_trader, supported_exchanges, ExchangeCredentials,
+};
 
 // Feature-gated exchange modules
 #[cfg(feature = "bybit")]

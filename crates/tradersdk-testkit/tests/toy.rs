@@ -369,6 +369,7 @@ fn subject(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Su
         ),
         cancel: ("DELETE", "/v1/orders"),
         cancel_unknown: || Answer::json(json!({"code": "1404", "error": "no such order"})),
+        cancel_requests: 1,
         mount_order: |server, status| {
             let order = json!({"id": "7310042", "side": "buy", "status": status});
             server.on("GET", "/v1/orders", Answer::json(order));
