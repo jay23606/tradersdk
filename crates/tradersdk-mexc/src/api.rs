@@ -3,6 +3,8 @@
 //! Spot and futures are two APIs with their own signatures, envelopes and
 //! error codes.
 
+use std::fmt::Display;
+
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tradersdk_core::exchange::{ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult};
@@ -66,13 +68,8 @@ impl Api {
             let mut headers = None;
             if access == Access::Signed {
                 let credentials = self.config.require_credentials(NAME)?;
-                if !query.is_empty() {
-                    query.push('&');
-                }
-                let time = timestamp_ms();
-                query.push_str(&format!("recvWindow={RECV_WINDOW}&timestamp={time}"));
-                let signature = hmac_sign(credentials.api_secret.expose(), &query);
-                query.push_str(&format!("&signature={signature}"));
+                let secret = credentials.api_secret.expose();
+                query = spot_query(secret, &query, timestamp_ms());
                 headers = Some(credentials.api_key.expose().to_owned());
             }
             if !query.is_empty() {
@@ -138,6 +135,15 @@ impl Api {
             .header("Signature", signature)
             .header("Content-Type", "application/json"))
     }
+}
+
+/// The query of a signed spot request: the parameters, the time and the
+/// HMAC-SHA256 of both.
+fn spot_query(secret: &str, params: &str, time: impl Display) -> String {
+    let separator = if params.is_empty() { "" } else { "&" };
+    let query = format!("{params}{separator}timestamp={time}&recvWindow={RECV_WINDOW}");
+    let signature = hmac_sign(secret, &query);
+    format!("{query}&signature={signature}")
 }
 
 /// HMAC-SHA256 over the key, the time and the parameters, in hex.
@@ -324,6 +330,20 @@ mod tests {
         assert_eq!(
             futures_signature("mx0key", "secret", "1700000000000", "symbol=BTC_USDT"),
             "2d164d4b7154f8c66a3b8496b537c809c33a0e1d69025ab66e3aff432b36224b"
+        );
+    }
+
+    /// The vector is from the request tests of ccxt (MIT):
+    /// ts/src/test/static/request/mexc.json, "Cancel spot orders".
+    #[test]
+    fn spot_is_signed_over_the_query() {
+        let params = "symbol=LTCUSDT&orderId=129402018493145088";
+        assert_eq!(
+            spot_query("secretsecret", params, 1_702_285_204_132_i64),
+            format!(
+                "{params}&timestamp=1702285204132&recvWindow=5000&signature=\
+                 a4438291b6a39e4277e6895107b3ebd890df560075413ba725f059b95a37d00e"
+            )
         );
     }
 
