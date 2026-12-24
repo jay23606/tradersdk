@@ -44,6 +44,8 @@ fn too_many_pages() -> ExchangeError {
     ExchangeError::invalid_response(NAME, "the list does not end")
 }
 
+/// Contracts answer a start far back and an end of today with candles from
+/// somewhere between. A window of one answer is read right.
 pub(crate) async fn candles(
     trader: &LbankTrader,
     instrument: &Instrument,
@@ -51,67 +53,24 @@ pub(crate) async fn candles(
     since_us: Option<i64>,
     limit: u32,
 ) -> ExchangeResult<Vec<Candle>> {
-    let mut body = json!({
-        "category": trader.category(),
-        "symbol": instrument.native,
-        "interval": interval_name(interval),
-    });
-    let step_us = i64::try_from(interval.to_seconds()).unwrap_or(60) * 1_000_000;
-    if limit == 0 {
-        return Ok(Vec::new());
-    }
-    // One answer gives the latest candles without a start. More than that are
-    // read forward from where they begin.
-    let start = match since_us {
-        Some(since) => Some(since),
-        None if limit > CANDLES => Some(now_us() - step_us.saturating_mul(limit.into())),
-        None => None,
-    };
-    let path = "/api/v3/market/kline";
-    let Some(start_us) = start else {
-        body["limit"] = json!(limit);
-        let page: List<KlineRow> = trader.api().public(path, &body).await?;
-        return Ok(page.list.into_iter().map(Candle::from).collect());
-    };
-    let wanted = limit as usize;
-    let mut found: Vec<Candle> = Vec::new();
-    let mut from_us = start_us;
-    loop {
-        let left = match since_us {
-            Some(_) => wanted - found.len(),
-            None => CANDLES as usize,
-        };
-        let asked = left.min(CANDLES as usize);
-        // With a start and no end LBank answers with candles that end there.
-        body["startTime"] = json!(from_us.div_euclid(1_000));
-        body["endTime"] = json!(timestamp_ms());
-        body["limit"] = json!(asked);
-        let page: List<KlineRow> = trader.api().public(path, &body).await?;
-        let got = page.list.len();
-        let before = found.len();
-        let last = found.last().map(|candle| candle.open_us);
-        found.extend(
-            page.list
-                .into_iter()
-                .map(Candle::from)
-                .filter(|candle| candle.open_us >= start_us)
-                .filter(|candle| last.is_none_or(|last| candle.open_us > last)),
-        );
-        let done = since_us.is_some() && found.len() >= wanted;
-        if done || got < asked || found.len() == before {
-            break;
+    let read = |window: Option<Window>, most: u32| {
+        let mut body = json!({
+            "category": trader.category(),
+            "symbol": instrument.native,
+            "interval": interval_name(interval),
+            "limit": most,
+        });
+        if let Some((start, end)) = window.map(|window| window.ms()) {
+            body["startTime"] = json!(start);
+            body["endTime"] = json!(end);
         }
-        from_us = found
-            .last()
-            .map_or(from_us, |candle| candle.open_us + 1_000);
-    }
-    match since_us {
-        Some(_) => found.truncate(wanted),
-        None => {
-            found.drain(..found.len().saturating_sub(wanted));
+        async move {
+            let path = "/api/v3/market/kline";
+            let page: List<KlineRow> = trader.api().public(path, &body).await?;
+            Ok(page.list.into_iter().map(Candle::from).collect())
         }
-    }
-    Ok(found)
+    };
+    candles_from(interval, since_us, limit, CANDLES, CANDLES, read).await
 }
 
 pub(crate) async fn funding(

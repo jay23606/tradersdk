@@ -168,30 +168,59 @@ fn candle_row(open_ms: i64) -> Value {
            "close": "1.5", "qty": "3", "amount": "4"})
 }
 
-#[tokio::test]
-async fn candles_of_more_than_one_page_are_joined() {
-    const FIRST: i64 = 1_798_000_000_000;
-    let (server, trader) = lbank(MarketType::Swap).await;
-    server.on_fn("POST", "/api/v3/market/kline", |request| {
+/// The candles of a market with one a minute from `first` on. A period with
+/// more than an answer holds is answered from the middle, as contracts are.
+fn candle_answers(server: &MockHttp, first: i64, count: i64) {
+    server.on_fn("POST", "/api/v3/market/kline", move |request| {
         let body = request.json();
-        let start = body["startTime"].as_i64().unwrap();
         let limit = body["limit"].as_i64().unwrap();
-        // One candle a minute, 2400 of them.
-        let first = (start - FIRST + 59_999).div_euclid(60_000).max(0);
-        let rows: Vec<Value> = (first..(first + limit).min(2_400))
-            .map(|i| candle_row(FIRST + i * 60_000))
+        let start = body["startTime"].as_i64().unwrap_or(first);
+        let end = body["endTime"].as_i64().unwrap_or(i64::MAX);
+        let all: Vec<i64> = (0..count)
+            .map(|i| first + i * 60_000)
+            .filter(|open| (start..=end).contains(open))
+            .collect();
+        let skipped = match body.get("startTime") {
+            None => all.len() - (limit as usize).min(all.len()),
+            Some(_) if (end - start) / 60_000 > 1_000 => all.len() / 2,
+            Some(_) => 0,
+        };
+        let rows: Vec<Value> = all[skipped..]
+            .iter()
+            .take(limit as usize)
+            .map(|open| candle_row(*open))
             .collect();
         ok(json!({ "list": rows }))
     });
+}
+
+#[tokio::test]
+async fn candles_are_read_from_the_start_that_was_asked_for() {
+    const FIRST: i64 = 1_766_000_040_000;
+    let (server, trader) = lbank(MarketType::Swap).await;
+    candle_answers(&server, FIRST, 300_000);
+    let asked = || server.requests_to("POST", "/api/v3/market/kline").len();
+    let opened = |candles: Vec<Candle>| -> Vec<i64> {
+        candles
+            .iter()
+            .map(|candle| candle.open_us / 1_000)
+            .collect()
+    };
+    let row = |count: i64| -> Vec<i64> { (0..count).map(|i| FIRST + i * 60_000).collect() };
     let candles = trader
         .candles(SWAP, Interval::M1, Some(FIRST * 1_000), 2_200)
         .await
         .unwrap();
-    assert_eq!(candles.len(), 2_200);
-    assert!(candles
-        .windows(2)
-        .all(|pair| pair[1].open_us - pair[0].open_us == 60_000_000));
-    assert_eq!(server.requests_to("POST", "/api/v3/market/kline").len(), 3);
+    assert_eq!(opened(candles), row(2_200));
+    assert_eq!(asked(), 3);
+    // Three years before the contract was listed.
+    let start = (FIRST - 3 * 365 * 86_400_000) * 1_000;
+    let candles = trader
+        .candles(SWAP, Interval::M1, Some(start), 5)
+        .await
+        .unwrap();
+    assert_eq!(opened(candles), row(5));
+    assert!(asked() < 35, "{} requests", asked());
 }
 
 /// Payments every eight hours, the newest first as LBank lists them.

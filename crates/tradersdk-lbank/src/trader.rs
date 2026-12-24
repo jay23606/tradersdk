@@ -56,9 +56,12 @@ const SWAP: Capabilities = SPOT.with(&[
 /// Take profit and stop loss can be sent with an order on contracts only; they
 /// belong to the whole position and close it at market. Setting one of them
 /// cancels the other, so an order with one of them on a position that has the
-/// other sends both. Balances, orders and fills of one kind of market are those
-/// of the adapter's own market. Fills and order states of several symbols at
-/// once are not offered for fills, which LBank lists by symbol.
+/// other sends both. Fills are listed for one symbol at a time.
+///
+/// LBank does not say whether cancelling all orders takes away the ones that
+/// wait for a trigger price: read the open orders afterwards.
+///
+/// Day and week candles of spot open at 16:00 UTC, those of contracts at 00:00.
 #[derive(Clone)]
 pub struct LbankTrader {
     api: Api,
