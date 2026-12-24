@@ -274,8 +274,8 @@ impl Depth {
                 .collect()
         };
         let (mut bids, mut asks) = (levels(self.bids), levels(self.asks));
-        bids.sort_by(|a, b| b.price.cmp(&a.price));
-        asks.sort_by(|a, b| a.price.cmp(&b.price));
+        bids.sort_by_key(|level| std::cmp::Reverse(level.price));
+        asks.sort_by_key(|level| level.price);
         bids.truncate(depth as usize);
         asks.truncate(depth as usize);
         OrderBook {
