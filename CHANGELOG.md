@@ -3,7 +3,13 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+
+## [0.8.0] - 2026-12-24
+The helper crates (symbols, PnL, caches, signals, streams, history, connections, market lists) give right numbers and report what they could not do. Several of them have a new interface: see Changed. The adapters are as in 0.7.0.
+
+New crate versions: core 0.8.0, stream and trading 0.3.0, history, leverage-cache, marketdata, monitoring, price-cache, proxy, signal, storage and warming 0.2.0.
 ### Added
+
 - The `tradersdk` crate exports `trading`, `signal`, `price_cache`, `leverage_cache`, `monitoring`, `proxy` and `warming`. Their features existed but gave no way to use the crates. (#11)
 - `Symbol` in the core reads a pair in any spelling: `BTCUSDT`, `BTC-USDT-SWAP`, `BTC/USDT:USDT`, `XBTUSDTM`. The other crates use it instead of their own parsers. (#9)
 - `tradersdk-signal`: `SignalProcessor::open` keeps the processed messages in a file, so a signal that comes again after a restart is a duplicate. `SignalConfig::max_age` refuses signals published too long ago, and `DedupKey` says whether messages are compared by text, by source and text, or by message id. (#11)
