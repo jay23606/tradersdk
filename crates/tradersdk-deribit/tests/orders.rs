@@ -56,7 +56,10 @@ async fn each_field_of_an_order_is_sent_under_its_name() {
         assert_eq!(text(resting, name), value, "{name}");
     }
     let parent = sent(&orders[2]);
-    assert_eq!(parent["linked_order_type"], "one_triggers_one_cancels_other");
+    assert_eq!(
+        parent["linked_order_type"],
+        "one_triggers_one_cancels_other"
+    );
     let exits = parent["otoco_config"].as_array().unwrap();
     let kinds: Vec<&Value> = exits.iter().map(|exit| &exit["type"]).collect();
     assert_eq!(kinds, ["take_market", "stop_market"]);
