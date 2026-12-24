@@ -22,7 +22,11 @@ fn now_ms() -> i64 {
 /// time. `rows` are oldest first: a key, a time and the row itself.
 fn list(server: &MockHttp, path: &str, key: &'static str, rows: Vec<(i64, i64, Value)>) {
     server.on_fn("GET", path, move |request: &Request| {
-        let number = |name: &str| request.field(name).and_then(|text| text.parse::<i64>().ok());
+        let number = |name: &str| {
+            request
+                .field(name)
+                .and_then(|text| text.parse::<i64>().ok())
+        };
         let limit = number("limit").unwrap_or(100) as usize;
         let page: Vec<Value> = rows
             .iter()
@@ -83,7 +87,12 @@ async fn fills_of_one_moment_are_not_lost_between_pages() {
 #[tokio::test]
 async fn the_last_fills_take_more_than_a_page() {
     let (server, okx) = okx(MarketType::Swap).await;
-    list(&server, "/api/v5/trade/fills", "id", fills(now_ms() - DAY_MS));
+    list(
+        &server,
+        "/api/v5/trade/fills",
+        "id",
+        fills(now_ms() - DAY_MS),
+    );
     let found = okx.fills(None, None, 180).await.unwrap();
     assert_eq!(found.len(), 180);
     assert_eq!(found[0].fill_id, "t1070");
@@ -117,7 +126,17 @@ fn candles(start_ms: i64, count: i64) -> Vec<(i64, i64, Value)> {
     (0..count)
         .map(|n| {
             let time = start_ms + n * 60_000;
-            let row = json!([time.to_string(), "1", "2", "0.5", "1.5", "10", "0.1", "15", "1"]);
+            let row = json!([
+                time.to_string(),
+                "1",
+                "2",
+                "0.5",
+                "1.5",
+                "10",
+                "0.1",
+                "15",
+                "1"
+            ]);
             (n, time, row)
         })
         .collect()
@@ -159,7 +178,12 @@ async fn funding_and_open_interest_take_more_than_a_page() {
             (n, time, row)
         })
         .collect();
-    list(&server, "/api/v5/public/funding-rate-history", "time", funding);
+    list(
+        &server,
+        "/api/v5/public/funding-rate-history",
+        "time",
+        funding,
+    );
     let interest = (0..250)
         .map(|n| {
             let time = start + n * hour;
@@ -172,7 +196,9 @@ async fn funding_and_open_interest_take_more_than_a_page() {
     for since in [None, Some(start * 1_000)] {
         let found = okx.funding_history(SWAP, since, 450).await.unwrap();
         assert_eq!(found.len(), 450);
-        assert!(found.windows(2).all(|w| w[1].funding_us - w[0].funding_us == hour * 1_000));
+        assert!(found
+            .windows(2)
+            .all(|w| w[1].funding_us - w[0].funding_us == hour * 1_000));
         let interval = "1h".parse().unwrap();
         let found = okx.open_interest_history(SWAP, interval, since, 220).await;
         let found = found.unwrap();

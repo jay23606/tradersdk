@@ -58,7 +58,10 @@ fn filled_part() -> Value {
 async fn expect_reconnect(events: &mut tradersdk_core::exchange::AccountStream) {
     let event = tokio::time::timeout(Duration::from_secs(45), events.recv()).await;
     let event = event.expect("an event");
-    assert!(matches!(event, Some(AccountEvent::Reconnected)), "{event:?}");
+    assert!(
+        matches!(event, Some(AccountEvent::Reconnected)),
+        "{event:?}"
+    );
 }
 
 #[tokio::test]
@@ -89,12 +92,18 @@ async fn orders_and_fills_arrive_as_events() {
         panic!("no order")
     };
     assert_eq!(order.symbol, SWAP);
-    assert_eq!((order.filled, order.remaining()), (d("0.07"), Some(d("0.03"))));
+    assert_eq!(
+        (order.filled, order.remaining()),
+        (d("0.07"), Some(d("0.03")))
+    );
     let Some(AccountEvent::Fill(fill)) = events.recv().await else {
         panic!("no fill")
     };
     assert_eq!((fill.quantity, fill.price), (d("0.02"), d("47000.1")));
-    assert_eq!((fill.ts_us, fill.is_maker), (1_798_085_001_000_000, Some(true)));
+    assert_eq!(
+        (fill.ts_us, fill.is_maker),
+        (1_798_085_001_000_000, Some(true))
+    );
 
     socket.disconnect();
     expect_reconnect(&mut events).await;

@@ -62,6 +62,9 @@ pub(crate) struct ServerTime {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Listed {
     inst_id: String,
+    /// The number the trade socket wants instead of the name.
+    #[serde(default)]
+    inst_id_code: Option<u64>,
     #[serde(default, with = "num::text_opt")]
     base_ccy: Option<String>,
     #[serde(default, with = "num::text_opt")]
@@ -129,6 +132,7 @@ impl Listed {
         .with_tick(self.tick_sz);
         instrument.max_leverage = self.lever.and_then(|lever| lever.to_u32());
         instrument.active = self.state == "live";
+        instrument.native_id = self.inst_id_code.map(|code| code.to_string());
         Ok(instrument)
     }
 }

@@ -39,9 +39,11 @@ pub fn refused(code: &str, message: &str) -> Answer {
 
 /// A refused order, cancel or change: the reason is in its row.
 pub fn refused_row(code: &str, message: &str) -> Answer {
-    Answer::json(json!({"code": "1", "msg": "All operations failed", "data": [
-        {"ordId": "", "clOrdId": "", "sCode": code, "sMsg": message},
-    ]}))
+    Answer::json(
+        json!({"code": "1", "msg": "All operations failed", "data": [
+            {"ordId": "", "clOrdId": "", "sCode": code, "sMsg": message},
+        ]}),
+    )
 }
 
 /// The answer to an accepted order, cancel or change.
@@ -70,10 +72,17 @@ pub fn mount(server: &MockHttp, market: MarketType) {
         let path = format!("/api/v5/{path}");
         server.on("GET", &path, Answer::json(recorded(&file)));
     }
-    server.on("GET", "/api/v5/account/config", ok(account_config("net_mode")));
+    server.on(
+        "GET",
+        "/api/v5/account/config",
+        ok(account_config("net_mode")),
+    );
     server.on("GET", "/api/v5/account/positions", ok(json!([])));
     // An own id that no ordinary order has is looked for among the algo orders.
-    let gone = refused_row("51400", "Order cancellation failed as the order does not exist.");
+    let gone = refused_row(
+        "51400",
+        "Order cancellation failed as the order does not exist.",
+    );
     server.on("POST", "/api/v5/trade/cancel-algos", gone);
     server.on("GET", ALGO_ORDER, refused("51603", "Order does not exist"));
 }
@@ -130,7 +139,10 @@ pub fn signature(request: &Request, credentials: &Credentials) -> Signature {
     if header("OK-ACCESS-KEY") != credentials.api_key.expose() {
         return Signature::Wrong("another key".into());
     }
-    let passphrase = credentials.passphrase.as_ref().map(|secret| secret.expose());
+    let passphrase = credentials
+        .passphrase
+        .as_ref()
+        .map(|secret| secret.expose());
     if header("OK-ACCESS-PASSPHRASE") != passphrase.unwrap_or_default() {
         return Signature::Wrong("another passphrase".into());
     }

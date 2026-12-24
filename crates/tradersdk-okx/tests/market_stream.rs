@@ -79,7 +79,9 @@ async fn snapshot_updates_and_trades_are_in_coins() {
     let socket = socket().await;
     let (_server, stream) = service(&socket).await;
     let (mut events, _task) = stream.subscribe(subscription(), 16).await.unwrap();
-    socket.until("a subscription", |ws| !ws.frames().is_empty()).await;
+    socket
+        .until("a subscription", |ws| !ws.frames().is_empty())
+        .await;
     assert_eq!(socket.connections(), ["/ws/v5/public"]);
     let request = &socket.frames()[0];
     let id = request["id"].as_str().unwrap();
@@ -94,7 +96,12 @@ async fn snapshot_updates_and_trades_are_in_coins() {
 
     // An update ahead of the snapshot has nothing to change.
     socket.push(book("update", 1, 2, json!([])));
-    socket.push(book("snapshot", -1, 10, json!([["47000", "250", "0", "4"]])));
+    socket.push(book(
+        "snapshot",
+        -1,
+        10,
+        json!([["47000", "250", "0", "4"]]),
+    ));
     let snapshot = next_book(&mut events).await;
     assert_eq!(snapshot.kind, BookUpdateKind::Snapshot);
     assert_eq!(snapshot.symbol, "BTC-USDT-SWAP");
@@ -132,7 +139,9 @@ async fn a_lost_update_is_a_gap_and_a_new_snapshot() {
     let socket = socket().await;
     let (_server, stream) = service(&socket).await;
     let (mut events, _task) = stream.subscribe(subscription(), 16).await.unwrap();
-    socket.until("a subscription", |ws| !ws.frames().is_empty()).await;
+    socket
+        .until("a subscription", |ws| !ws.frames().is_empty())
+        .await;
     socket.push(book("snapshot", -1, 10, json!([])));
     next_book(&mut events).await;
     socket.push(book("update", 12, 20, json!([])));
@@ -140,8 +149,13 @@ async fn a_lost_update_is_a_gap_and_a_new_snapshot() {
         panic!("no gap")
     };
     assert_eq!((expected, got), (Some(10), Some(12)));
-    socket.until("a new subscription", |ws| ws.frames().len() == 3).await;
-    assert_eq!(operations(&socket), ["subscribe", "unsubscribe", "subscribe"]);
+    socket
+        .until("a new subscription", |ws| ws.frames().len() == 3)
+        .await;
+    assert_eq!(
+        operations(&socket),
+        ["subscribe", "unsubscribe", "subscribe"]
+    );
     // Updates on their way when the book was dropped are not passed on.
     socket.push(book("update", 20, 21, json!([])));
     socket.push(book("snapshot", -1, 30, json!([])));
@@ -157,7 +171,9 @@ async fn a_lost_connection_or_a_notice_starts_over() {
     let socket = socket().await;
     let (_server, stream) = service(&socket).await;
     let (mut events, _task) = stream.subscribe(subscription(), 16).await.unwrap();
-    socket.until("a subscription", |ws| !ws.frames().is_empty()).await;
+    socket
+        .until("a subscription", |ws| !ws.frames().is_empty())
+        .await;
     socket.push(book("snapshot", -1, 10, json!([])));
     next_book(&mut events).await;
     for (times, notice) in [(2, false), (3, true)] {

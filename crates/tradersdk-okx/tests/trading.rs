@@ -20,8 +20,9 @@ fn posted(server: &MockHttp, path: &str) -> Vec<Value> {
 async fn an_order_with_a_trigger_is_an_algo_order() {
     let (server, okx) = okx(MarketType::Swap).await;
     server.on("POST", ALGO_ORDER, done("22"));
-    let order = OrderRequest::stop_market(SWAP, OrderSide::Sell, Amount::Base(d("0.05")), d("45000"))
-        .reduce_only(true);
+    let order =
+        OrderRequest::stop_market(SWAP, OrderSide::Sell, Amount::Base(d("0.05")), d("45000"))
+            .reduce_only(true);
     let ack = Exchange::place_order(&okx, &order).await.unwrap();
     assert_eq!(ack.order_id, "algo-22");
     let body = &posted(&server, ALGO_ORDER)[0];
@@ -65,7 +66,9 @@ async fn isolated_leverage_of_a_hedged_account_is_set_on_both_sides() {
     server.on("GET", "/api/v5/account/config", hedged);
     let path = "/api/v5/account/set-leverage";
     server.on("POST", path, done("1"));
-    okx.set_margin_mode(SWAP, MarginMode::Isolated).await.unwrap();
+    okx.set_margin_mode(SWAP, MarginMode::Isolated)
+        .await
+        .unwrap();
     Exchange::set_leverage(&okx, SWAP, 5).await.unwrap();
     let sides: Vec<_> = posted(&server, path)
         .iter()
@@ -97,4 +100,12 @@ async fn everything_is_cancelled_in_batches() {
         .map(|body| body.as_array().unwrap().len())
         .collect();
     assert_eq!(batches, [20, 20, 5]);
+}
+
+/// The trade socket names an instrument by number, so the number is kept.
+#[tokio::test]
+async fn an_instrument_keeps_the_number_of_the_trade_socket() {
+    let (_server, okx) = okx(MarketType::Swap).await;
+    let instrument = okx.instrument(SWAP).await.unwrap();
+    assert_eq!(instrument.native_id.as_deref(), Some("10459"));
 }

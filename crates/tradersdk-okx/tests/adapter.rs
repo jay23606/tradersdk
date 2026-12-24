@@ -90,7 +90,12 @@ fn swap() -> Subject {
         read_order,
         accepted: |_| done("7310042"),
         refused: (
-            || refused_row("51008", "Order failed. Insufficient USDT balance in account."),
+            || {
+                refused_row(
+                    "51008",
+                    "Order failed. Insufficient USDT balance in account.",
+                )
+            },
             ErrorKind::InsufficientFunds,
             "51008",
         ),

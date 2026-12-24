@@ -482,6 +482,32 @@ fn new_order(mode: &str, order: &PreparedOrder) -> Value {
     body
 }
 
+// What an order, its change and its cancel say is built apart from the call
+// that sends it, so that the trade socket can take the same fields.
+
+/// The body of a change in `trade/amend-order`.
+fn changed_order(
+    native: &str,
+    id: &OrderId,
+    size: Option<Decimal>,
+    price: Option<Decimal>,
+) -> Value {
+    let mut body = cancelled_order(native, id);
+    if let Some(size) = size {
+        body["newSz"] = json!(plain(size.normalize()));
+    }
+    if let Some(price) = price {
+        body["newPx"] = json!(plain(price));
+    }
+    body
+}
+
+/// The body of a cancel in `trade/cancel-order`: which order it is.
+fn cancelled_order(native: &str, id: &OrderId) -> Value {
+    let (field, value) = named(id);
+    json!({ "instId": native, field: value })
+}
+
 #[async_trait]
 impl Exchange for OkxTrader {
     fn name(&self) -> &'static str {
@@ -771,14 +797,7 @@ impl Exchange for OkxTrader {
         for place in places(id) {
             let sent = match place {
                 Place::Ordinary => {
-                    let (field, value) = named(id);
-                    let mut body = json!({ "instId": instrument.native, field: value });
-                    if let Some(size) = size {
-                        body["newSz"] = json!(plain(size.normalize()));
-                    }
-                    if let Some(price) = price {
-                        body["newPx"] = json!(plain(price));
-                    }
+                    let body = changed_order(&instrument.native, id, size, price);
                     self.api
                         .post::<Value>("/api/v5/trade/amend-order", &body)
                         .await
@@ -825,8 +844,7 @@ impl Exchange for OkxTrader {
         for place in places(id) {
             let sent = match place {
                 Place::Ordinary => {
-                    let (field, value) = named(id);
-                    let body = json!({ "instId": instrument.native, field: value });
+                    let body = cancelled_order(&instrument.native, id);
                     self.api
                         .post::<Value>("/api/v5/trade/cancel-order", &body)
                         .await

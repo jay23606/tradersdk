@@ -136,7 +136,9 @@ async fn every_position_is_closed_and_errors_are_not_an_empty_account() {
 
     let failed = refused("50113", "Invalid Sign");
     server.on("GET", "/api/v5/account/positions", failed);
-    let error = Exchange::close_position(&okx, SWAP, None).await.unwrap_err();
+    let error = Exchange::close_position(&okx, SWAP, None)
+        .await
+        .unwrap_err();
     assert_eq!(error.code(), Some("50113"));
     assert_eq!(server.requests_to("POST", ORDER).len(), 2);
 }
@@ -175,8 +177,8 @@ async fn exits_travel_with_the_entry() {
 #[tokio::test]
 async fn exits_that_okx_cannot_take_stop_the_order() {
     let (server, okx) = accepting(MarketType::Spot).await;
-    let order = market_order(SPOT, OrderSide::Buy, "0.01")
-        .stop_loss(ExitTrigger::market(d("45000")));
+    let order =
+        market_order(SPOT, OrderSide::Buy, "0.01").stop_loss(ExitTrigger::market(d("45000")));
     let error = okx.place_order(&order).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidOrder);
     no_orders(&server);
@@ -198,10 +200,8 @@ async fn an_entry_without_its_leverage_is_not_made() {
 #[tokio::test]
 async fn a_direction_with_a_typo_opens_nothing() {
     let (server, okx) = accepting(MarketType::Swap).await;
-    let answer = ExchangeTrader::execute_fast_entry(
-        &okx, SWAP, "lnog", 100.0, 1, None, None, None,
-    )
-    .await;
+    let answer =
+        ExchangeTrader::execute_fast_entry(&okx, SWAP, "lnog", 100.0, 1, None, None, None).await;
     assert!(answer.is_err(), "{answer:?}");
     no_orders(&server);
 }
@@ -264,7 +264,12 @@ async fn the_filled_size_is_the_accumulated_one() {
 async fn states_types_and_flags_are_read() {
     let (server, okx) = okx(MarketType::Swap).await;
     for (order_type, lives, state, status) in [
-        ("post_only", TimeInForce::PostOnly, "mmp_canceled", OrderStatus::Cancelled),
+        (
+            "post_only",
+            TimeInForce::PostOnly,
+            "mmp_canceled",
+            OrderStatus::Cancelled,
+        ),
         ("ioc", TimeInForce::IOC, "canceled", OrderStatus::Cancelled),
         ("fok", TimeInForce::FOK, "filled", OrderStatus::Filled),
     ] {
@@ -300,7 +305,10 @@ async fn read(okx: &OkxTrader, call: usize) -> Result<(), tradersdk_core::Exchan
         0 => okx.server_time_us().await.map(drop),
         1 => okx.ticker(SWAP).await.map(drop),
         2 => okx.order_book(SWAP, 5).await.map(drop),
-        3 => okx.candles(SWAP, "1h".parse().unwrap(), None, 5).await.map(drop),
+        3 => okx
+            .candles(SWAP, "1h".parse().unwrap(), None, 5)
+            .await
+            .map(drop),
         4 => okx.public_trades(SWAP, 5).await.map(drop),
         5 => okx.funding_rate(SWAP).await.map(drop),
         6 => okx.funding_history(SWAP, None, 5).await.map(drop),
@@ -437,7 +445,10 @@ async fn a_silent_server_does_not_hang_a_call() {
     let okx = OkxTrader::with_config(config).unwrap();
     let started = Instant::now();
     let id = OrderId::Exchange("7".into());
-    let cancel = tokio::time::timeout(Duration::from_secs(90), Exchange::cancel_order(&okx, SWAP, &id));
+    let cancel = tokio::time::timeout(
+        Duration::from_secs(90),
+        Exchange::cancel_order(&okx, SWAP, &id),
+    );
     let error = cancel.await.expect("the call ends").unwrap_err();
     assert!(
         matches!(error.kind(), ErrorKind::Timeout | ErrorKind::Network),
