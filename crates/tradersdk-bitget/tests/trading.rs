@@ -592,3 +592,22 @@ async fn only_what_bitget_offers_is_claimed() {
     }
     assert!(!swap.capabilities().has(Capability::OpenInterestHistory));
 }
+
+#[tokio::test]
+async fn an_entry_without_a_price_sends_no_order() {
+    let (server, bitget) = bitget(MarketType::Swap).await;
+    accept(&server);
+    let mut zero = entry(PositionSide::Long);
+    zero.reference_price = Some(d("0"));
+    assert!(bitget.open_position(&zero).await.is_err());
+
+    server.on(
+        "GET",
+        "/api/v2/mix/market/ticker",
+        refused("40034", "Parameter does not exist"),
+    );
+    let mut unread = entry(PositionSide::Long);
+    unread.reference_price = None;
+    assert!(bitget.open_position(&unread).await.is_err());
+    assert!(sent(&server, PLACE).is_empty());
+}

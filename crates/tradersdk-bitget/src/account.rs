@@ -242,3 +242,19 @@ impl AccountFeed for Feed {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sign_in_code_is_read_as_a_number_or_a_text() {
+        for reply in [
+            r#"{"event":"login","code":0}"#,
+            r#"{"event":"login","code":"0","msg":""}"#,
+        ] {
+            let message: Message = serde_json::from_str(reply).unwrap();
+            assert_eq!(message.code.as_deref(), Some("0"), "{reply}");
+        }
+    }
+}
