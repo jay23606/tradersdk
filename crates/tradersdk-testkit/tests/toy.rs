@@ -576,6 +576,7 @@ fn subject(build: fn(ExchangeConfig) -> ExchangeResult<Arc<dyn Exchange>>) -> Su
         ],
         signature,
         socket: Some(SocketSubject {
+            greeting: None,
             read: read_socket,
             answer: |frame, status, body| {
                 vec![json!({"id": frame["id"], "status": status, "body": body})]

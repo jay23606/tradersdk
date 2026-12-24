@@ -23,6 +23,17 @@ struct Case<'a> {
     /// The order WebSocket. Without it the adapter cannot open one, and orders
     /// go over HTTP.
     socket: Option<&'a SocketSubject>,
+    /// The order WebSocket refuses every sign-in.
+    refusing: bool,
+}
+
+impl Case<'_> {
+    fn refusing(self) -> Self {
+        Self {
+            refusing: true,
+            ..self
+        }
+    }
 }
 
 impl Deref for Case<'_> {
@@ -63,6 +74,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
     let http = Case {
         subject,
         socket: None,
+        refusing: false,
     };
     run! { http "":
         capabilities_are_honest
@@ -91,6 +103,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
     let socket = Case {
         subject,
         socket: Some(socket),
+        refusing: false,
     };
     run! { socket " over WebSocket":
         market_orders_arrive_as_asked
@@ -150,7 +163,10 @@ impl<'a> Stand<'a> {
         let (method, path) = subject.order;
         server.on_fn(method, path, subject.accepted);
         let bridge = match subject.socket {
-            Some(socket) => Some(Bridge::start(&server, *socket, (subject.credentials)()).await),
+            Some(socket) => {
+                let credentials = (subject.credentials)();
+                Some(Bridge::start(&server, *socket, credentials, subject.refusing).await)
+            }
             None => None,
         };
         let ws_host = match &bridge {
@@ -861,8 +877,7 @@ async fn nothing_secret_is_logged(subject: Case<'_>) -> Outcome {
         texts.push(format!("{error} {error:?}"));
     }
     if subject.socket.is_some() {
-        let stand = Stand::unopened(subject).await?;
-        stand.bridge().refuse_sign_ins();
+        let stand = Stand::unopened(subject.refusing()).await?;
         if let Err(error) = stand.exchange.connect_orders().await {
             texts.push(format!("{error} {error:?}"));
         }
@@ -939,8 +954,7 @@ async fn a_lost_connection_comes_back(subject: Case<'_>) -> Outcome {
 }
 
 async fn a_refused_sign_in_stops_no_order(subject: Case<'_>) -> Outcome {
-    let stand = Stand::unopened(subject).await?;
-    stand.bridge().refuse_sign_ins();
+    let stand = Stand::unopened(subject.refusing()).await?;
     let opened = stand.exchange.connect_orders().await;
     if stand.bridge().sign_ins() == 0 {
         // The exchange has no sign-in: every order is signed.

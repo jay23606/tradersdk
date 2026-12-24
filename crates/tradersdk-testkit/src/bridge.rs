@@ -26,12 +26,21 @@ pub(crate) struct Bridge {
 }
 
 impl Bridge {
-    pub async fn start(server: &MockHttp, socket: SocketSubject, credentials: Credentials) -> Self {
-        let state = Arc::new(Mutex::new(State::default()));
+    /// With `refusing` it refuses every sign-in.
+    pub async fn start(
+        server: &MockHttp,
+        socket: SocketSubject,
+        credentials: Credentials,
+        refusing: bool,
+    ) -> Self {
+        let state = Arc::new(Mutex::new(State {
+            refusing,
+            ..State::default()
+        }));
         let (server, shared) = (server.clone(), state.clone());
-        let ws =
-            MockWs::saying(move |frame| lock(&shared).reply(frame, &server, &socket, &credentials))
-                .await;
+        let greeting = socket.greeting.map(|greeting| greeting());
+        let reply = move |frame: &Value| lock(&shared).reply(frame, &server, &socket, &credentials);
+        let ws = MockWs::saying(greeting, reply).await;
         Self { ws, state }
     }
 
@@ -58,11 +67,6 @@ impl Bridge {
     /// Number of sign-ins so far.
     pub fn sign_ins(&self) -> usize {
         lock(&self.state).sign_ins
-    }
-
-    /// Refuse every sign-in from now on.
-    pub fn refuse_sign_ins(&self) {
-        lock(&self.state).refusing = true;
     }
 
     /// Keep the answers back until there are `count` of them, then send the

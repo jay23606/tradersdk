@@ -120,6 +120,7 @@ fn read_message(message: &Value, credentials: &Credentials, order: &str) -> Resu
 
 /// There is no sign-in: every message is signed.
 const SWAP_SOCKET: SocketSubject = SocketSubject {
+    greeting: None,
     read: |message, credentials| read_message(message, credentials, SWAP_ORDER),
     answer: |asked, status, body| {
         let what = if status == 200 { "result" } else { "error" };

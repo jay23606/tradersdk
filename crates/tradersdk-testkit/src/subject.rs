@@ -84,6 +84,8 @@ pub struct EditSubject {
 /// description of requests and answers serves both ways.
 #[derive(Clone, Copy)]
 pub struct SocketSubject {
+    /// What the exchange sends first, where it speaks before the adapter does.
+    pub greeting: Option<fn() -> Value>,
     /// Understand a frame of the adapter. An error says why the exchange would
     /// refuse it, a wrong signature for example.
     pub read: fn(&Value, &Credentials) -> Result<Heard, String>,

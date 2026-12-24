@@ -137,6 +137,7 @@ fn message(asked: &Value, body: &Value, header: Value) -> Value {
 }
 
 const SOCKET: SocketSubject = SocketSubject {
+    greeting: None,
     read: read_message,
     answer: |asked, _, body| vec![message(asked, body, json!({}))],
     rate_limited: |asked| {
