@@ -144,7 +144,10 @@ impl MarketStreamService {
         let stream = Stream {
             url: self.url.clone(),
             silence: self.silence,
-            depth: subscription.book_depth.unwrap_or(BOOK_DEPTH).clamp(1, BOOK_DEPTH) as usize,
+            depth: subscription
+                .book_depth
+                .unwrap_or(BOOK_DEPTH)
+                .clamp(1, BOOK_DEPTH) as usize,
             topics,
             output,
             connected_before: false,
@@ -188,7 +191,7 @@ enum End {
     Gone,
     /// To be opened again.
     Lost(&'static str),
-    /// Bybit does not accept a subscription.
+    /// The exchange does not accept a subscription.
     Refused(String),
 }
 
@@ -485,12 +488,7 @@ impl Stream {
     }
 
     /// An error names the request it answers only by repeating it.
-    async fn refused(
-        &mut self,
-        reason: &str,
-        asked: &mut Asked,
-        local_ns: i64,
-    ) -> Result<(), End> {
+    async fn refused(&mut self, reason: &str, asked: &mut Asked, local_ns: i64) -> Result<(), End> {
         warn!("hyperliquid: market stream: {reason}");
         // Repeating a subscription is complained about and harms nothing.
         if reason.starts_with("Already") {
@@ -607,4 +605,42 @@ fn parse_book(data: &Value, depth: usize, local_ns: i64) -> Option<BookUpdate> {
 
 fn parse_num(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_str()?.parse().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tradersdk_testkit::{Answer, MockHttp, MockWs};
+
+    /// A connection that stops answering, pongs included, is given up.
+    #[tokio::test]
+    async fn a_silent_connection_is_opened_again() {
+        let server = MockHttp::start().await;
+        server.on_fn("POST", "/info", |request| {
+            let name = match request.json()["type"].as_str() {
+                Some("meta") => "meta",
+                _ => "meta_ctxs",
+            };
+            let path = format!("{}/tests/data/{name}.json", env!("CARGO_MANIFEST_DIR"));
+            Answer::text(200, std::fs::read_to_string(path).unwrap())
+        });
+        let socket = MockWs::start(|frame| match frame["method"].as_str() {
+            Some("subscribe") => vec![json!({ "channel": "subscriptionResponse", "data": frame })],
+            _ => Vec::new(),
+        })
+        .await;
+        let mut stream = MarketStreamService::new(false, MarketType::Swap)
+            .with_http_url(server.url())
+            .with_ws_url(socket.url());
+        stream.silence = Duration::from_millis(300);
+        let asked = MarketDataSubscription::trades_and_book(&["BTC"]);
+        let (mut events, task) = stream.subscribe(asked, 16).await.unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv()).await;
+        assert!(matches!(
+            event,
+            Ok(Some(MarketDataEvent::Reconnected { .. }))
+        ));
+        assert!(socket.connections().len() >= 2);
+        task.abort();
+    }
 }

@@ -126,8 +126,11 @@ impl Meta {
 
 impl SpotMeta {
     pub fn instruments(self) -> Vec<Instrument> {
-        let tokens: HashMap<u32, &SpotToken> =
-            self.tokens.iter().map(|token| (token.index, token)).collect();
+        let tokens: HashMap<u32, &SpotToken> = self
+            .tokens
+            .iter()
+            .map(|token| (token.index, token))
+            .collect();
         let mut instruments = Vec::with_capacity(self.universe.len());
         for value in self.universe {
             let read = row::<SpotRow>(value).and_then(|pair| {
@@ -511,7 +514,10 @@ impl PositionRow {
             },
             quantity,
             entry_price: self.entry_px,
-            mark_price: self.position_value.checked_div(quantity).map(|p| p.normalize()),
+            mark_price: self
+                .position_value
+                .checked_div(quantity)
+                .map(|p| p.normalize()),
             liquidation_price: self.liquidation_px.and_then(above_zero),
             leverage: Some(Decimal::from(self.leverage.value)),
             margin_mode: self.leverage.mode(),

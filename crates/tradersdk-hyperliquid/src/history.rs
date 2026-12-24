@@ -60,9 +60,8 @@ impl HyperliquidTrader {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let step = i64::try_from(interval.to_seconds())
-            .unwrap_or(i64::MAX / CANDLES_KEPT / 1_000)
-            * 1_000;
+        let step =
+            i64::try_from(interval.to_seconds()).unwrap_or(i64::MAX / CANDLES_KEPT / 1_000) * 1_000;
         let now = timestamp_ms();
         let oldest = now - step * CANDLES_KEPT;
         let asked = since_us.map(milliseconds);

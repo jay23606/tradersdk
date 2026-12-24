@@ -133,11 +133,18 @@ impl Api {
                 .weight(weight))
         };
         let decode = |reply: &Reply| {
-            if reply.is_success() {
-                reply.json()
-            } else {
-                Err(refusal(&reply.text(), "err"))
+            if !reply.is_success() {
+                return Err(refusal(&reply.text(), "err"));
             }
+            // A refusal in the envelope of `/exchange` keeps its reason.
+            reply
+                .json()
+                .map_err(|error| match reply.json::<Envelope>() {
+                    Ok(envelope) if envelope.status == "err" => {
+                        accepted(envelope).map_or_else(|refused| refused, |_| error)
+                    }
+                    _ => error,
+                })
         };
         self.http.send(Mode::Read, request, decode).await
     }
@@ -148,12 +155,10 @@ impl Api {
         let now = u64::try_from(timestamp_ms()).unwrap_or_default();
         let next = |last: u64| now.max(last + 1);
         let mut last = self.nonce.load(Ordering::SeqCst);
-        while let Err(taken) = self.nonce.compare_exchange(
-            last,
-            next(last),
-            Ordering::SeqCst,
-            Ordering::SeqCst,
-        ) {
+        while let Err(taken) =
+            self.nonce
+                .compare_exchange(last, next(last), Ordering::SeqCst, Ordering::SeqCst)
+        {
             last = taken;
         }
         next(last)
@@ -234,10 +239,7 @@ pub(crate) fn refusal(message: &str, code: &str) -> ExchangeError {
         ErrorKind::Authentication
     } else if has("too many") || has("rate limit") {
         ErrorKind::RateLimited
-    } else if has("never placed")
-        || has("cannot modify canceled or filled")
-        || has("unknownoid")
-    {
+    } else if has("never placed") || has("cannot modify canceled or filled") || has("unknownoid") {
         ErrorKind::OrderNotFound
     } else if has("insufficient") || has("not enough") || has("must deposit") {
         ErrorKind::InsufficientFunds
@@ -288,13 +290,31 @@ mod tests {
     #[test]
     fn texts_have_their_kinds() {
         for (text, kind) in [
-            ("User or API Wallet 0x0123456789012345678901234567890123456789 does not exist.", ErrorKind::Authentication),
+            (
+                "User or API Wallet 0x0123456789012345678901234567890123456789 does not exist.",
+                ErrorKind::Authentication,
+            ),
             ("Too many cumulative requests sent", ErrorKind::RateLimited),
-            ("Order was never placed, already canceled, or filled.", ErrorKind::OrderNotFound),
-            ("Insufficient margin to place order.", ErrorKind::InsufficientFunds),
-            ("Order must have minimum value of $10.", ErrorKind::InvalidOrder),
-            ("Price must be divisible by tick size.", ErrorKind::InvalidOrder),
-            ("Post only order would have immediately matched, bbo was 1@2.", ErrorKind::OrderRejected),
+            (
+                "Order was never placed, already canceled, or filled.",
+                ErrorKind::OrderNotFound,
+            ),
+            (
+                "Insufficient margin to place order.",
+                ErrorKind::InsufficientFunds,
+            ),
+            (
+                "Order must have minimum value of $10.",
+                ErrorKind::InvalidOrder,
+            ),
+            (
+                "Price must be divisible by tick size.",
+                ErrorKind::InvalidOrder,
+            ),
+            (
+                "Post only order would have immediately matched, bbo was 1@2.",
+                ErrorKind::OrderRejected,
+            ),
             ("Something new", ErrorKind::Exchange),
         ] {
             assert_eq!(refusal(text, "err").kind(), kind, "{text}");
@@ -311,14 +331,20 @@ mod tests {
 
     #[test]
     fn nonces_never_repeat() {
-        let api = Api::new(ExchangeConfig::new(tradersdk_core::exchange::MarketType::Swap)).unwrap();
+        let api = Api::new(ExchangeConfig::new(
+            tradersdk_core::exchange::MarketType::Swap,
+        ))
+        .unwrap();
         let threads: Vec<_> = (0..10)
             .map(|_| {
                 let api = api.clone();
                 std::thread::spawn(move || (0..100).map(|_| api.next_nonce()).collect::<Vec<_>>())
             })
             .collect();
-        let mut nonces: Vec<u64> = threads.into_iter().flat_map(|t| t.join().unwrap()).collect();
+        let mut nonces: Vec<u64> = threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect();
         nonces.sort_unstable();
         nonces.dedup();
         assert_eq!(nonces.len(), 1000);

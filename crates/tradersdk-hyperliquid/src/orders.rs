@@ -68,7 +68,11 @@ struct Message {
 /// request in the text of its error.
 fn echoed_number(text: &str) -> Option<u64> {
     let (_, rest) = text.split_once("\"id\":")?;
-    let digits: String = rest.trim_start().chars().take_while(char::is_ascii_digit).collect();
+    let digits: String = rest
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
     digits.parse().ok()
 }
 
@@ -155,7 +159,10 @@ mod tests {
     fn an_answer_finds_its_request() {
         let posts = Posts::default();
         let sent = posts.request("first", "action", "{}");
-        assert_eq!(sent, r#"{"method":"post","id":1,"request":{"type":"action","payload":{}}}"#);
+        assert_eq!(
+            sent,
+            r#"{"method":"post","id":1,"request":{"type":"action","payload":{}}}"#
+        );
         let protocol = Protocol {
             config: ExchangeConfig::new(MarketType::Swap),
             posts,
@@ -166,6 +173,9 @@ mod tests {
         let error = r#"{"channel":"error","data":"Error parsing JSON into valid websocket request: {\"method\": \"post\", \"id\": 1}"}"#;
         assert!(matches!(protocol.read(error), Incoming::Answer(id) if id == "first"));
         assert_eq!(decode(error).unwrap_err().kind(), ErrorKind::Exchange);
-        assert!(matches!(protocol.read(r#"{"channel":"pong"}"#), Incoming::Other));
+        assert!(matches!(
+            protocol.read(r#"{"channel":"pong"}"#),
+            Incoming::Other
+        ));
     }
 }

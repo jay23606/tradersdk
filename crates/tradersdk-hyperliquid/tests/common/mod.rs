@@ -28,7 +28,10 @@ fn keccak(bytes: &[u8]) -> [u8; 32] {
 fn address_of(key: &VerifyingKey) -> String {
     let point = key.to_encoded_point(false);
     let hash = keccak(&point.as_bytes()[1..]);
-    let hex: String = hash[12..].iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex: String = hash[12..]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("0x{hex}")
 }
 
@@ -122,6 +125,7 @@ pub fn info(request: &Request) -> Answer {
             Answer::json(json!({ "specialStatuses": null, "time": 1_798_126_676_716_i64 }))
         }
         "recentTrades" => file("recent_trades"),
+        "candleSnapshot" => file("candles"),
         "orderStatus" => Answer::json(json!({ "status": "unknownOid" })),
         "frontendOpenOrders" => Answer::json(json!([row(7_310_042, "BTC", "0.05", "0.05")])),
         "historicalOrders" => file("historical"),
@@ -129,9 +133,7 @@ pub fn info(request: &Request) -> Answer {
         "userAbstraction" => Answer::json(json!("disabled")),
         "clearinghouseState" => file("clearinghouse"),
         "spotClearinghouseState" => file("spot_state_unified"),
-        "activeAssetData" => {
-            Answer::json(json!({ "leverage": { "type": "cross", "value": 20 } }))
-        }
+        "activeAssetData" => Answer::json(json!({ "leverage": { "type": "cross", "value": 20 } })),
         other => Answer::text(422, format!("unknown request {other:?}")),
     }
 }
@@ -139,7 +141,10 @@ pub fn info(request: &Request) -> Answer {
 /// Answer `/info`, with these kinds answered otherwise.
 pub fn mount_with(server: &MockHttp, other: Vec<(&'static str, Answer)>) {
     server.on_fn("POST", "/info", move |request| {
-        let kind = request.json()["type"].as_str().unwrap_or_default().to_owned();
+        let kind = request.json()["type"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         match other.iter().find(|(name, _)| *name == kind) {
             Some((_, answer)) => answer.clone(),
             None => info(request),
@@ -180,9 +185,31 @@ pub fn actions(server: &MockHttp) -> Vec<Value> {
 
 /// The order of the fields of every action.
 const FIELDS: &[&str] = &[
-    "type", "oid", "order", "modifies", "orders", "cancels", "grouping", "a", "asset", "isCross",
-    "leverage", "b", "p", "s", "r", "t", "c", "o", "cloid", "limit", "trigger", "tif", "isMarket",
-    "triggerPx", "tpsl",
+    "type",
+    "oid",
+    "order",
+    "modifies",
+    "orders",
+    "cancels",
+    "grouping",
+    "a",
+    "asset",
+    "isCross",
+    "leverage",
+    "b",
+    "p",
+    "s",
+    "r",
+    "t",
+    "c",
+    "o",
+    "cloid",
+    "limit",
+    "trigger",
+    "tif",
+    "isMarket",
+    "triggerPx",
+    "tpsl",
 ];
 
 fn pack(value: &Value, out: &mut Vec<u8>) {

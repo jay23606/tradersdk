@@ -114,7 +114,9 @@ pub(crate) fn action_hash(action: &Action, nonce: u64) -> ExchangeResult<[u8; 32
 /// What is signed: the hash of an action inside an EIP-712 "phantom agent".
 fn agent_digest(connection_id: &[u8; 32], testnet: bool) -> [u8; 32] {
     let domain = keccak(&[
-        &keccak(&[b"EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"]),
+        &keccak(&[
+            b"EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
+        ]),
         &keccak(&[b"Exchange"]),
         &keccak(&[b"1"]),
         &word(1337),
@@ -209,7 +211,10 @@ mod tests {
 
     #[test]
     fn the_hash_of_an_action_is_that_of_the_sdk() {
-        let hash = action_hash(&action(order(4, "1670.1", "0.0147", "Ioc")), 1_677_777_606_040);
+        let hash = action_hash(
+            &action(order(4, "1670.1", "0.0147", "Ioc")),
+            1_677_777_606_040,
+        );
         assert_eq!(
             hex_number(&hash.unwrap()),
             "0xfcbeda5ae3c4950a548021552a4fea2226858c4453571bf3f24ba017eac2908"

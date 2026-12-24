@@ -81,8 +81,14 @@ pub struct HyperliquidTrader {
 
 /// What the exchange said about one order of an action.
 enum Outcome {
-    Resting { oid: u64 },
-    Filled { oid: u64, size: Decimal, price: Decimal },
+    Resting {
+        oid: u64,
+    },
+    Filled {
+        oid: u64,
+        size: Decimal,
+        price: Decimal,
+    },
     /// Taken, and waiting for its parent or its trigger.
     Waiting,
     Refused(ExchangeError),
@@ -405,7 +411,10 @@ impl HyperliquidTrader {
     async fn is_unified(&self, user: &str) -> ExchangeResult<bool> {
         let body = json!({ "type": "userAbstraction", "user": user });
         let mode: String = self.api.info(body, HEAVY).await?;
-        Ok(matches!(mode.as_str(), "unifiedAccount" | "portfolioMargin"))
+        Ok(matches!(
+            mode.as_str(),
+            "unifiedAccount" | "portfolioMargin"
+        ))
     }
 
     async fn clearinghouse(&self, user: &str) -> ExchangeResult<Clearinghouse> {
@@ -722,7 +731,9 @@ impl Exchange for HyperliquidTrader {
             if *leg == ExitLeg::NotRequested {
                 continue;
             }
-            let Some(status) = answers.next() else { continue };
+            let Some(status) = answers.next() else {
+                continue;
+            };
             *leg = match outcome(status) {
                 Ok(Outcome::Resting { oid } | Outcome::Filled { oid, .. }) => ExitLeg::Placed {
                     order_id: oid.to_string(),

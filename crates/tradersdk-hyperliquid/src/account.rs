@@ -68,9 +68,7 @@ impl Feed {
         let Some(symbol) = self.trader.names(&self.book).symbol(&row.order.coin)? else {
             return Ok(None);
         };
-        let order = row
-            .order
-            .order(symbol, &row.status, row.status_timestamp)?;
+        let order = row.order.order(symbol, &row.status, row.status_timestamp)?;
         Ok(Some(AccountEvent::Order(order)))
     }
 
