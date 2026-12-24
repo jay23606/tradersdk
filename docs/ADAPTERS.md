@@ -43,7 +43,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - One function builds the body and one table turns codes into errors, for the socket and for REST.
 - `OrderProtocol::open` returns after the exchange has confirmed the sign-in. A refused key is `Authentication` there: the core then waits five minutes, because some exchanges count the attempts.
 - `OrderProtocol::read` gives the id of the request that a message answers. When the exchange answers twice, first that it has the request and then what became of it, the first answer is `Incoming::Other`. When it says that it is about to stop, that is `Incoming::Leaving`. An exchange that closes connections of a certain age has `renew_after`.
-- What the exchange has no message for stays on REST. Say in the documentation of the type what that is.
+- What the exchange has no message for stays on REST. Say in the documentation of the type what that is. Where the messages do not reach trigger orders, an order to cancel that the socket does not find is looked for over REST.
 - An environment without such a connection, for example a demo account, does not list `ConnectOrders`.
 - What became of an order comes from the private stream. Do not ask for it again and again.
 

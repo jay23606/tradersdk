@@ -146,7 +146,7 @@ async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
 
 - **Sizes and prices are decimals** in coins, rounded to the rules of the instrument. An order that breaks a rule is refused before it is sent. Contracts are converted by the adapter.
 - **Every order has a client id.** When the answer to an order is lost, the error is `OutcomeUnknown` and carries the id. The order is never sent twice.
-- **Orders go over a WebSocket on Binance, Bybit, Gate and OKX.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST. The other adapters send orders over REST so far; `Capability::ConnectOrders` says which is which.
+- **Orders go over a WebSocket on Binance, Bybit, Gate, KuCoin and OKX.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST. The other adapters send orders over REST so far; `Capability::ConnectOrders` says which is which.
 - **Errors are typed:** `InsufficientFunds`, `RateLimited` with the time to wait, `Authentication` and so on, with the code of the exchange.
 - **A call the exchange lacks is `Unsupported`,** and `capabilities()` says so in advance.
 - **Times are in microseconds.**
