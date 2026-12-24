@@ -68,6 +68,8 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - An order, position or fill that cannot be read is an error. A missing one is money that nobody watches.
 - When a list exists by settlement coin or kind of order only, ask for each and join them.
 
+**Packed messages.** When the exchange sends its text as gzip or deflate, give the connection `WsConfig::packed`. The messages then arrive as `Frame::Text`, on the order connection too.
+
 **Private stream.** Implement `AccountFeed` and return `run_account_feed(feed, buffer).await`. `open` connects, signs in, subscribes and **waits for the answers**: a refused key is `Authentication`, a refused subscription is `PermissionDenied`. Payments of funding and other rows that are not trades are not fills. A row that cannot be read becomes `Unreadable`; the rows after it still arrive.
 
 **Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot. Subscribe to a symbol that does not exist on the live exchange: some accept it and stay silent, and then the adapter has to compare the symbols with a list first.

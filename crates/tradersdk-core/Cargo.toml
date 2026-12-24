@@ -15,6 +15,7 @@ tokio = { version = "1.35", features = ["macros", "net", "rt", "sync", "time"] }
 rust_decimal = { version = "1.33", features = ["serde", "serde-with-str"] }
 hmac = "0.12"
 sha2 = "0.10"
+flate2 = "1.0"
 hex = "0.4"
 base64 = "0.21"
 uuid = { version = "1.6", features = ["v4"] }

@@ -1,8 +1,10 @@
 //! WebSocket connections of the adapters.
 
 use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
+use flate2::read::{DeflateDecoder, GzDecoder};
 use futures_util::{SinkExt, StreamExt};
 use std::fmt;
+use std::io::Read;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -13,6 +15,9 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The largest text a packed message may hold. A few bytes can unpack to
+/// gigabytes.
+const MAX_UNPACKED: u64 = 64 << 20;
 
 /// How the client shows that it is alive.
 #[derive(Clone, Copy)]
@@ -34,6 +39,33 @@ impl Ping {
     }
 }
 
+/// How an exchange packs the text it sends in binary messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Packing {
+    /// gzip.
+    Gzip,
+    /// Deflate without a header.
+    Deflate,
+}
+
+impl Packing {
+    fn unpack(self, bytes: &[u8]) -> std::io::Result<String> {
+        match self {
+            Self::Gzip => read_text(GzDecoder::new(bytes)),
+            Self::Deflate => read_text(DeflateDecoder::new(bytes)),
+        }
+    }
+}
+
+fn read_text(packed: impl Read) -> std::io::Result<String> {
+    let mut text = String::new();
+    let size = packed.take(MAX_UNPACKED + 1).read_to_string(&mut text)?;
+    if size as u64 > MAX_UNPACKED {
+        return Err(std::io::Error::other("larger than 64 MiB"));
+    }
+    Ok(text)
+}
+
 /// Where and how to connect.
 #[derive(Clone)]
 pub struct WsConfig {
@@ -41,6 +73,7 @@ pub struct WsConfig {
     url: String,
     headers: Vec<(&'static str, String)>,
     ping: Ping,
+    packing: Option<Packing>,
     idle_timeout: Duration,
 }
 
@@ -52,6 +85,7 @@ impl WsConfig {
             url: url.into(),
             headers: Vec::new(),
             ping: Ping::Frame(Duration::from_secs(20)),
+            packing: None,
             idle_timeout: Duration::from_secs(60),
         }
     }
@@ -65,6 +99,13 @@ impl WsConfig {
     /// Choose the ping.
     pub fn ping(mut self, ping: Ping) -> Self {
         self.ping = ping;
+        self
+    }
+
+    /// The exchange packs its text. Binary messages are unpacked and arrive as
+    /// [`Frame::Text`]; text messages stay what they are.
+    pub fn packed(mut self, packing: Packing) -> Self {
+        self.packing = Some(packing);
         self
     }
 
@@ -88,7 +129,8 @@ impl fmt::Debug for WsConfig {
 pub enum Frame {
     /// Text, usually JSON.
     Text(String),
-    /// Bytes, often compressed.
+    /// Bytes. Packed text arrives as [`Frame::Text`] when the connection knows
+    /// the packing, see [`WsConfig::packed`].
     Binary(Vec<u8>),
 }
 
@@ -97,6 +139,7 @@ pub struct WsConnection {
     exchange: &'static str,
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     ping: Ping,
+    packing: Option<Packing>,
     ping_at: Option<Instant>,
     idle_timeout: Duration,
     heard_at: Instant,
@@ -158,6 +201,7 @@ impl WsConnection {
             exchange,
             socket,
             ping: config.ping,
+            packing: config.packing,
             ping_at: config.ping.period().map(|period| now + period),
             idle_timeout: config.idle_timeout,
             heard_at: now,
@@ -199,7 +243,16 @@ impl WsConnection {
             self.heard_at = Instant::now();
             match message {
                 Some(Ok(Message::Text(text))) => return Ok(Frame::Text(text.as_str().to_owned())),
-                Some(Ok(Message::Binary(bytes))) => return Ok(Frame::Binary(bytes.to_vec())),
+                Some(Ok(Message::Binary(bytes))) => {
+                    let Some(packing) = self.packing else {
+                        return Ok(Frame::Binary(bytes.to_vec()));
+                    };
+                    // What it said is lost, so the reader has to start anew.
+                    return match packing.unpack(&bytes) {
+                        Ok(text) => Ok(Frame::Text(text)),
+                        Err(error) => Err(self.lost(format!("cannot unpack a message: {error}"))),
+                    };
+                }
                 Some(Ok(Message::Close(frame))) => {
                     let why = frame.map_or(String::new(), |frame| {
                         format!(" ({} {})", frame.code, frame.reason)
