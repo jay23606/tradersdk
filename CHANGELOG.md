@@ -10,6 +10,7 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `tradersdk-price-cache`: `get_price_within`, `is_stale` and `refresh_prices`. (#10)
 - `timestamp_us`, `file::write_atomic` and `file::write_atomic_sync` in the core.
 - `tradersdk-warming`: `Warmer::keep_alive` pings exchanges on a schedule, and `warm_all` pings all of them at the same time. `warm_all_concurrent`, which the documentation named, never existed. (#16)
+- `tradersdk-marketdata`: specs name the inverse contracts of a mixed list (`inverse`), the rows to keep (`only`), the size unit of single symbols (`size_rules`) and lists that show a trade once per side (`both_sides`). `BookFetched` has the `size_unit` of its levels, and `Ticker::quote_derived` marks a quote volume that was made from the price. (#14, #99)
 ### Security
 - `tradersdk-proxy`: the login and the password of a proxy written as a URL no longer get into the log. (#16)
 ### Changed
@@ -24,7 +25,13 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - Stream: a `Gap` without numbers says that a book is out of date for now, because the broker is not connected or nobody serves snapshots of the symbol. `Reconnected` says that the broker is back; a snapshot of every book follows. (#13)
 - `tradersdk-history`: a read that the request cap ended before the wanted moments has the status `truncated` and is not a final miss. Before, it was `empty` or `not_near`, and callers never asked again for trades that exist. (#15)
 - `tradersdk-history`: OKX and Bitget take fewer requests. Chunks follow the number of trades, and no page is read twice. A day of a quiet OKX market that did not fit in 120 requests now takes 70. (#15)
+- `tradersdk-marketdata`: `Ticker::base_vol` and `quote_vol` are `Option`: a row without volume fields has `None`, not zero. `parse_trades` and `parse_book` take the symbol, because the size unit can depend on it. (#14)
 ### Fixed
+- `tradersdk-marketdata`: volumes of inverse contracts are in coins and USD on KuCoin, MEXC, Ourbit, Bitunix, BloFin, Deepcoin and Kraken. They were swapped or multiplied by the price. (#14)
+- `tradersdk-marketdata`: book sizes of inverse contracts are in coins, and books in contracts say so. Trade sizes of inverse contracts are in coins on OKX, MEXC, Ourbit, KuCoin, BloFin, Deepcoin and Kraken. (#14)
+- `tradersdk-marketdata`: Delta and Paradex return perpetuals only. Options were in the list too. (#14)
+- `tradersdk-marketdata`: a Deepcoin trade is counted once. Deepcoin lists it as a buy and as a sell. (#99)
+- `tradersdk-marketdata`: the quote volume of BTC and EUR pairs on Crypto.com, CEX.IO and XBO is in the quote currency, not in USD. (#100)
 - `tradersdk-warming`: pings go over the connections that orders use. They kept a separate connection open, so an order gained nothing. (#16)
 - `tradersdk-warming`: the circuit breaker blocks requests for its whole open time and again after a failed probe. It let one through after 5 seconds of 30, and all of them after a failed probe. (#16)
 - `tradersdk-monitoring`: an empty snapshot no longer reports that every market was removed. (#16)

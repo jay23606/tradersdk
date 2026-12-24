@@ -11,7 +11,17 @@
       "last": "lastTradePrice",
       "base_vol": "volumeOf24h",
       "quote_vol": "turnoverOf24h",
-      "note": "1.5 MB answer (about 730 contracts); inverse contracts (XBTUSDM) report turnover in coin"
+      "inverse": {
+        "when": {
+          "path": "isInverse",
+          "equals": [
+            "true"
+          ]
+        },
+        "base_vol": "turnoverOf24h",
+        "quote_vol": "volumeOf24h"
+      },
+      "note": "1.5 MB answer (about 730 contracts); inverse contracts (XBTUSDM) count volume in USD and turnover in coins"
     }
   ]
 }

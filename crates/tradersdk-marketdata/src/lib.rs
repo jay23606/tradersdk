@@ -86,6 +86,62 @@ pub enum Shape {
     HlCtx,
 }
 
+/// True when `text` is one of `equals`, starts with one of `prefix` or ends with one of `suffix`.
+fn text_matches(text: &str, equals: &[String], prefix: &[String], suffix: &[String]) -> bool {
+    equals.iter().any(|x| text == x)
+        || prefix.iter().any(|x| text.starts_with(x.as_str()))
+        || suffix.iter().any(|x| text.ends_with(x.as_str()))
+}
+
+/// Picks rows by one text value. A row matches when any of the listed texts does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct RowMatch {
+    /// Path of the value in the row; absent: the symbol. Numbers and bools are compared as text ("1", "true").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equals: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prefix: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suffix: Vec<String>,
+}
+
+impl RowMatch {
+    /// A row without the value does not match.
+    fn matches(&self, symbol: &str, row: &Value) -> bool {
+        let hit = |text: &str| text_matches(text, &self.equals, &self.prefix, &self.suffix);
+        match self.path.as_deref() {
+            None => hit(symbol),
+            Some(p) => match get_path(row, p) {
+                Some(Value::String(s)) => hit(s),
+                Some(Value::Number(n)) => hit(&n.to_string()),
+                Some(Value::Bool(b)) => hit(&b.to_string()),
+                _ => false,
+            },
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.equals.is_empty() && self.prefix.is_empty() && self.suffix.is_empty()
+    }
+}
+
+/// Where the volumes of inverse contracts sit when an exchange lists them next to linear ones. An inverse
+/// contract is counted in the quote currency, so the same field holds another unit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InverseVolumes {
+    /// Which rows are inverse.
+    pub when: RowMatch,
+    /// These paths replace both volume paths of the market; a missing one is derived with the last price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_vol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_vol: Option<String>,
+}
+
 /// One market (spot or swap) of one exchange: one URL, one answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,6 +166,12 @@ pub struct MarketSpec {
     pub base_vol: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote_vol: Option<String>,
+    /// Volume paths of the inverse contracts, when they differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inverse: Option<InverseVolumes>,
+    /// Rows to keep, when the answer also holds other instruments. The rest is left out and not counted as skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<RowMatch>,
     /// Suggested polling period in seconds (default 30).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poll_s: Option<f64>,
@@ -144,10 +206,13 @@ pub struct Ticker {
     pub market: MarketKind,
     pub symbol: String,
     pub last: f64,
-    /// 24h volume in base currency.
-    pub base_vol: f64,
-    /// 24h volume in quote currency.
-    pub quote_vol: f64,
+    /// 24h volume in base currency. `None`: the answer has no volume, or a zero price leaves it unknown.
+    pub base_vol: Option<f64>,
+    /// 24h volume in quote currency. `None`: the answer has no volume.
+    pub quote_vol: Option<f64>,
+    /// The answer has no turnover: `quote_vol` is `base_vol * last` and moves with the price alone, without trades.
+    #[serde(default)]
+    pub quote_derived: bool,
     /// Fetch time, microseconds since the Unix epoch.
     pub ts_us: i64,
 }
@@ -156,7 +221,7 @@ pub struct Ticker {
 #[derive(Debug, Clone)]
 pub struct Fetched {
     pub tickers: Vec<Ticker>,
-    /// Rows dropped because symbol or last price could not be read.
+    /// Rows dropped because symbol or last price could not be read. Rows that `only` leaves out are not counted.
     pub skipped_rows: usize,
     /// Request start to body fully read, microseconds.
     pub latency_us: u64,
@@ -212,6 +277,26 @@ pub fn parse_spec_text(text: &str) -> Result<ExchangeSpec> {
                 spec.exchange, m.market
             )));
         }
+        let rules = [
+            ("only", m.only.as_ref()),
+            ("inverse.when", m.inverse.as_ref().map(|i| &i.when)),
+        ];
+        for (name, rule) in rules {
+            if rule.is_some_and(RowMatch::is_empty) {
+                return Err(Error::Spec(format!(
+                    "{} {}: {name} needs equals, prefix or suffix",
+                    spec.exchange, m.market
+                )));
+            }
+        }
+        if let Some(i) = &m.inverse {
+            if i.base_vol.is_none() && i.quote_vol.is_none() {
+                return Err(Error::Spec(format!(
+                    "{} {}: inverse needs base_vol or quote_vol",
+                    spec.exchange, m.market
+                )));
+            }
+        }
         if let Some(method) = &m.method {
             if !matches!(method.to_ascii_uppercase().as_str(), "GET" | "POST") {
                 return Err(Error::Spec(format!(
@@ -265,32 +350,59 @@ fn snippet(body: &[u8]) -> String {
         .to_owned()
 }
 
-/// Builds a ticker from a symbol and the row that holds the numbers.
-fn make_ticker(
-    spec: &MarketSpec,
-    exchange: &str,
+/// Collects the tickers of one answer.
+struct Rows<'a> {
+    spec: &'a MarketSpec,
+    exchange: &'a str,
     ts_us: i64,
-    symbol: Option<String>,
-    row: &Value,
-) -> Option<Ticker> {
-    let symbol = symbol?;
-    let last = get_path(row, &spec.last).and_then(as_f64)?;
-    let read = |p: &Option<String>| p.as_deref().and_then(|p| get_path(row, p)).and_then(as_f64);
-    let (base_vol, quote_vol) = match (read(&spec.base_vol), read(&spec.quote_vol)) {
-        (Some(b), Some(q)) => (b, q),
-        (Some(b), None) => (b, b * last),
-        (None, Some(q)) => (if last != 0.0 { q / last } else { 0.0 }, q),
-        (None, None) => (0.0, 0.0),
-    };
-    Some(Ticker {
-        exchange: exchange.to_owned(),
-        market: spec.market,
-        symbol,
-        last,
-        base_vol,
-        quote_vol,
-        ts_us,
-    })
+    tickers: Vec<Ticker>,
+    skipped: usize,
+}
+
+impl Rows<'_> {
+    /// Adds the row that holds the numbers of `symbol`, unless the spec leaves it out.
+    fn add(&mut self, symbol: Option<String>, row: &Value) {
+        let Some(symbol) = symbol else {
+            self.skipped += 1;
+            return;
+        };
+        if let Some(only) = &self.spec.only {
+            if !only.matches(&symbol, row) {
+                return;
+            }
+        }
+        match self.ticker(symbol, row) {
+            Some(t) => self.tickers.push(t),
+            None => self.skipped += 1,
+        }
+    }
+
+    fn ticker(&self, symbol: String, row: &Value) -> Option<Ticker> {
+        let spec = self.spec;
+        let last = get_path(row, &spec.last).and_then(as_f64)?;
+        let read =
+            |p: &Option<String>| p.as_deref().and_then(|p| get_path(row, p)).and_then(as_f64);
+        let (base_path, quote_path) = match &spec.inverse {
+            Some(i) if i.when.matches(&symbol, row) => (&i.base_vol, &i.quote_vol),
+            _ => (&spec.base_vol, &spec.quote_vol),
+        };
+        let (base, quote) = (read(base_path), read(quote_path));
+        let (base_vol, quote_vol) = match (base, quote) {
+            (Some(b), None) => (Some(b), Some(b * last)),
+            (None, Some(q)) => ((last > 0.0).then(|| q / last), Some(q)),
+            both => both,
+        };
+        Some(Ticker {
+            exchange: self.exchange.to_owned(),
+            market: spec.market,
+            symbol,
+            last,
+            base_vol,
+            quote_vol,
+            quote_derived: quote.is_none() && quote_vol.is_some(),
+            ts_us: self.ts_us,
+        })
+    }
 }
 
 /// Row symbol: `$key` takes the map key, any other path is read from the row.
@@ -306,8 +418,8 @@ fn symbol_of(spec: &MarketSpec, key: Option<&str>, row: &Value) -> Option<String
 
 /// Parses one answer body into tickers. Pure: no IO.
 ///
-/// Returns the tickers and the number of skipped rows (symbol or last price unreadable).
-/// An answer without a single readable row is an error: it means the spec does not match the API.
+/// Returns the tickers and the number of skipped rows (symbol or last price unreadable). Rows that
+/// `only` leaves out are in neither. An answer without a single readable row is an error: it means the spec does not match the API.
 pub fn parse_tickers(
     spec: &MarketSpec,
     exchange: &str,
@@ -323,8 +435,13 @@ pub fn parse_tickers(
         ))
     })?;
 
-    let mut out = Vec::new();
-    let mut skipped = 0usize;
+    let mut rows = Rows {
+        spec,
+        exchange,
+        ts_us,
+        tickers: Vec::new(),
+        skipped: 0,
+    };
     let bad_root = |want: &str| {
         Error::Shape(format!(
             "root '{root_path}' is not {want}; body: {}",
@@ -333,28 +450,15 @@ pub fn parse_tickers(
     };
 
     match spec.shape {
-        Shape::Objects => {
+        Shape::Objects | Shape::Arrays => {
+            let objects = spec.shape == Shape::Objects;
             for row in root.as_array().ok_or_else(|| bad_root("an array"))? {
-                let t = row
-                    .is_object()
-                    .then(|| make_ticker(spec, exchange, ts_us, symbol_of(spec, None, row), row))
-                    .flatten();
-                match t {
-                    Some(t) => out.push(t),
-                    None => skipped += 1,
-                }
-            }
-        }
-        Shape::Arrays => {
-            for row in root.as_array().ok_or_else(|| bad_root("an array"))? {
-                let t = row
-                    .is_array()
-                    .then(|| make_ticker(spec, exchange, ts_us, symbol_of(spec, None, row), row))
-                    .flatten();
-                match t {
-                    Some(t) => out.push(t),
-                    None => skipped += 1,
-                }
+                let shaped = if objects {
+                    row.is_object()
+                } else {
+                    row.is_array()
+                };
+                rows.add(shaped.then(|| symbol_of(spec, None, row)).flatten(), row);
             }
         }
         Shape::Map => {
@@ -362,10 +466,7 @@ pub fn parse_tickers(
                 if !row.is_object() {
                     continue; // metadata entries such as "date": "..."
                 }
-                match make_ticker(spec, exchange, ts_us, symbol_of(spec, Some(key), row), row) {
-                    Some(t) => out.push(t),
-                    None => skipped += 1,
-                }
+                rows.add(symbol_of(spec, Some(key), row), row);
             }
         }
         Shape::HlCtx => {
@@ -383,21 +484,21 @@ pub fn parse_tickers(
                 if u.get("isDelisted").and_then(Value::as_bool) == Some(true) {
                     continue;
                 }
-                match make_ticker(spec, exchange, ts_us, symbol_of(spec, None, u), ctx) {
-                    Some(t) => out.push(t),
-                    None => skipped += 1,
-                }
+                rows.add(symbol_of(spec, None, u), ctx);
             }
         }
     }
 
-    if out.is_empty() {
+    let Rows {
+        tickers, skipped, ..
+    } = rows;
+    if tickers.is_empty() {
         return Err(Error::Shape(format!(
-            "0 rows parsed (skipped {skipped}); check root/symbol/last paths; body: {}",
+            "0 rows parsed (skipped {skipped}); check root/symbol/last paths and 'only'; body: {}",
             snippet(body)
         )));
     }
-    Ok((out, skipped))
+    Ok((tickers, skipped))
 }
 
 // ---------------------------------------------------------------- fetching
@@ -505,8 +606,8 @@ mod tests {
         assert_eq!(t[0].exchange, "bybit");
         assert_eq!(t[0].market, MarketKind::Spot);
         assert_eq!(t[0].last, 60000.5);
-        assert_eq!(t[0].base_vol, 10.0);
-        assert_eq!(t[0].quote_vol, 600005.0);
+        assert_eq!(t[0].base_vol, Some(10.0));
+        assert_eq!(t[0].quote_vol, Some(600005.0));
         assert_eq!(t[0].ts_us, TS);
         assert_eq!(t[1].last, 3000.0);
     }
@@ -539,9 +640,9 @@ mod tests {
         assert_eq!(t.len(), 2);
         assert_eq!(t[0].symbol, "ETHUSD");
         assert_eq!(t[0].last, 3000.0);
-        assert_eq!(t[0].base_vol, 40.0);
+        assert_eq!(t[0].base_vol, Some(40.0));
         assert_eq!(t[1].symbol, "XBTUSD");
-        assert_eq!(t[1].quote_vol, 12.5 * 60000.0);
+        assert_eq!(t[1].quote_vol, Some(12.5 * 60000.0));
     }
 
     #[test]
@@ -565,8 +666,8 @@ mod tests {
         assert_eq!(t.len(), 2);
         assert_eq!(t[0].symbol, "tBTCUSD");
         assert_eq!(t[0].last, 60000.0);
-        assert_eq!(t[1].base_vol, 80.0);
-        assert_eq!(t[1].quote_vol, 80.0 * 3000.0);
+        assert_eq!(t[1].base_vol, Some(80.0));
+        assert_eq!(t[1].quote_vol, Some(80.0 * 3000.0));
     }
 
     #[test]
@@ -575,8 +676,8 @@ mod tests {
             r#"{"market":"spot","url":"u","shape":"objects","symbol":"s","last":"p","base_vol":"v"}"#,
         );
         let (t, _) = parse_tickers(&s, "x", br#"[{"s":"A","p":"2.5","v":"4"}]"#, TS).unwrap();
-        assert_eq!(t[0].base_vol, 4.0);
-        assert_eq!(t[0].quote_vol, 10.0);
+        assert_eq!(t[0].base_vol, Some(4.0));
+        assert_eq!(t[0].quote_vol, Some(10.0));
     }
 
     #[test]
@@ -591,9 +692,10 @@ mod tests {
             TS,
         )
         .unwrap();
-        assert_eq!(t[0].base_vol, 5.0);
-        assert_eq!(t[0].quote_vol, 10.0);
-        assert_eq!(t[1].base_vol, 0.0, "no division by a zero price");
+        assert_eq!(t[0].base_vol, Some(5.0));
+        assert_eq!(t[0].quote_vol, Some(10.0));
+        assert_eq!(t[1].base_vol, None, "no division by a zero price");
+        assert_eq!(t[1].quote_vol, Some(10.0));
     }
 
     #[test]
@@ -608,8 +710,223 @@ mod tests {
             TS,
         )
         .unwrap();
-        assert_eq!(t[0].base_vol, 5.0);
-        assert_eq!((t[1].base_vol, t[1].quote_vol), (0.0, 0.0));
+        assert_eq!(t[0].base_vol, Some(5.0));
+        assert_eq!((t[1].base_vol, t[1].quote_vol), (None, None));
+    }
+
+    #[test]
+    fn a_row_without_volume_fields_has_no_volume() {
+        let s = spec(r#"{"market":"swap","url":"u","shape":"objects","symbol":"s","last":"p"}"#);
+        let (t, skipped) = parse_tickers(&s, "x", br#"[{"s":"A","p":"2"}]"#, TS).unwrap();
+        assert_eq!((t[0].base_vol, t[0].quote_vol), (None, None));
+        assert_eq!(skipped, 0, "the price is still good");
+    }
+
+    #[test]
+    fn inverse_rows_read_their_own_volume_paths() {
+        let s = spec(
+            r#"{"market":"swap","url":"u","shape":"objects","symbol":"s","last":"p","base_vol":"v","quote_vol":"q",
+            "inverse":{"when":{"path":"inv","equals":["true"]},"quote_vol":"v"}}"#,
+        );
+        let body = br#"[{"s":"LIN","p":"2","v":"10","q":"20","inv":false},
+            {"s":"INV","p":"2","v":"10","q":"5","inv":true},
+            {"s":"OLD","p":"2","v":"10","q":"20"}]"#;
+        let (t, _) = parse_tickers(&s, "x", body, TS).unwrap();
+        let vols: Vec<_> = t.iter().map(|t| (t.base_vol, t.quote_vol)).collect();
+        assert_eq!(vols[0], (Some(10.0), Some(20.0)));
+        assert_eq!(vols[1], (Some(5.0), Some(10.0)), "base derived from quote");
+        assert_eq!(vols[2], (Some(10.0), Some(20.0)), "no flag: linear");
+    }
+
+    #[test]
+    fn a_quote_volume_made_from_the_price_is_marked() {
+        let s = spec(
+            r#"{"market":"swap","url":"u","shape":"objects","symbol":"s","last":"p","quote_vol":"q",
+            "inverse":{"when":{"suffix":["_USD"]},"base_vol":"q"}}"#,
+        );
+        let body = br#"[{"s":"A_USDT","p":"2","q":"10"},{"s":"A_USD","p":"2","q":"10"},{"s":"B_USDT","p":"2"}]"#;
+        let (t, _) = parse_tickers(&s, "x", body, TS).unwrap();
+        let marks: Vec<_> = t.iter().map(|t| (t.quote_vol, t.quote_derived)).collect();
+        assert_eq!(
+            marks,
+            [(Some(10.0), false), (Some(20.0), true), (None, false)]
+        );
+    }
+
+    #[test]
+    fn only_keeps_the_wanted_rows_and_does_not_count_the_rest() {
+        let s = spec(
+            r#"{"market":"swap","url":"u","shape":"objects","symbol":"s","last":"p","only":{"suffix":["-PERP"]}}"#,
+        );
+        let body = br#"[{"s":"BTC-PERP","p":"2"},{"s":"BTC-100-C"},{"s":"ETH-PERP"},{"p":"1"}]"#;
+        let (t, skipped) = parse_tickers(&s, "x", body, TS).unwrap();
+        assert_eq!(t.len(), 1);
+        assert_eq!(
+            skipped, 2,
+            "a perpetual without a price, a row without a symbol"
+        );
+        let none = parse_tickers(&s, "x", br#"[{"s":"BTC-100-C","p":"1"}]"#, TS);
+        assert!(none.unwrap_err().to_string().contains("'only'"));
+    }
+
+    /// Reads an answer with the embedded spec of an exchange.
+    fn builtin_tickers(exchange: &str, url_part: &str, body: &str) -> Vec<Ticker> {
+        let specs = builtin_specs();
+        let market = specs
+            .iter()
+            .find(|s| s.exchange == exchange)
+            .and_then(|s| s.markets.iter().find(|m| m.url.contains(url_part)))
+            .unwrap_or_else(|| panic!("{exchange}: no spec with {url_part}"));
+        let (tickers, skipped) = parse_tickers(market, exchange, body.as_bytes(), TS).unwrap();
+        assert_eq!(skipped, 0, "{exchange}");
+        tickers
+    }
+
+    fn volumes(tickers: &[Ticker], symbol: &str) -> (f64, f64) {
+        let t = tickers
+            .iter()
+            .find(|t| t.symbol == symbol)
+            .unwrap_or_else(|| panic!("no {symbol}"));
+        (t.base_vol.unwrap(), t.quote_vol.unwrap())
+    }
+
+    /// The base and quote volume must tell the same story: quote / base is a price near the last one.
+    fn assert_same_units(t: &Ticker) {
+        let ratio = t.quote_vol.unwrap() / (t.base_vol.unwrap() * t.last);
+        assert!((0.9..1.1).contains(&ratio), "{t:?}: ratio {ratio}");
+    }
+
+    #[test]
+    fn kucoin_inverse_volumes_are_in_the_right_units() {
+        let body = r#"{"code":"200000","data":[
+            {"symbol":"XBTUSDM","isInverse":true,"multiplier":-1.0,"lastTradePrice":47872.2,
+             "volumeOf24h":3173366.0,"turnoverOf24h":67.26008828},
+            {"symbol":"XBTUSDTM","isInverse":false,"multiplier":0.001,"lastTradePrice":47752.6,
+             "volumeOf24h":4018.546,"turnoverOf24h":189174901.3964}]}"#;
+        for exchange in ["kucoin", "kucoinfutures"] {
+            let t = builtin_tickers(exchange, "api-futures.kucoin.com", body);
+            assert_eq!(volumes(&t, "XBTUSDM"), (67.26008828, 3173366.0));
+            assert_eq!(volumes(&t, "XBTUSDTM"), (4018.546, 189174901.3964));
+            t.iter().for_each(assert_same_units);
+        }
+    }
+
+    #[test]
+    fn a_turnover_in_usd_is_not_the_quote_volume_of_a_btc_pair() {
+        let cases = [
+            (
+                "crypto-com-exchange",
+                "crypto.com",
+                r#"{"result":{"data":[{"i":"ETH_BTC","a":"0.032377","v":"333.7728","vv":"508750.51"}]}}"#,
+                "ETH_BTC",
+                333.7728 * 0.032377,
+            ),
+            (
+                "cex-io",
+                "cex.io",
+                r#"{"data":{"BTC-EUR":{"last":"44730.0","volume":"0.19097659","volumeUSD":"9104.09"}}}"#,
+                "BTC-EUR",
+                0.19097659 * 44730.0,
+            ),
+            (
+                "xbo",
+                "xbo.com",
+                r#"[{"symbol":"ETH/BTC","lastPrice":0.032347,"last24HTradeVolume":22.3269,"last24HTradeVolumeUsd":34450.4067}]"#,
+                "ETH/BTC",
+                22.3269 * 0.032347,
+            ),
+        ];
+        for (exchange, url, body, symbol, quote) in cases {
+            let t = builtin_tickers(exchange, url, body);
+            assert_eq!(volumes(&t, symbol).1, quote, "{exchange}");
+        }
+    }
+
+    #[test]
+    fn mexc_and_ourbit_inverse_turnover_is_in_coins() {
+        let body = r#"{"success":true,"code":0,"data":[
+            {"symbol":"BTC_USD","lastPrice":46883.3,"volume24":255522,"amount24":539.568},
+            {"symbol":"BTC_USDT","lastPrice":46880.0,"volume24":100000,"amount24":468800000.0},
+            {"symbol":"BTC_USD1","lastPrice":46880.0,"volume24":100,"amount24":468800.0}]}"#;
+        for (exchange, url) in [
+            ("mexc", "contract.mexc.com"),
+            ("ourbit", "futures.ourbit.com"),
+        ] {
+            let t = builtin_tickers(exchange, url, body);
+            assert_eq!(volumes(&t, "BTC_USD"), (539.568, 539.568 * 46883.3));
+            assert_eq!(volumes(&t, "BTC_USDT"), (10_000.0, 468_800_000.0));
+            assert_eq!(volumes(&t, "BTC_USD1"), (10.0, 468_800.0), "USD1 is a coin");
+        }
+    }
+
+    #[test]
+    fn bitunix_blofin_and_deepcoin_inverse_volumes() {
+        let t = builtin_tickers(
+            "bitunix",
+            "bitunix.com",
+            r#"{"code":0,"data":[
+            {"symbol":"BTCUSD","last":"47667.6","baseVol":"44821857.2","quoteVol":"954.824"},
+            {"symbol":"BTCUSDT","last":"47667.6","baseVol":"954.824","quoteVol":"45000000"}]}"#,
+        );
+        assert_eq!(volumes(&t, "BTCUSD"), (954.824, 44821857.2));
+        assert_eq!(volumes(&t, "BTCUSDT"), (954.824, 45_000_000.0));
+
+        let t = builtin_tickers(
+            "blofin",
+            "blofin.com",
+            r#"{"code":"0","data":[
+            {"instId":"BTC-USD","last":"50000","vol24h":"1000000","volCurrency24h":"1000000"},
+            {"instId":"BTC-USDT","last":"50000","vol24h":"20000","volCurrency24h":"20"}]}"#,
+        );
+        assert_eq!(volumes(&t, "BTC-USD"), (20.0, 1_000_000.0));
+        assert_eq!(volumes(&t, "BTC-USDT"), (20.0, 1_000_000.0));
+
+        let t = builtin_tickers(
+            "deepcoin",
+            "instType=SWAP",
+            r#"{"code":"0","data":[
+            {"instId":"BCH-USD-SWAP","last":"183","vol24h":"2787568","volCcy24h":"15323.5"},
+            {"instId":"BTC-USDT-SWAP","last":"47713.8","vol24h":"20033117","volCcy24h":"945103465.723306"}]}"#,
+        );
+        assert_eq!(volumes(&t, "BCH-USD-SWAP"), (15323.5, 15323.5 * 183.0));
+        assert_eq!(volumes(&t, "BTC-USDT-SWAP").1, 945103465.723306);
+        t.iter().for_each(assert_same_units);
+    }
+
+    #[test]
+    fn kraken_inverse_volume_is_in_usd() {
+        let body = r#"{"result":"success","tickers":[
+            {"symbol":"PI_XBTUSD","last":50000,"vol24h":1000000,"volumeQuote":1000000},
+            {"symbol":"PF_XBTUSD","last":50000,"vol24h":20,"volumeQuote":1000000}]}"#;
+        for exchange in ["kraken", "krakenfutures"] {
+            let t = builtin_tickers(exchange, "futures.kraken.com", body);
+            assert_eq!(volumes(&t, "PI_XBTUSD"), (20.0, 1_000_000.0));
+            assert_eq!(volumes(&t, "PF_XBTUSD"), (20.0, 1_000_000.0));
+        }
+    }
+
+    #[test]
+    fn delta_and_paradex_return_perpetuals_only() {
+        let t = builtin_tickers(
+            "delta",
+            "contract_types=perpetual_futures",
+            r#"{"success":true,"result":[
+            {"symbol":"C-BTC-48000-251226","contract_type":"call_options","close":120,"volume":5,"turnover_usd":600},
+            {"symbol":"BTCUSD","contract_type":"perpetual_futures","close":47700,"volume":10,"turnover_usd":477000}]}"#,
+        );
+        assert_eq!(t.len(), 1);
+        assert_eq!(volumes(&t, "BTCUSD"), (10.0, 477_000.0));
+
+        let t = builtin_tickers(
+            "paradex",
+            "paradex.trade",
+            r#"{"results":[
+            {"symbol":"BTC-USD-48000-C","last_traded_price":"","volume_24h":"0"},
+            {"symbol":"ETH-USD","last_traded_price":"1541","volume_24h":"10"},
+            {"symbol":"BTC-USD-PERP","last_traded_price":"47700","volume_24h":"477000"}]}"#,
+        );
+        assert_eq!(t.len(), 1);
+        assert_eq!(volumes(&t, "BTC-USD-PERP"), (10.0, 477_000.0));
     }
 
     #[test]
@@ -636,7 +953,7 @@ mod tests {
             t.iter().map(|x| x.symbol.as_str()).collect::<Vec<_>>(),
             ["BTC", "ETH"]
         );
-        assert_eq!(t[1].quote_vol, 300000.0);
+        assert_eq!(t[1].quote_vol, Some(300000.0));
     }
 
     #[test]
@@ -673,6 +990,22 @@ mod tests {
         assert!(parse_spec_text(r#"{"exchange":"x","markets":[{"market":"spot","url":"u","shape":"objects","symbol":"","last":"p"}]}"#).is_err());
         assert!(parse_spec_text(r#"{"exchange":"x","markets":[]}"#).is_err());
         assert!(parse_spec_text(r#"{"exchange":"x","markets":[{"market":"spot","url":"u","shape":"objects","symbol":"s","last":"p","typo":1}]}"#).is_err());
+        let with = |extra: &str| {
+            parse_spec_text(&format!(
+                r#"{{"exchange":"x","markets":[{{"market":"swap","url":"u","shape":"objects","symbol":"s","last":"p",{extra}}}]}}"#
+            ))
+        };
+        assert!(with(r#""only":{"suffix":["-PERP"]}"#).is_ok());
+        assert!(
+            with(r#""only":{"path":"kind"}"#).is_err(),
+            "nothing to compare with"
+        );
+        assert!(with(r#""inverse":{"when":{"suffix":["_USD"]},"base_vol":"v"}"#).is_ok());
+        assert!(
+            with(r#""inverse":{"when":{"suffix":["_USD"]}}"#).is_err(),
+            "no volume path"
+        );
+        assert!(with(r#""inverse":{"when":{},"base_vol":"v"}"#).is_err());
     }
 
     #[test]

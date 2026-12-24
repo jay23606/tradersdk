@@ -11,8 +11,16 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_rules": [
+          {
+            "suffix": [
+              "USD"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "limit": 50,
-        "note": "book only: no public trades path found; no book time: ts_us is the fetch time"
+        "note": "book only: no public trades path found; no book time: ts_us is the fetch time; inverse contracts (BTCUSD): sizes are USD"
       }
     }
   ]

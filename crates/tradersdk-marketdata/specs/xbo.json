@@ -8,8 +8,7 @@
       "symbol": "symbol",
       "last": "lastPrice",
       "base_vol": "last24HTradeVolume",
-      "quote_vol": "last24HTradeVolumeUsd",
-      "note": "EU exchange XBO.com; quote_vol is the 24 h turnover already converted to USD; includes disabled pairs with zero volume"
+      "note": "EU exchange XBO.com; last24HTradeVolumeUsd is USD for every pair (also ETH/BTC, USDC/EUR), so the quote volume is derived; includes disabled pairs with zero volume"
     }
   ]
 }

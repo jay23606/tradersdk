@@ -11,7 +11,16 @@
       "last": "last",
       "base_vol": "vol24h",
       "quote_vol": "volumeQuote",
-      "note": "PF_ linear perps, PI_ inverse perps, FI_/FF_ fixed-maturity; for inverse rows vol24h is USD contracts"
+      "inverse": {
+        "when": {
+          "prefix": [
+            "PI_",
+            "FI_"
+          ]
+        },
+        "quote_vol": "vol24h"
+      },
+      "note": "PF_ linear perps, PI_ inverse perps, FI_/FF_ fixed-maturity; for inverse contracts (PI_, FI_) vol24h is USD"
     }
   ]
 }

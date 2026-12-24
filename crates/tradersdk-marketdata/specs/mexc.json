@@ -19,7 +19,15 @@
       "symbol": "symbol",
       "last": "lastPrice",
       "quote_vol": "amount24",
-      "note": "volume24 is contracts (varying size), amount24 is quote; base derived"
+      "inverse": {
+        "when": {
+          "suffix": [
+            "_USD"
+          ]
+        },
+        "base_vol": "amount24"
+      },
+      "note": "volume24 is contracts (varying size); amount24 is quote, but coins for inverse contracts (BTC_USD); the other volume is derived"
     }
   ]
 }

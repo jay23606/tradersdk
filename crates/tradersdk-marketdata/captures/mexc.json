@@ -42,13 +42,29 @@
         "price": "p",
         "size": "v",
         "size_unit": "contracts",
+        "size_rules": [
+          {
+            "equals": [
+              "BTC_USD"
+            ],
+            "size_unit": "quote",
+            "contract_size": 100
+          },
+          {
+            "suffix": [
+              "_USD"
+            ],
+            "size_unit": "quote",
+            "contract_size": 10
+          }
+        ],
         "side": "T",
         "side_map": {
           "1": "buy",
           "2": "sell"
         },
         "limit": 100,
-        "note": "v is contracts; contract size differs per contract; flagged, not converted. T 1 = taker buy, 2 = taker sell"
+        "note": "v is contracts; contract size differs per contract; flagged, not converted. T 1 = taker buy, 2 = taker sell. Inverse contracts are 100 USD (BTC_USD) or 10 USD"
       },
       "book": {
         "url": "https://contract.mexc.com/api/v1/contract/depth/{symbol}?limit=50",
@@ -58,6 +74,23 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "contracts",
+        "size_rules": [
+          {
+            "equals": [
+              "BTC_USD"
+            ],
+            "size_unit": "quote",
+            "contract_size": 100
+          },
+          {
+            "suffix": [
+              "_USD"
+            ],
+            "size_unit": "quote",
+            "contract_size": 10
+          }
+        ],
         "ts": "timestamp",
         "ts_unit": "ms",
         "limit": 50,

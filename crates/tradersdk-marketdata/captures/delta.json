@@ -27,6 +27,7 @@
         "level_shape": "objects",
         "price": "price",
         "size": "size",
+        "size_unit": "contracts",
         "limit": 50,
         "note": "sizes are contracts"
       }

@@ -101,10 +101,11 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_unit": "quote",
         "ts": "ts",
         "ts_unit": "ms",
         "limit": 50,
-        "note": "book sizes are USD contracts"
+        "note": "depth up to 500; inverse: level sizes are contracts of 1 USD"
       }
     }
   ]

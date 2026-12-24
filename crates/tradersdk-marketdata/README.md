@@ -2,6 +2,7 @@
 
 All tickers of an exchange market with ONE HTTP call, driven by declarative JSON specs. Per instrument:
 symbol, last price, 24h base volume, 24h quote volume, fetch time in integer microseconds (`ts_us`).
+Volumes are in coins and in the quote currency, also for inverse contracts, and `None` when the answer has none.
 Built for whole-market scans (volume anomalies) over 100+ exchanges without writing an adapter each.
 
 ## Use
@@ -17,6 +18,8 @@ for ex in tradersdk_marketdata::builtin_specs() {
 
 * `parse_tickers(spec, exchange, body, ts_us)` is pure (bytes in, `(Vec<Ticker>, skipped_rows)` out).
 * `fetch_market` is the same call with `skipped_rows` and `latency_us`.
+* `Ticker::quote_derived` is true when the exchange gives no turnover: `quote_vol` is then `base_vol * last` and moves with
+  the price alone, without trades.
 * `builtin_specs()` embeds `specs/*.json` at compile time (`build.rs`); `load_specs_dir(path)` reads a folder.
 * Probe every spec from this machine: `cargo run --release -p tradersdk-marketdata --example probe`
   (options: `--dir <specs dir>`, exchange names as filters).
@@ -39,10 +42,13 @@ for ex in tradersdk_marketdata::builtin_specs() {
 | `root` | dot path to the rows; default: the whole document |
 | `shape` | `objects` array of objects; `map` object, key = symbol (path `$key`), non-object entries ignored; `arrays` array of arrays (paths are column indexes, "7"); `hl_ctx` Hyperliquid `metaAndAssetCtxs` (symbol read from `universe[i]`, numbers from `ctx[i]`) |
 | `symbol`, `last` | paths; a row without a readable value is skipped and counted (`skipped_rows`) |
-| `base_vol`, `quote_vol` | optional paths. Only one given: the other is derived with `last` (`quote = base * last`, `base = quote / last`) |
+| `base_vol`, `quote_vol` | optional paths, in coins and in the quote currency of the row. Only one given: the other is derived with `last` (`quote = base * last`, `base = quote / last`). Leave out a field in contracts, or in USD for every pair |
+| `inverse` | other volume paths for the inverse contracts of a mixed list: `{"when": {"suffix": ["_USD"]}, "base_vol": "amount24"}`. The path that is left out is derived |
+| `only` | the rows to keep when the list also holds other instruments: `{"path": "contract_type", "equals": ["perpetual_futures"]}`. The rest is left out and not counted in `skipped_rows` |
 | `poll_s` | suggested polling period, default 30 |
 | `note` | free text (quirks, blocks); also allowed at exchange level |
 
+`inverse.when` and `only` take a `path` (default: the symbol) and lists of texts `equals`, `prefix` and `suffix`; one match is enough.
 Paths are dot-separated; a numeric segment indexes an array (`c.0`). Numbers may be JSON numbers or numeric
 strings. An answer with no readable row is an error (the spec does not match the API).
 
@@ -68,8 +74,8 @@ let b = tradersdk_marketdata::fetch_book(&client, swap, "BTCUSDT").await?;     /
 
 * `Trade { id: String, ts_us: i64, price: f64, size: f64, side: Side }` and `Book { ts_us, bids: Vec<(f64, f64)>, asks }`.
   Time is integer microseconds. `Book::ts_us` is the exchange time when the endpoint has one, else the fetch time.
-* `parse_trades(spec, body)` and `parse_book(spec, body, now_us)` are pure and unit tested on embedded fixtures.
-  `fetch_trades` / `fetch_book` add the HTTP call, `latency_us` and (trades) `skipped_rows` and `size_unit`.
+* `parse_trades(spec, symbol, body)` and `parse_book(spec, symbol, body, now_us)` are pure and unit tested on embedded fixtures.
+  `fetch_trades` / `fetch_book` add the HTTP call, `latency_us`, `size_unit` and (trades) `skipped_rows`.
 * `builtin_captures()` embeds `captures/*.json` at compile time (rebuild after editing one); `load_captures_dir(path)` reads a folder.
 * `CaptureMarket::matches_ticker(&MarketSpec)` tells which ticker spec entry a capture market belongs to
   (same market kind, plus `match.ticker_url_contains` when an exchange has several entries of one kind).
@@ -78,9 +84,13 @@ Meaning of the output, the same for every exchange:
 
 * **Side** is the TAKER (aggressor) side: `buy` hit the asks, `sell` hit the bids. `side_map` maps the exchange value,
   `buyer_maker_bool` handles a Binance-style isBuyerMaker bool (true = the taker sold), `side_from_size_sign` a signed size.
-  An unreadable side is `Unknown` (never guessed). Maker-side fields (Bitso, Coinone) are flipped in the map.
-* **Size** is base units. `size_unit: quote` is divided by the price. `size_unit: contracts` is multiplied by `contract_size` when
-  the spec has one; otherwise the size is kept and `TradesFetched::size_unit` is `Contracts` (the caller must flag it, never mix it with coins).
+  An unreadable side is `Unknown` (never guessed). `both_sides` is for an exchange that lists every trade twice, as a buy and as a sell
+  with one id (Deepcoin): one row is kept, its side is `Unknown`. Maker-side fields (Bitso, Coinone) are flipped in the map.
+* **Size** is base units, in trades and in book levels. `size_unit: quote` is divided by the price; with a `contract_size` the size is
+  first multiplied by it (an inverse contract of 100 USD). `size_unit: contracts` is multiplied by `contract_size` when the spec has one;
+  otherwise the size is kept and `size_unit` of the result (`TradesFetched`, `BookFetched`) is `Contracts`: the caller must flag it and never
+  mix it with coins. `size_rules` give some symbols another unit, for inverse contracts next to linear ones. Trades and book of one
+  contract can differ in unit (HTX, Deepcoin).
 * **Order** is fixed: trades oldest first, bids highest first, asks lowest first; levels with a size of 0 or less are dropped.
 * **Limit** (field `limit`) is how many rows the endpoint gives per call; a busy pair can trade more than that between two calls,
   so the collector must dedupe on `id` (or on time, price, size when the endpoint has no id) and treat a full page as a possible gap.
@@ -108,8 +118,8 @@ Meaning of the output, the same for every exchange:
 | `trades.flatten` | root rows are groups (HTX): path to the real trades inside each |
 | `id`, `ts`, `price`, `size` | field paths; `id` optional |
 | `ts_unit` | `s`, `ms`, `us`, `ns`, `iso` (default `ms`); `iso` takes T or a space, up to 9 fraction digits, Z or an offset, or no zone (then `ts_utc_offset_s`, for example 28800) |
-| `size_unit`, `contract_size` | see Size above |
-| `side`, `side_map`, `buyer_maker_bool`, `side_from_size_sign` | see Side above; a map key matches numbers and bools as text ("1", "true") |
+| `size_unit`, `contract_size`, `size_rules` | see Size above; the same three fields exist in `book`. A rule has `equals`, `prefix` or `suffix` lists for the ticker symbol, a `size_unit` and an optional `contract_size`; the first match wins: `{"suffix": ["-USD-SWAP"], "size_unit": "quote", "contract_size": 10}` |
+| `side`, `side_map`, `buyer_maker_bool`, `side_from_size_sign`, `both_sides` | see Side above; a map key matches numbers and bools as text ("1", "true") |
 | `book.root`, `bids`, `asks` | the side arrays |
 | `book.level_shape` | `arrays` ([price, size, ...]; `price`, `size` are indexes, default "0" and "1"), `objects` (keys), `flat` ([p1, s1, p2, s2, ...]) |
 | `book.bid_price`, `bid_size`, `ask_price`, `ask_size` | rows that carry both sides (Upbit, Bithumb) |
@@ -130,9 +140,10 @@ cargo run --release -p tradersdk-marketdata --example capture_probe [-- [--symbo
 For every capture market it takes the symbol with the highest 24h quote volume from the matching ticker spec entry, fetches trades and book once and prints one line:
 
 ```
-exchange market symbol trades=N newest_age_s=.. price_vs_last_bps=.. unit=.. med_notional=.. book bids=N asks=N spread_bps=.. latency_ms=T/B OK
+exchange market symbol trades=N newest_age_s=.. price_vs_last_bps=.. unit=.. med_notional=.. book bids=N asks=N spread_bps=.. book_unit=.. top_notional=.. latency_ms=T/B OK
 ```
 
 `OK` needs non-empty trades, the newest trade price within 5% of the ticker last price, and a non-empty, uncrossed book. A venue with one spec ends in
-`OK_TRADES_ONLY` or `OK_BOOK_ONLY`; anything else ends in `FAIL(reasons)`. `unit=contracts` marks a venue whose size is in contracts without a known contract size.
+`OK_TRADES_ONLY` or `OK_BOOK_ONLY`; anything else ends in `FAIL(reasons)`. `unit=contracts` (trades) and `book_unit=contracts` mark sizes in contracts without a known contract size.
+`med_notional` is the median value of a trade and `top_notional` the value of the best bid, in the quote currency: a check of the unit.
 `--symbol` replaces the top-volume symbol for a venue (a dead or illiquid top pair, for example `--symbol latoken=ETH/USDT`); the symbol must be in the ticker list.

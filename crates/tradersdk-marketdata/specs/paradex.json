@@ -10,7 +10,12 @@
       "symbol": "symbol",
       "last": "last_traded_price",
       "quote_vol": "volume_24h",
-      "note": "volume_24h is USD; answer is 5 MB because it holds about 8600 option rows besides the -USD-PERP markets"
+      "only": {
+        "suffix": [
+          "-PERP"
+        ]
+      },
+      "note": "volume_24h is USD; answer is 5 MB because it holds thousands of option rows besides the -USD-PERP markets"
     }
   ]
 }

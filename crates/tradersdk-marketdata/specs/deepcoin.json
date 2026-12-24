@@ -20,7 +20,15 @@
       "symbol": "instId",
       "last": "last",
       "quote_vol": "volCcy24h",
-      "note": "vol24h is contracts; volCcy24h is quote; base derived"
+      "inverse": {
+        "when": {
+          "suffix": [
+            "-USD-SWAP"
+          ]
+        },
+        "base_vol": "volCcy24h"
+      },
+      "note": "vol24h is contracts; volCcy24h is quote, but coins for inverse contracts (ETH-USD-SWAP); the other volume is derived"
     }
   ]
 }

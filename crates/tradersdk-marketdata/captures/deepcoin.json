@@ -16,13 +16,8 @@
         "price": "px",
         "size": "sz",
         "size_unit": "base",
-        "side": "side",
-        "side_map": {
-          "buy": "buy",
-          "sell": "sell"
-        },
-        "limit": 100,
-        "note": "every trade appears twice, once as buy and once as sell with the same id: side is unreliable, dedupe by id"
+        "both_sides": true,
+        "limit": 100
       },
       "book": {
         "url": "https://api.deepcoin.com/deepcoin/market/books?instId={symbol}&sz=50",
@@ -51,13 +46,25 @@
         "price": "px",
         "size": "sz",
         "size_unit": "contracts",
-        "side": "side",
-        "side_map": {
-          "buy": "buy",
-          "sell": "sell"
-        },
+        "size_rules": [
+          {
+            "equals": [
+              "ETH-USD-SWAP",
+              "XRP-USD-SWAP"
+            ],
+            "size_unit": "quote",
+            "contract_size": 10
+          },
+          {
+            "suffix": [
+              "-USD-SWAP"
+            ],
+            "size_unit": "quote"
+          }
+        ],
+        "both_sides": true,
         "limit": 100,
-        "note": "every trade appears twice with both sides: side is unreliable, dedupe by id; size is contracts, flagged; productGroup SwapU covers USDT swaps only"
+        "note": "size is contracts, flagged; inverse contracts are 10 USD (ETH, XRP) or 1 USD (the rest)"
       },
       "book": {
         "url": "https://api.deepcoin.com/deepcoin/market/books?instId={symbol}&sz=50",
@@ -67,8 +74,16 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_rules": [
+          {
+            "suffix": [
+              "-USD-SWAP"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "limit": 50,
-        "note": "sizes are contracts; no book time: ts_us is the fetch time"
+        "note": "sizes are coins, USD for inverse contracts; no book time: ts_us is the fetch time"
       }
     }
   ]

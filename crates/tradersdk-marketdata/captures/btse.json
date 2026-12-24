@@ -63,6 +63,7 @@
         "level_shape": "objects",
         "price": "price",
         "size": "size",
+        "size_unit": "contracts",
         "ts": "timestamp",
         "ts_unit": "ms",
         "limit": 50,

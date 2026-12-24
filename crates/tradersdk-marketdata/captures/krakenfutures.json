@@ -13,6 +13,15 @@
         "price": "price",
         "size": "size",
         "size_unit": "base",
+        "size_rules": [
+          {
+            "prefix": [
+              "PI_",
+              "FI_"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "side": "side",
         "side_map": {
           "buy": "buy",
@@ -29,6 +38,15 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_rules": [
+          {
+            "prefix": [
+              "PI_",
+              "FI_"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "note": "full book, large answer (about 40 KB); no depth parameter"
       }
     }

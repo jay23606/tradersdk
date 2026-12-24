@@ -45,6 +45,15 @@
         "price": "price",
         "size": "size",
         "size_unit": "base",
+        "size_rules": [
+          {
+            "prefix": [
+              "PI_",
+              "FI_"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "side": "side",
         "side_map": {
           "buy": "buy",
@@ -61,6 +70,15 @@
         "level_shape": "arrays",
         "price": "0",
         "size": "1",
+        "size_rules": [
+          {
+            "prefix": [
+              "PI_",
+              "FI_"
+            ],
+            "size_unit": "quote"
+          }
+        ],
         "note": "always the full book (thousands of levels, tens of KB); no depth parameter"
       }
     }

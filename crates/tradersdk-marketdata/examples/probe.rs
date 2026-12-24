@@ -7,7 +7,8 @@
 //!
 //! --check appends a sanity view to OK lines: median of quote_vol / (base_vol * last) over rows
 //! (about 1 when both volume paths are in the same units; far from 1 means a swapped or contract-count
-//! field) and the biggest row by quote_vol as SYMBOL:last:base_vol:quote_vol.
+//! field), the number of rows outside 0.5..2 with the first of them, and the biggest row by quote_vol as
+//! SYMBOL:last:base_vol:quote_vol.
 
 use std::time::Duration;
 use tradersdk_marketdata::{builtin_specs, default_client, fetch_market, load_specs_dir, Error};
@@ -24,20 +25,31 @@ fn short(e: &Error) -> String {
 }
 
 fn sanity(tickers: &[tradersdk_marketdata::Ticker]) -> String {
-    let mut ratios: Vec<f64> = tickers
+    let mut ratios: Vec<(f64, &str)> = tickers
         .iter()
-        .filter(|t| t.last > 0.0 && t.base_vol > 0.0 && t.quote_vol > 0.0)
-        .map(|t| t.quote_vol / (t.base_vol * t.last))
+        .filter_map(|t| {
+            let (base, quote) = (t.base_vol?, t.quote_vol?);
+            let measurable = t.last > 0.0 && base > 0.0 && quote > 0.0;
+            measurable.then(|| (quote / (base * t.last), t.symbol.as_str()))
+        })
         .collect();
-    ratios.sort_by(|a, b| a.total_cmp(b));
-    let median = ratios.get(ratios.len() / 2).copied().unwrap_or(f64::NAN);
-    let top = tickers
+    let off: Vec<&str> = ratios
         .iter()
-        .max_by(|a, b| a.quote_vol.total_cmp(&b.quote_vol));
+        .filter(|r| !(0.5..2.0).contains(&r.0))
+        .map(|r| r.1)
+        .collect();
+    let off = format!("{}[{}]", off.len(), off[..off.len().min(4)].join(","));
+    ratios.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let median = ratios.get(ratios.len() / 2).map_or(f64::NAN, |r| r.0);
+    let quote = |t: &tradersdk_marketdata::Ticker| t.quote_vol.unwrap_or(0.0);
+    let top = tickers.iter().max_by(|a, b| quote(a).total_cmp(&quote(b)));
     match top {
         Some(t) => format!(
-            " ratio={median:.3} top={}:{}:{}:{:.0}",
-            t.symbol, t.last, t.base_vol, t.quote_vol
+            " ratio={median:.3} off={off} top={}:{}:{}:{:.0}",
+            t.symbol,
+            t.last,
+            t.base_vol.unwrap_or(f64::NAN),
+            quote(t)
         ),
         None => String::new(),
     }
@@ -88,7 +100,7 @@ async fn main() {
         let line = match res {
             Ok(f) => {
                 ok += 1;
-                let sum: f64 = f.tickers.iter().map(|t| t.quote_vol).sum();
+                let sum: f64 = f.tickers.iter().filter_map(|t| t.quote_vol).sum();
                 let mut line = format!(
                     "{name} {market} OK rows={} skipped={} sum_quote_vol={sum:.0} latency_ms={}",
                     f.tickers.len(),
