@@ -59,9 +59,6 @@ pub use tradersdk_htx as htx;
 #[cfg(feature = "bitfinex")]
 pub use tradersdk_bitfinex as bitfinex;
 
-#[cfg(feature = "bitmart")]
-pub use tradersdk_bitmart as bitmart;
-
 #[cfg(feature = "lbank")]
 pub use tradersdk_lbank as lbank;
 
@@ -357,15 +354,6 @@ pub fn create_trader(
             market_type,
         ))),
 
-        #[cfg(feature = "bitmart")]
-        "bitmart" => Ok(Arc::new(bitmart::BitmartTrader::new(
-            &credentials.api_key,
-            &credentials.api_secret,
-            credentials.passphrase.as_deref(),
-            credentials.testnet,
-            market_type,
-        ))),
-
         #[cfg(feature = "lbank")]
         "lbank" => Ok(Arc::new(lbank::LbankTrader::new(
             &credentials.api_key,
@@ -445,9 +433,6 @@ pub fn supported_exchanges() -> Vec<&'static str> {
     #[cfg(feature = "bitfinex")]
     exchanges.push("bitfinex");
 
-    #[cfg(feature = "bitmart")]
-    exchanges.push("bitmart");
-
     #[cfg(feature = "lbank")]
     exchanges.push("lbank");
 
@@ -478,7 +463,7 @@ mod tests {
 
     /// The adapters with only the old interface. One that moves leaves this
     /// list, and the test below then asks for its line in `create_exchange`.
-    const NOT_MOVED: [&str; 2] = ["bitmart", "xt"];
+    const NOT_MOVED: [&str; 1] = ["xt"];
 
     #[test]
     fn exchanges_are_created_by_name() {
