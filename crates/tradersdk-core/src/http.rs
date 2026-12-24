@@ -7,6 +7,8 @@
 //!   a server error. It is signed again each time.
 //! - A write is sent once. If its answer is lost or unreadable, the error is
 //!   [`ErrorKind::OutcomeUnknown`].
+//! - A server error is a lost answer, unless the exchange is known to refuse
+//!   with that status, see [`HttpClient::refusing_with`].
 //! - After a rate limit nothing is sent until the time the exchange named.
 //! - Errors and logs contain no query, no header and no credential.
 
@@ -287,6 +289,8 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[derive(Clone)]
 pub struct HttpClient {
     shared: Arc<Shared>,
+    /// The server error that this exchange also uses for refusals.
+    refusal_status: Option<u16>,
 }
 
 struct Shared {
@@ -348,14 +352,26 @@ impl HttpClient {
                 total_timeout,
                 blocked_until: Mutex::new(None),
             }),
+            refusal_status: None,
         })
+    }
+
+    /// For an exchange that refuses requests with this server error, such as
+    /// 500: `decode` gets those answers too. An error with a code is then the
+    /// refusal of the exchange, and nothing was done. Any other answer with this
+    /// status stays a server error, so `decode` must name a code only when the
+    /// answer itself holds one.
+    #[must_use]
+    pub fn refusing_with(mut self, status: u16) -> Self {
+        self.refusal_status = Some(status);
+        self
     }
 
     /// Send a request and decode the answer.
     ///
     /// `build` is called again for every attempt, so a repeated read has a new
     /// timestamp and signature. `decode` gets every answer except a server
-    /// error. It returns the typed error of the exchange when the answer holds
+    /// error, see [`refusing_with`](Self::refusing_with). It returns the typed error of the exchange when the answer holds
     /// one, whatever the HTTP status is. The status 429 or 418 is a rate limit
     /// whatever `decode` makes of it; code, message and time to wait are kept.
     pub async fn send<T>(
@@ -429,6 +445,13 @@ impl HttpClient {
             )
         };
         if reply.status >= 500 || reply.status == 408 {
+            let refusal = (self.refusal_status == Some(reply.status))
+                .then(|| decode(&reply).err())
+                .flatten()
+                .filter(|error| error.code().is_some());
+            if let Some(refusal) = refusal.filter(|e| e.kind() != ErrorKind::InvalidResponse) {
+                return Err(self.settle(mode, refusal));
+            }
             return Err(lost(format!("HTTP {}", reply.status)).with_code(reply.status));
         }
         match decode(&reply) {

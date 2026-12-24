@@ -166,6 +166,45 @@ async fn a_write_without_a_clear_answer_is_sent_once() {
 }
 
 #[tokio::test]
+async fn a_refusal_with_a_server_error_is_known() {
+    const REFUSED: &[Answer] = &[Answer::Reply(500, "", "\"no funds\"")];
+    const UNCLEAR: [&[Answer]; 3] = [
+        &[Answer::Reply(500, "", "\"\"")],
+        &[Answer::Reply(500, "", "<html>")],
+        &[Answer::Reply(502, "", "\"no funds\"")],
+    ];
+    // An answer without a text names no reason, so it gets no code.
+    let decode = |reply: &Reply| -> ExchangeResult<()> {
+        let text = reply.json::<String>()?;
+        let error = ExchangeError::new(ErrorKind::InsufficientFunds, "test", text.clone());
+        Err(match text.is_empty() {
+            true => error,
+            false => error.with_code("10001"),
+        })
+    };
+    let ask = async |client: HttpClient, mode, server: &Server| {
+        let build = || Ok(ApiRequest::new(Method::Post, &server.url));
+        client.send(mode, build, decode).await.unwrap_err().kind()
+    };
+    for mode in [Mode::Read, Mode::Write] {
+        let server = Server::start(REFUSED).await;
+        let kind = ask(client().refusing_with(500), mode, &server).await;
+        assert_eq!(kind, ErrorKind::InsufficientFunds);
+        assert_eq!(server.requests().len(), 1);
+    }
+    for answers in UNCLEAR {
+        let server = Server::start(answers).await;
+        let kind = ask(client().refusing_with(500), Mode::Write, &server).await;
+        assert_eq!(kind, ErrorKind::OutcomeUnknown);
+        assert_eq!(server.requests().len(), 1);
+    }
+    // Without the setting every server error is a lost answer.
+    let server = Server::start(REFUSED).await;
+    let kind = ask(client(), Mode::Write, &server).await;
+    assert_eq!(kind, ErrorKind::OutcomeUnknown);
+}
+
+#[tokio::test]
 async fn a_write_that_never_left_is_a_network_error() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
