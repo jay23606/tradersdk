@@ -108,10 +108,10 @@ pub trait ExchangeTrader: Send + Sync {
 ```
 
 `execute_fast_entry` sets the leverage and opens a position by a market order. On Bybit, Bitget, HTX,
-KuCoin, MEXC, OKX and Phemex the take profit and the stop loss are part of that order. On
-Binance they are two reduce-only orders right after it, and when one of them is refused,
-`error` of the result says why. On Gate and Hyperliquid an entry with one of them is refused, and
-nothing is sent. **The other adapters ignore `tp_percent` and `sl_percent` for now:** place the stop loss yourself, or
+Hyperliquid, KuCoin, MEXC, OKX and Phemex the take profit and the stop loss go with that order. On
+Binance they are two reduce-only orders right after it. When one of them is refused, `error` of the
+result says why. They watch the last price, on Hyperliquid the mark price. On Gate an entry with one
+of them is refused, and nothing is sent. **The other adapters ignore `tp_percent` and `sl_percent` for now:** place the stop loss yourself, or
 use the new trait below, which refuses what it cannot do.
 
 ## The new trait: `Exchange`

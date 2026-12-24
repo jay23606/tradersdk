@@ -41,18 +41,26 @@ pub struct ExitTrigger {
     pub trigger_price: Decimal,
     /// Limit price of the exit. Without one it leaves at the market price.
     pub order_price: Option<Decimal>,
-    /// Which price is watched.
-    pub trigger_by: TriggerBy,
+    /// Which price is watched. `None` leaves the choice to the exchange:
+    /// the first of [`OrderRules::trigger_by`].
+    #[serde(default)]
+    pub trigger_by: Option<TriggerBy>,
 }
 
 impl ExitTrigger {
-    /// Leave at the market price when the last price reaches `trigger_price`.
+    /// Leave at the market price when `trigger_price` is reached.
     pub fn market(trigger_price: Decimal) -> Self {
         Self {
             trigger_price,
             order_price: None,
-            trigger_by: TriggerBy::Last,
+            trigger_by: None,
         }
+    }
+
+    /// Choose the price that sets off the exit.
+    pub fn trigger_by(mut self, trigger_by: TriggerBy) -> Self {
+        self.trigger_by = Some(trigger_by);
+        self
     }
 }
 
@@ -86,8 +94,10 @@ pub struct OrderRequest {
     pub price: Option<Decimal>,
     /// Trigger price of a stop or a take profit order.
     pub trigger_price: Option<Decimal>,
-    /// Which price sets off the trigger.
-    pub trigger_by: TriggerBy,
+    /// Which price sets off the trigger. `None` leaves the choice to the
+    /// exchange: the first of [`OrderRules::trigger_by`].
+    #[serde(default)]
+    pub trigger_by: Option<TriggerBy>,
     /// How long the order lives. Default: until cancelled.
     pub time_in_force: Option<TimeInForce>,
     /// Only reduce a position, never open one.
@@ -118,7 +128,7 @@ impl OrderRequest {
             amount,
             price: None,
             trigger_price: None,
-            trigger_by: TriggerBy::Last,
+            trigger_by: None,
             time_in_force: None,
             reduce_only: false,
             position_side: None,
@@ -167,7 +177,7 @@ impl OrderRequest {
 
     /// Choose the price that sets off the trigger.
     pub fn trigger_by(mut self, trigger_by: TriggerBy) -> Self {
-        self.trigger_by = trigger_by;
+        self.trigger_by = Some(trigger_by);
         self
     }
 
@@ -353,7 +363,8 @@ pub struct OrderRules {
     pub order_types: &'static [OrderType],
     /// Lifetimes of a limit order. `GTX` is read as `PostOnly`.
     pub time_in_force: &'static [TimeInForce],
-    /// Prices that can set off a trigger.
+    /// Prices that can set off a trigger. The first is taken when the caller
+    /// names none.
     pub trigger_by: &'static [TriggerBy],
     /// Unit of a spot market buy.
     pub spot_market_buy: MarketUnit,
@@ -394,6 +405,17 @@ impl OrderRules {
     }
 }
 
+/// A take profit or a stop loss ready to send: checked and rounded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreparedExit {
+    /// Price that sets it off.
+    pub trigger_price: Decimal,
+    /// Limit price of the exit. `None` to leave at the market price.
+    pub order_price: Option<Decimal>,
+    /// Which price is watched.
+    pub trigger_by: TriggerBy,
+}
+
 /// An order ready to send: checked, rounded and named.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreparedOrder {
@@ -418,9 +440,9 @@ pub struct PreparedOrder {
     /// The position of a hedged account.
     pub position_side: Option<PositionSide>,
     /// Take profit to attach.
-    pub take_profit: Option<ExitTrigger>,
+    pub take_profit: Option<PreparedExit>,
     /// Stop loss to attach.
-    pub stop_loss: Option<ExitTrigger>,
+    pub stop_loss: Option<PreparedExit>,
     /// Client id to send.
     pub client_order_id: String,
 }
@@ -513,7 +535,7 @@ pub struct OrderAck {
 impl OrderAck {
     /// The answer to `order`. Exits that were part of it count as attached.
     pub fn new(order: &PreparedOrder, order_id: impl Into<String>) -> Self {
-        let leg = |exit: &Option<ExitTrigger>| match exit {
+        let leg = |exit: &Option<PreparedExit>| match exit {
             Some(_) => ExitLeg::Attached,
             None => ExitLeg::NotRequested,
         };
@@ -715,19 +737,26 @@ pub(super) fn prepare(
         (false, Some(_)) => return Err(invalid("a market order has no price".into())),
         (false, None) => None,
     };
-    let trigger = |price: Decimal, by: TriggerBy| {
-        if !rules.trigger_by.contains(&by) {
-            return Err(unsupported(format!("a trigger by the {by:?} price")));
-        }
+    let trigger = |price: Decimal, asked: Option<TriggerBy>| {
+        let by = match asked {
+            Some(by) if rules.trigger_by.contains(&by) => by,
+            Some(by) => return Err(unsupported(format!("a trigger by the {by:?} price"))),
+            None => *rules
+                .trigger_by
+                .first()
+                .ok_or_else(|| unsupported("a trigger price".into()))?,
+        };
         let rounded = instrument.nearest_price(positive("trigger price", price)?);
-        positive("trigger price after rounding to the tick", rounded)
+        let price = positive("trigger price after rounding to the tick", rounded)?;
+        Ok((price, by))
     };
-    let trigger_price = match (is_trigger(order_type), request.trigger_price) {
+    let triggered = match (is_trigger(order_type), request.trigger_price) {
         (true, Some(price)) => Some(trigger(price, request.trigger_by)?),
         (true, None) => return Err(invalid("a trigger order needs a trigger price".into())),
         (false, Some(_)) => return Err(invalid(format!("{order_type:?} has no trigger price"))),
         (false, None) => None,
     };
+    let trigger_price = triggered.map(|(price, _)| price);
 
     // Lifetime.
     let time_in_force = match (request.time_in_force, is_limit(order_type)) {
@@ -758,7 +787,7 @@ pub(super) fn prepare(
             "a take profit or a stop loss on a waiting order".into(),
         ));
     }
-    let exit = |exit: Option<ExitTrigger>| -> ExchangeResult<Option<ExitTrigger>> {
+    let exit = |exit: Option<ExitTrigger>| -> ExchangeResult<Option<PreparedExit>> {
         let Some(exit) = exit else { return Ok(None) };
         let order_price = match exit.order_price {
             Some(price) => {
@@ -767,10 +796,11 @@ pub(super) fn prepare(
             }
             None => None,
         };
-        Ok(Some(ExitTrigger {
-            trigger_price: trigger(exit.trigger_price, exit.trigger_by)?,
+        let (trigger_price, trigger_by) = trigger(exit.trigger_price, exit.trigger_by)?;
+        Ok(Some(PreparedExit {
+            trigger_price,
             order_price,
-            trigger_by: exit.trigger_by,
+            trigger_by,
         }))
     };
     let (take_profit, stop_loss) = (exit(request.take_profit)?, exit(request.stop_loss)?);
@@ -875,7 +905,7 @@ pub(super) fn prepare(
         amount,
         price,
         trigger_price,
-        trigger_by: request.trigger_by,
+        trigger_by: triggered.map_or(TriggerBy::default(), |(_, by)| by),
         time_in_force,
         reduce_only: request.reduce_only,
         position_side: request.position_side,
@@ -887,7 +917,11 @@ pub(super) fn prepare(
 }
 
 /// The order that carries an exit when the entry cannot.
-pub(super) fn exit_request(entry: &PreparedOrder, exit: ExitTrigger, profit: bool) -> OrderRequest {
+pub(super) fn exit_request(
+    entry: &PreparedOrder,
+    exit: PreparedExit,
+    profit: bool,
+) -> OrderRequest {
     let order_type = match (profit, exit.order_price) {
         (true, None) => OrderType::TakeProfitMarket,
         (true, Some(_)) => OrderType::TakeProfitLimit,
@@ -897,7 +931,7 @@ pub(super) fn exit_request(entry: &PreparedOrder, exit: ExitTrigger, profit: boo
     OrderRequest {
         price: exit.order_price,
         trigger_price: Some(exit.trigger_price),
-        trigger_by: exit.trigger_by,
+        trigger_by: Some(exit.trigger_by),
         reduce_only: true,
         position_side: entry.position_side,
         ..OrderRequest::new(

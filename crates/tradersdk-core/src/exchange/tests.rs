@@ -325,11 +325,70 @@ async fn an_entry_sets_the_leverage_first_and_carries_its_exits() {
     assert_eq!(sent[0].side, OrderSide::Sell);
     // 20 × 5 / 99.5 = 1.005..., in steps of 0.01.
     assert_eq!(sent[0].quantity(), Some(d("1")));
-    let price = |exit: &Option<ExitTrigger>| exit.as_ref().unwrap().trigger_price;
+    let price = |exit: &Option<PreparedExit>| exit.as_ref().unwrap().trigger_price;
     assert!(price(&sent[0].take_profit) < d("90"));
     assert!(price(&sent[0].stop_loss) > d("104"));
     assert_eq!(ack.take_profit, ExitLeg::Attached);
     assert_eq!(ack.stop_loss, ExitLeg::Attached);
+}
+
+/// Some exchanges watch the mark price and nothing else.
+#[tokio::test]
+async fn an_exit_without_a_named_price_watches_the_one_the_exchange_has() {
+    let mut fake = Fake::swap();
+    fake.rules.trigger_by = &[TriggerBy::Mark];
+    fake.open_position(&entry(PositionSide::Long))
+        .await
+        .unwrap();
+    let sent = fake.sent();
+    for exit in [sent[0].take_profit, sent[0].stop_loss] {
+        assert_eq!(exit.unwrap().trigger_by, TriggerBy::Mark);
+    }
+
+    let mut separate = Fake::without_attached_exits().answering(vec![
+        Answer::Filled("100"),
+        Answer::Filled("0"),
+        Answer::Filled("0"),
+    ]);
+    separate.rules.trigger_by = &[TriggerBy::Mark];
+    separate
+        .open_position(&entry(PositionSide::Long))
+        .await
+        .unwrap();
+    let sent = separate.sent();
+    assert_eq!(sent.len(), 3);
+    for exit in &sent[1..] {
+        assert_eq!(exit.trigger_by, TriggerBy::Mark);
+    }
+}
+
+#[tokio::test]
+async fn a_named_trigger_price_the_exchange_lacks_is_refused() {
+    let size = || Amount::Base(d("1"));
+    let market = || OrderRequest::market("BTCUSDT", OrderSide::Buy, size());
+    let stop = || OrderRequest::stop_market("BTCUSDT", OrderSide::Sell, size(), d("90"));
+    let mut fake = Fake::swap();
+    fake.rules.trigger_by = &[TriggerBy::Mark];
+
+    let exit = ExitTrigger::market(d("90"));
+    let order = market().stop_loss(exit.trigger_by(TriggerBy::Last));
+    let error = fake.prepare_order(&order).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    let error = fake
+        .prepare_order(&stop().trigger_by(TriggerBy::Last))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+
+    // The checked order names the price that was chosen.
+    let order = fake.prepare_order(&stop()).await.unwrap();
+    assert_eq!(order.trigger_by, TriggerBy::Mark);
+    let order = fake.prepare_order(&market().stop_loss(exit)).await.unwrap();
+    assert_eq!(order.stop_loss.unwrap().trigger_by, TriggerBy::Mark);
+
+    fake.rules.trigger_by = &[];
+    let error = fake.prepare_order(&stop()).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
 }
 
 #[tokio::test]

@@ -67,8 +67,7 @@ const SWAP: Capabilities = SPOT.with(&[
 ///   the account or of an API wallet. Public calls need neither.
 /// - There are no market orders. One is sent as an immediate limit order that
 ///   fills at most 5 % away from the mid price.
-/// - Triggers follow the mark price:
-///   [`TriggerBy::Mark`] has to be named, the default `Last` is refused.
+/// - Triggers follow the mark price. [`TriggerBy::Last`] is refused.
 /// - An account holds one position of a coin, long or short.
 /// - A changed order gets a new id. A trigger order cannot be changed.
 /// - `ticker().last` is the mid price; the exchange names no last trade there.

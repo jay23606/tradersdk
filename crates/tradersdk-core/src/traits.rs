@@ -297,7 +297,8 @@ pub trait ExchangeTrader: Send + Sync {
 /// Contract for implementations:
 /// - `subscribe` spawns a background task that owns the WebSocket(s), reconnects
 ///   with exponential backoff (starting at 1 s, capped at 30 s) and emits
-///   `MarketDataEvent::Reconnected`.
+///   `MarketDataEvent::Reconnected`. A new `Snapshot` of every book follows it,
+///   also when only one of several connections was lost.
 /// - Trades are raw per-fill events (never aggregated trade streams).
 /// - The book starts with a `Snapshot` per symbol (from the WS snapshot, or REST
 ///   snapshot + buffered deltas per the venue's sync procedure), then `Delta`s.
