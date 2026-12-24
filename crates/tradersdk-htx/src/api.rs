@@ -11,8 +11,9 @@ use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 use crate::config::{CONTRACT_HTTP, NAME, SPOT_HTTP};
 use crate::orders::{self, Protocol, Venue};
 
-/// A UID may make 144 private requests in 3 seconds.
-const LIMIT: RateLimit = RateLimit::per_second(40);
+/// A UID may make 72 requests about orders and 72 other private ones in 3
+/// seconds. They are not counted apart here, so all of them fit in 72.
+const LIMIT: RateLimit = RateLimit::per_second(24);
 
 /// Parameters of a query.
 pub(crate) type Params = Vec<(&'static str, String)>;

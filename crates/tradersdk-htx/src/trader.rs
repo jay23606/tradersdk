@@ -637,10 +637,7 @@ fn linear_order(order: &PreparedOrder, volume: String, mode: MarginMode) -> Valu
     for (exit, prefix) in [(&order.take_profit, "tp"), (&order.stop_loss, "sl")] {
         let Some(exit) = exit else { continue };
         body[format!("{prefix}_trigger_price")] = json!(plain(exit.trigger_price));
-        body[format!("{prefix}_trigger_price_type")] = json!(match exit.trigger_by {
-            TriggerBy::Mark => "mark",
-            _ => "last",
-        });
+        body[format!("{prefix}_trigger_price_type")] = json!("last");
         body[format!("{prefix}_type")] = json!("market");
         if let Some(price) = exit.order_price {
             body[format!("{prefix}_type")] = json!("limit");
@@ -677,10 +674,6 @@ fn inverse_order(order: &PreparedOrder, volume: String, leverage: i64) -> Exchan
     }
     for (exit, prefix) in [(&order.take_profit, "tp"), (&order.stop_loss, "sl")] {
         let Some(exit) = exit else { continue };
-        if exit.trigger_by != TriggerBy::Last {
-            let message = "a coin margined exit is set off by the last price only";
-            return Err(ExchangeError::invalid_order(NAME, message));
-        }
         body[format!("{prefix}_trigger_price")] = json!(plain(exit.trigger_price));
         body[format!("{prefix}_order_price_type")] = json!("optimal_20");
         if let Some(price) = exit.order_price {
@@ -748,10 +741,10 @@ impl Exchange for HtxTrader {
                     OrderType::TakeProfitLimit,
                 ],
             },
-            trigger_by: match swap {
-                true => &[TriggerBy::Last, TriggerBy::Mark],
-                false => &[TriggerBy::Last],
-            },
+            // The documentation of HTX calls the mark price "market" for new
+            // orders and "mark" elsewhere. A wrong word could set the exit off
+            // by another price, so the mark price is not offered.
+            trigger_by: &[TriggerBy::Last],
             spot_market_buy: MarketUnit::Quote,
             spot_market_sell: MarketUnit::Base,
             reduce_only: swap,

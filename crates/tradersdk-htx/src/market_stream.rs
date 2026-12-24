@@ -327,8 +327,9 @@ impl Output {
 
 /// Where the book of one instrument is.
 enum Book {
-    /// Contracts: the next snapshot starts it.
-    Awaited,
+    /// Contracts: the next snapshot starts it. After a gap it has to come by
+    /// a moment.
+    Awaited(Option<Instant>),
     /// Spot: updates are kept until the asked snapshot says where they start.
     Asked { kept: Vec<SpotTick>, until: Instant },
     /// Every update up to this number has been passed on.
@@ -518,7 +519,7 @@ impl Stream {
             }
             if self.book {
                 topics.push(self.book_topic(native));
-                session.books.insert(native.clone(), Book::Awaited);
+                session.books.insert(native.clone(), Book::Awaited(None));
             }
         }
         for topic in topics {
@@ -595,9 +596,15 @@ impl Stream {
         Ok(())
     }
 
-    /// Snapshots that did not come are asked for once more.
+    /// Snapshots that did not come are asked for once more on spot. Contracts
+    /// send them only at the start of a subscription, so they connect again.
     async fn ask_again(&self, socket: &mut WsConnection, session: &mut Session) -> Result<(), End> {
         let now = Instant::now();
+        let overdue = |book: &Book| matches!(book, Book::Awaited(Some(until)) if *until <= now);
+        if session.books.values().any(overdue) {
+            warn!("htx: no order book after a gap, connecting again");
+            return Err(End::Lost(LOOP_ENDED));
+        }
         let late: Vec<String> = session
             .books
             .iter()
@@ -650,6 +657,10 @@ impl Stream {
         // for again when its time is up.
         if id.starts_with("sub-") && !self.output.observed() {
             return Err(End::Refused(refused));
+        }
+        // Without it the book would stay silent after a gap.
+        if id.starts_with("again-") {
+            return Err(End::Lost(LOOP_ENDED));
         }
         Ok(())
     }
@@ -908,7 +919,8 @@ impl Stream {
                 }
                 if tick.version != last + 1 {
                     self.gap(instrument, last + 1, tick.version).await?;
-                    session.books.insert(native.clone(), Book::Awaited);
+                    let awaited = Book::Awaited(Some(Instant::now() + ANSWER));
+                    session.books.insert(native.clone(), awaited);
                     // A new subscription starts with a snapshot.
                     let topic = self.book_topic(native);
                     for action in ["unsub", "sub"] {

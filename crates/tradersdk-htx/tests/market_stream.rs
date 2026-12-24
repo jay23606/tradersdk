@@ -172,6 +172,45 @@ async fn a_contract_book_is_in_coins_and_starts_again_after_a_gap() {
     );
 }
 
+/// A book that HTX does not start again after a gap must not stay silent.
+#[tokio::test]
+async fn a_refused_new_start_of_a_book_connects_again() {
+    let server = MockHttp::start().await;
+    mount(&server, MarketType::Swap);
+    let ws = MockWs::start(|frame| {
+        let id = frame["id"].as_str().unwrap_or_default();
+        match id.starts_with("again-") && frame["sub"].is_string() {
+            true => vec![json!({"id": id, "status": "error", "err-msg": "too many requests"})],
+            false => accept(frame),
+        }
+    })
+    .await;
+    let subscription = MarketDataSubscription {
+        symbols: vec![SWAP.into()],
+        trades: false,
+        book: true,
+        book_depth: Some(20),
+    };
+    let (mut events, _handle) = MarketStreamService::new(false, MarketType::Swap)
+        .with_ws_url(ws.url())
+        .with_rest_url(server.url())
+        .subscribe(subscription, 64)
+        .await
+        .unwrap();
+    ws.until("subscribed", |ws| requests(ws, "sub") == 1).await;
+    ws.push(depth("snapshot", 7));
+    assert_eq!(book(&mut events).await.kind, BookUpdateKind::Snapshot);
+    ws.push(depth("update", 10));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Gap { .. }
+    ));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Reconnected { .. }
+    ));
+}
+
 #[tokio::test]
 async fn trades_are_in_coins_and_in_dollars_on_coin_contracts() {
     for (market, symbol, native, amount, wanted) in [
