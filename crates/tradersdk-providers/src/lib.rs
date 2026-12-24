@@ -127,8 +127,8 @@ impl ExchangeCredentials {
 /// Connect to an exchange through the [`Exchange`] interface. Public calls need no
 /// credentials.
 ///
-/// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate and
-/// KuCoin have moved.
+/// Adapters move to this interface one at a time. Binance, Bitget, Bybit, Gate,
+/// KuCoin and OKX have moved.
 ///
 /// # Errors
 ///
