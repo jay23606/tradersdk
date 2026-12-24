@@ -453,7 +453,7 @@ impl Book {
     pub fn spread_bps(&self) -> Option<f64> {
         let (b, a) = (self.best_bid()?, self.best_ask()?);
         let mid = (a + b) / 2.0;
-        (mid > 0.0).then(|| (a - b) / mid * 1e4)
+        (mid > 0.0).then_some((a - b) / mid * 1e4)
     }
 }
 
