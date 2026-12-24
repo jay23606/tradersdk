@@ -290,9 +290,10 @@ impl KucoinTrader {
         Ok(Some(fields))
     }
 
-    async fn submit_futures(&self, order: &PreparedOrder) -> ExchangeResult<Created> {
+    // What is sent is built apart from the sending: the same parameters fit a
+    // trade socket. The margin fields are added by `set_margin_fields`.
+    fn futures_params(&self, order: &PreparedOrder) -> ExchangeResult<(&'static str, Value)> {
         let exits = self.exits(order)?;
-        let native = order.instrument.native.clone();
         let contracts = order
             .contracts()
             .filter(|contracts| contracts.is_integer() && *contracts > Decimal::ZERO)
@@ -331,6 +332,12 @@ impl KucoinTrader {
             }
             _ => "/api/v1/orders",
         };
+        Ok((path, body))
+    }
+
+    async fn submit_futures(&self, order: &PreparedOrder) -> ExchangeResult<Created> {
+        let (path, mut body) = self.futures_params(order)?;
+        let native = order.instrument.native.clone();
         let mut mode = self.margin_mode_of(&native).await?;
         let mut checked = false;
         loop {
@@ -358,7 +365,7 @@ impl KucoinTrader {
         }
     }
 
-    async fn submit_spot(&self, order: &PreparedOrder) -> ExchangeResult<Created> {
+    fn spot_params(order: &PreparedOrder) -> (&'static str, Value) {
         let mut body = common_fields(order);
         match order.amount {
             Amount::Base(size) => body["size"] = json!(plain(size)),
@@ -373,6 +380,11 @@ impl KucoinTrader {
             }
             _ => "/api/v1/hf/orders",
         };
+        (path, body)
+    }
+
+    async fn submit_spot(&self, order: &PreparedOrder) -> ExchangeResult<Created> {
+        let (path, body) = Self::spot_params(order);
         self.api.post(Host::Spot, path, &body).await
     }
 
@@ -483,6 +495,58 @@ fn price_type(trigger: TriggerBy) -> &'static str {
 }
 
 // The fields spot and futures orders share.
+// The parameters of a change.
+fn edit_params(
+    instrument: &Instrument,
+    id: &OrderId,
+    quantity: Option<Decimal>,
+    price: Option<Decimal>,
+) -> ExchangeResult<Value> {
+    let field = match id {
+        OrderId::Exchange(_) => "orderId",
+        OrderId::Client(_) => "clientOid",
+    };
+    let mut body = json!({ "symbol": instrument.native, field: id.as_str() });
+    for (field, value) in [
+        ("newSize", quantity.map(|size| instrument.round_qty(size))),
+        (
+            "newPrice",
+            price.map(|price| instrument.nearest_price(price)),
+        ),
+    ] {
+        let Some(value) = value else { continue };
+        if value <= Decimal::ZERO {
+            let message = format!("{field} is too small for {}", instrument.symbol);
+            return Err(ExchangeError::invalid_order(NAME, message));
+        }
+        body[field] = json!(plain(value));
+    }
+    Ok(body)
+}
+
+// Which order a cancel names, as REST addresses. A contract address also
+// cancels an untriggered stop order; spot has a second one for those.
+fn cancel_paths(market: MarketType, native: &str, id: &OrderId) -> (String, Option<String>) {
+    let value = percent_encode(id.as_str());
+    match (market, id) {
+        (MarketType::Swap, OrderId::Exchange(_)) => (format!("/api/v1/orders/{value}"), None),
+        (MarketType::Swap, OrderId::Client(_)) => (
+            format!("/api/v1/orders/client-order/{value}?symbol={native}"),
+            None,
+        ),
+        (_, OrderId::Exchange(_)) => (
+            format!("/api/v1/hf/orders/{value}?symbol={native}"),
+            Some(format!("/api/v1/stop-order/{value}")),
+        ),
+        (_, OrderId::Client(_)) => (
+            format!("/api/v1/hf/orders/client-order/{value}?symbol={native}"),
+            Some(format!(
+                "/api/v1/stop-order/cancelOrderByClientOid?clientOid={value}&symbol={native}"
+            )),
+        ),
+    }
+}
+
 fn common_fields(order: &PreparedOrder) -> Value {
     let limit = order.price.is_some();
     let mut body = json!({
@@ -864,25 +928,7 @@ impl Exchange for KucoinTrader {
             let message = "a change needs a new size or a new price";
             return Err(ExchangeError::invalid_order(NAME, message));
         }
-        let field = match id {
-            OrderId::Exchange(_) => "orderId",
-            OrderId::Client(_) => "clientOid",
-        };
-        let mut body = json!({ "symbol": instrument.native, field: id.as_str() });
-        for (field, value) in [
-            ("newSize", quantity.map(|size| instrument.round_qty(size))),
-            (
-                "newPrice",
-                price.map(|price| instrument.nearest_price(price)),
-            ),
-        ] {
-            let Some(value) = value else { continue };
-            if value <= Decimal::ZERO {
-                let message = format!("{field} is too small for {}", instrument.symbol);
-                return Err(ExchangeError::invalid_order(NAME, message));
-            }
-            body[field] = json!(plain(value));
-        }
+        let body = edit_params(&instrument, id, quantity, price)?;
         let path = "/api/v1/hf/orders/alter";
         self.api.post::<Value>(Host::Spot, path, &body).await?;
         Ok(())
@@ -890,31 +936,11 @@ impl Exchange for KucoinTrader {
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
         let instrument = self.instrument(symbol).await?;
-        let native = &instrument.native;
-        let value = percent_encode(id.as_str());
-        if self.market_type() == MarketType::Swap {
-            // The same addresses cancel untriggered stop orders.
-            let path = match id {
-                OrderId::Exchange(_) => format!("/api/v1/orders/{value}"),
-                OrderId::Client(_) => {
-                    format!("/api/v1/orders/client-order/{value}?symbol={native}")
-                }
-            };
+        let (path, stop_path) = cancel_paths(self.market_type(), &instrument.native, id);
+        let Some(stop_path) = stop_path else {
             return self.cancel_at(&path).await;
-        }
-        let (plain_path, stop_path) = match id {
-            OrderId::Exchange(_) => (
-                format!("/api/v1/hf/orders/{value}?symbol={native}"),
-                format!("/api/v1/stop-order/{value}"),
-            ),
-            OrderId::Client(_) => (
-                format!("/api/v1/hf/orders/client-order/{value}?symbol={native}"),
-                format!(
-                    "/api/v1/stop-order/cancelOrderByClientOid?clientOid={value}&symbol={native}"
-                ),
-            ),
         };
-        match self.cancel_at(&plain_path).await {
+        match self.cancel_at(&path).await {
             Err(error) if error.kind() == ErrorKind::OrderNotFound => {
                 self.cancel_at(&stop_path).await
             }

@@ -177,6 +177,7 @@ async fn follow(market: MarketType, symbol: &'static str, minutes: u64) -> Vec<S
         {
             let rest = rest.take().unwrap();
             let (mut ours, changes) = since.take().expect("changes");
+            let before = ours.sequence;
             let mut touched = HashSet::new();
             for update in &changes {
                 if update.first_seq.unwrap_or_default() > rest.sequence {
@@ -190,8 +191,11 @@ async fn follow(market: MarketType, symbol: &'static str, minutes: u64) -> Vec<S
                 }
                 ours.apply(update);
             }
-            if ours.sequence >= rest.sequence {
+            // REST answers from a copy that can be older than the stream was
+            // when it was asked: then there is nothing to compare with.
+            if before <= rest.sequence && ours.sequence >= rest.sequence {
                 compared += 1;
+                let reached = ours.sequence;
                 for (bids, mine, theirs, start) in [
                     (true, &ours.bids, &rest.bids, &first.bids),
                     (false, &ours.asks, &rest.asks, &first.asks),
@@ -200,7 +204,7 @@ async fn follow(market: MarketType, symbol: &'static str, minutes: u64) -> Vec<S
                     never_sent += unseen;
                     if !wrong.is_empty() {
                         failures.push(format!(
-                            "{symbol} at {}: {} levels, {:?}",
+                            "{symbol} at {} (from {before}, to {reached}): {} levels, {:?}",
                             rest.sequence,
                             wrong.len(),
                             &wrong[..wrong.len().min(5)]
