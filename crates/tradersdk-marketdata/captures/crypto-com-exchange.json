@@ -33,6 +33,39 @@
         "limit": 50,
         "note": "depth up to 50"
       }
+    },
+    {
+      "market": "swap",
+      "trades": {
+        "url": "https://api.crypto.com/exchange/v1/public/get-trades?instrument_name={symbol}&count=150",
+        "root": "result.data",
+        "shape": "objects",
+        "id": "d",
+        "ts": "t",
+        "ts_unit": "ms",
+        "price": "p",
+        "size": "q",
+        "size_unit": "base",
+        "side": "s",
+        "side_map": {
+          "buy": "buy",
+          "sell": "sell"
+        },
+        "limit": 150
+      },
+      "book": {
+        "url": "https://api.crypto.com/exchange/v1/public/get-book?instrument_name={symbol}&depth=50",
+        "root": "result.data.0",
+        "bids": "bids",
+        "asks": "asks",
+        "level_shape": "arrays",
+        "price": "0",
+        "size": "1",
+        "ts": "t",
+        "ts_unit": "ms",
+        "limit": 50,
+        "note": "depth up to 50"
+      }
     }
   ]
 }

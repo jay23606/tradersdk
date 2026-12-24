@@ -3,6 +3,30 @@
   "markets": [
     {
       "market": "swap",
+      "trades": {
+        "url": "https://api.pacifica.fi/api/v1/trades?symbol={symbol}",
+        "root": "data",
+        "shape": "objects",
+        "ts": "created_at",
+        "ts_unit": "ms",
+        "price": "price",
+        "size": "amount",
+        "size_unit": "base",
+        "side": "side",
+        "side_map": {
+          "open_long": "buy",
+          "close_short": "buy",
+          "open_short": "sell",
+          "close_long": "sell"
+        },
+        "only": {
+          "path": "event_type",
+          "equals": [
+            "fulfill_taker"
+          ]
+        },
+        "note": "every fill has a taker row and one or more maker rows; no trade id"
+      },
       "book": {
         "url": "https://api.pacifica.fi/api/v1/book?symbol={symbol}",
         "root": "data",
@@ -12,8 +36,45 @@
         "price": "p",
         "size": "a",
         "ts": "t",
+        "ts_unit": "ms"
+      }
+    },
+    {
+      "market": "spot",
+      "trades": {
+        "url": "https://api.pacifica.fi/api/v1/trades?symbol={symbol}",
+        "root": "data",
+        "shape": "objects",
+        "ts": "created_at",
         "ts_unit": "ms",
-        "note": "trades endpoint lists every fill twice (fulfill_taker and fulfill_maker rows, opposite sides) with no id, so no trades entry"
+        "price": "price",
+        "size": "amount",
+        "size_unit": "base",
+        "side": "side",
+        "side_map": {
+          "open_long": "buy",
+          "close_short": "buy",
+          "open_short": "sell",
+          "close_long": "sell"
+        },
+        "only": {
+          "path": "event_type",
+          "equals": [
+            "fulfill_taker"
+          ]
+        },
+        "note": "every fill has a taker row and one or more maker rows; no trade id"
+      },
+      "book": {
+        "url": "https://api.pacifica.fi/api/v1/book?symbol={symbol}",
+        "root": "data",
+        "bids": "l.0",
+        "asks": "l.1",
+        "level_shape": "objects",
+        "price": "p",
+        "size": "a",
+        "ts": "t",
+        "ts_unit": "ms"
       }
     }
   ]

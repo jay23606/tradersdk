@@ -45,10 +45,12 @@ for ex in tradersdk_marketdata::builtin_specs() {
 | `base_vol`, `quote_vol` | optional paths, in coins and in the quote currency of the row. Only one given: the other is derived with `last` (`quote = base * last`, `base = quote / last`). Leave out a field in contracts, or in USD for every pair |
 | `inverse` | other volume paths for the inverse contracts of a mixed list: `{"when": {"suffix": ["_USD"]}, "base_vol": "amount24"}`. The path that is left out is derived |
 | `only` | the rows to keep when the list also holds other instruments: `{"path": "contract_type", "equals": ["perpetual_futures"]}`. The rest is left out and not counted in `skipped_rows` |
+| `except` | the rows to leave out, of those that `only` keeps: test pairs, or perpetuals in a spot list, `{"suffix": ["_PERP"]}`. Not counted either |
 | `poll_s` | suggested polling period, default 30 |
 | `note` | free text (quirks, blocks); also allowed at exchange level |
 
-`inverse.when` and `only` take a `path` (default: the symbol) and lists of texts `equals`, `prefix` and `suffix`; one match is enough.
+`inverse.when`, `only` and `except` take a `path` (default: the symbol) and lists of texts `equals`, `prefix`, `suffix` and `contains`; one match is enough.
+When an exchange has one list for spot and perpetuals, the file has two entries with the same `url`. Each entry is a request of its own.
 Paths are dot-separated; a numeric segment indexes an array (`c.0`). Numbers may be JSON numbers or numeric
 strings. An answer with no readable row is an error (the spec does not match the API).
 
@@ -84,8 +86,9 @@ Meaning of the output, the same for every exchange:
 
 * **Side** is the TAKER (aggressor) side: `buy` hit the asks, `sell` hit the bids. `side_map` maps the exchange value,
   `buyer_maker_bool` handles a Binance-style isBuyerMaker bool (true = the taker sold), `side_from_size_sign` a signed size.
-  An unreadable side is `Unknown` (never guessed). `both_sides` is for an exchange that lists every trade twice, as a buy and as a sell
-  with one id (Deepcoin): one row is kept, its side is `Unknown`. Maker-side fields (Bitso, Coinone) are flipped in the map.
+  An unreadable side is `Unknown` (never guessed). `both_sides` is for an exchange that lists every trade twice, as a buy and as a sell:
+  one row is kept, its side is `Unknown`. The two rows are found by `id` (Deepcoin), or by time, price and size when there is no id (GMO Coin).
+  When the rows say which one is the taker, `only` keeps that one, and the side is known (Pacifica). Maker-side fields (Bitso, Coinone) are flipped in the map.
 * **Size** is base units, in trades and in book levels. `size_unit: quote` is divided by the price; with a `contract_size` the size is
   first multiplied by it (an inverse contract of 100 USD). `size_unit: contracts` is multiplied by `contract_size` when the spec has one;
   otherwise the size is kept and `size_unit` of the result (`TradesFetched`, `BookFetched`) is `Contracts`: the caller must flag it and never
@@ -112,14 +115,15 @@ Meaning of the output, the same for every exchange:
 |---|---|
 | `market` | `spot` or `swap`; at least one of `trades` and `book` must be given (some venues have only one side) |
 | `match.ticker_url_contains` | binds the entry to one ticker spec entry when an exchange has several of one kind |
-| `symbol_transform` | comma separated steps on the ticker symbol before it goes into `{symbol}`: `lower`, `upper`, `strip_separators`, `dash_to_underscore`, `underscore_to_dash`, `slash_to_underscore`, `reverse_pair` (THB_USDT becomes USDT_THB). Keep it tiny |
+| `symbol_transform` | comma separated steps on the ticker symbol before it goes into `{symbol}`: `lower`, `upper`, `strip_separators`, `dash_to_underscore`, `underscore_to_dash`, `slash_to_underscore`, `strip_slash`, `reverse_pair` (THB_USDT becomes USDT_THB). Keep it tiny |
 | `trades.url`, `method`, `body`, `headers` | the call; `{symbol}` is percent-encoded in the URL (the slash stays) and raw in body and headers; POST allowed (Hyperliquid) |
 | `trades.root`, `shape` | rows path; `objects` / `arrays` (column indexes) / `map` (entry key via `$key`). A path segment `*` takes the first array or object entry (a key that changes per request, Kraken) |
 | `trades.flatten` | root rows are groups (HTX): path to the real trades inside each |
 | `id`, `ts`, `price`, `size` | field paths; `id` optional |
 | `ts_unit` | `s`, `ms`, `us`, `ns`, `iso` (default `ms`); `iso` takes T or a space, up to 9 fraction digits, Z or an offset, or no zone (then `ts_utc_offset_s`, for example 28800) |
 | `size_unit`, `contract_size`, `size_rules` | see Size above; the same three fields exist in `book`. A rule has `equals`, `prefix` or `suffix` lists for the ticker symbol, a `size_unit` and an optional `contract_size`; the first match wins: `{"suffix": ["-USD-SWAP"], "size_unit": "quote", "contract_size": 10}` |
-| `side`, `side_map`, `buyer_maker_bool`, `side_from_size_sign`, `both_sides` | see Side above; a map key matches numbers and bools as text ("1", "true") |
+| `side`, `side_map`, `buyer_maker_bool`, `side_from_size_sign`, `both_sides` | see Side above; a map key matches numbers and bools as text ("1", "true"). `both_sides` needs either `id` or a side |
+| `trades.only` | the rows to read when the answer also holds others: `{"path": "event_type", "equals": ["fulfill_taker"]}`. The `path` is required |
 | `book.root`, `bids`, `asks` | the side arrays |
 | `book.level_shape` | `arrays` ([price, size, ...]; `price`, `size` are indexes, default "0" and "1"), `objects` (keys), `flat` ([p1, s1, p2, s2, ...]) |
 | `book.bid_price`, `bid_size`, `ask_price`, `ask_size` | rows that carry both sides (Upbit, Bithumb) |

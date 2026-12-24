@@ -11,6 +11,7 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `timestamp_us`, `file::write_atomic` and `file::write_atomic_sync` in the core.
 - `tradersdk-warming`: `Warmer::keep_alive` pings exchanges on a schedule, and `warm_all` pings all of them at the same time. `warm_all_concurrent`, which the documentation named, never existed. (#16)
 - `tradersdk-marketdata`: specs name the inverse contracts of a mixed list (`inverse`), the rows to keep (`only`), the size unit of single symbols (`size_rules`) and lists that show a trade once per side (`both_sides`). `BookFetched` has the `size_unit` of its levels, and `Ticker::quote_derived` marks a quote volume that was made from the price. (#14, #99)
+- `tradersdk-marketdata`: perpetuals of Bitstamp, Crypto.com, Backpack, WhiteBIT, iCrypex, VALR, Bitfinex and GMO Coin (leverage trading), the spot pair of Pacifica, and trades of Pacifica. Specs name the rows to leave out (`except`), match a part of a symbol (`contains`) and pick the trade rows to read (`only`). (#101)
 ### Security
 - `tradersdk-proxy`: the login and the password of a proxy written as a URL no longer get into the log. (#16)
 ### Changed
@@ -32,6 +33,9 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `tradersdk-marketdata`: Delta and Paradex return perpetuals only. Options were in the list too. (#14)
 - `tradersdk-marketdata`: a Deepcoin trade is counted once. Deepcoin lists it as a buy and as a sell. (#99)
 - `tradersdk-marketdata`: the quote volume of BTC and EUR pairs on Crypto.com, CEX.IO and XBO is in the quote currency, not in USD. (#100)
+- `tradersdk-marketdata`: spot lists hold spot pairs only on Bitstamp, Crypto.com, Backpack, WhiteBIT, iCrypex, VALR, Bitfinex and GMO Coin. Perpetuals were in them, and on Bitfinex also funding currencies and paper trading pairs. (#101)
+- `tradersdk-marketdata`: demo and test contracts of Toobit and prediction market tokens of Aster are left out. The top contract of Toobit by volume was a demo one. (#101)
+- `tradersdk-marketdata`: a GMO Coin trade is counted once. GMO Coin lists it as a buy and as a sell. (#101)
 - `tradersdk-warming`: pings go over the connections that orders use. They kept a separate connection open, so an order gained nothing. (#16)
 - `tradersdk-warming`: the circuit breaker blocks requests for its whole open time and again after a failed probe. It let one through after 5 seconds of 30, and all of them after a failed probe. (#16)
 - `tradersdk-monitoring`: an empty snapshot no longer reports that every market was removed. (#16)

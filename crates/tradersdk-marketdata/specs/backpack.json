@@ -10,7 +10,27 @@
       "last": "lastPrice",
       "base_vol": "volume",
       "quote_vol": "quoteVolume",
-      "note": "one list for spot and *_PERP instruments"
+      "except": {
+        "suffix": [
+          "_PERP"
+        ]
+      },
+      "note": "one list for spot and perpetuals (*_PERP)"
+    },
+    {
+      "market": "swap",
+      "url": "https://api.backpack.exchange/api/v1/tickers",
+      "shape": "objects",
+      "symbol": "symbol",
+      "last": "lastPrice",
+      "base_vol": "volume",
+      "quote_vol": "quoteVolume",
+      "only": {
+        "suffix": [
+          "_PERP"
+        ]
+      },
+      "note": "the same list as spot"
     }
   ]
 }

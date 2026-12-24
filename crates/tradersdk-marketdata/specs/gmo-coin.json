@@ -9,7 +9,27 @@
       "symbol": "symbol",
       "last": "last",
       "base_vol": "volume",
-      "note": "spot and leverage symbols in one list"
+      "except": {
+        "suffix": [
+          "_JPY"
+        ]
+      },
+      "note": "one list: BTC is spot against JPY, BTC_JPY is leverage trading"
+    },
+    {
+      "market": "swap",
+      "url": "https://api.coin.z.com/public/v1/ticker",
+      "root": "data",
+      "shape": "objects",
+      "symbol": "symbol",
+      "last": "last",
+      "base_vol": "volume",
+      "only": {
+        "suffix": [
+          "_JPY"
+        ]
+      },
+      "note": "the same list as spot; leverage trading without an expiry date"
     }
   ]
 }

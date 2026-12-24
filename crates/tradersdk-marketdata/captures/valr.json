@@ -28,6 +28,34 @@
         "size": "quantity",
         "note": "full book (capitalised keys); no book time: ts_us is the fetch time"
       }
+    },
+    {
+      "market": "swap",
+      "trades": {
+        "url": "https://api.valr.com/v1/public/{symbol}/trades?limit=100",
+        "shape": "objects",
+        "id": "id",
+        "ts": "tradedAt",
+        "ts_unit": "iso",
+        "price": "price",
+        "size": "quantity",
+        "size_unit": "base",
+        "side": "takerSide",
+        "side_map": {
+          "buy": "buy",
+          "sell": "sell"
+        },
+        "limit": 100
+      },
+      "book": {
+        "url": "https://api.valr.com/v1/public/{symbol}/orderbook",
+        "bids": "Bids",
+        "asks": "Asks",
+        "level_shape": "objects",
+        "price": "price",
+        "size": "quantity",
+        "note": "full book (capitalised keys); no book time: ts_us is the fetch time"
+      }
     }
   ]
 }

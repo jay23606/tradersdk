@@ -9,7 +9,28 @@
       "symbol": "currencyPair",
       "last": "lastTradedPrice",
       "base_vol": "baseVolume",
-      "quote_vol": "quoteVolume"
+      "quote_vol": "quoteVolume",
+      "except": {
+        "suffix": [
+          "PERP"
+        ]
+      },
+      "note": "one list for spot and perpetuals (BTCUSDTPERP)"
+    },
+    {
+      "market": "swap",
+      "url": "https://api.valr.com/v1/public/marketsummary",
+      "shape": "objects",
+      "symbol": "currencyPair",
+      "last": "lastTradedPrice",
+      "base_vol": "baseVolume",
+      "quote_vol": "quoteVolume",
+      "only": {
+        "suffix": [
+          "PERP"
+        ]
+      },
+      "note": "the same list as spot"
     }
   ]
 }

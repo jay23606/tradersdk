@@ -10,7 +10,27 @@
       "last": "last_price",
       "base_vol": "base_volume",
       "quote_vol": "quote_volume",
-      "note": "also includes *_PERP symbols"
+      "except": {
+        "suffix": [
+          "_PERP"
+        ]
+      },
+      "note": "one list for spot and perpetuals (*_PERP)"
+    },
+    {
+      "market": "swap",
+      "url": "https://whitebit.com/api/v4/public/ticker",
+      "shape": "map",
+      "symbol": "$key",
+      "last": "last_price",
+      "base_vol": "base_volume",
+      "quote_vol": "quote_volume",
+      "only": {
+        "suffix": [
+          "_PERP"
+        ]
+      },
+      "note": "the same list as spot"
     }
   ]
 }

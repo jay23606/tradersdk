@@ -26,6 +26,32 @@
         "limit": 100,
         "note": "one array of [price, count, amount]; positive amount = bid, negative = ask; len is 1, 25, 100 or 250; no book time: ts_us is the fetch time"
       }
+    },
+    {
+      "market": "swap",
+      "trades": {
+        "url": "https://api-pub.bitfinex.com/v2/trades/{symbol}/hist?limit=1000",
+        "shape": "arrays",
+        "id": "0",
+        "ts": "1",
+        "ts_unit": "ms",
+        "price": "3",
+        "size": "2",
+        "size_unit": "base",
+        "side_from_size_sign": true,
+        "limit": 1000,
+        "note": "max 10000; amount is signed (positive = taker buy)"
+      },
+      "book": {
+        "url": "https://api-pub.bitfinex.com/v2/book/{symbol}/P0?len=100",
+        "bids": "",
+        "split_by": "sign",
+        "level_shape": "arrays",
+        "price": "0",
+        "size": "2",
+        "limit": 100,
+        "note": "one array of [price, count, amount]; positive amount = bid, negative = ask; len is 1, 25, 100 or 250; no book time: ts_us is the fetch time"
+      }
     }
   ]
 }
