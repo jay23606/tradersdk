@@ -336,8 +336,9 @@ impl GateTrader {
     /// Cancel one order through the request that takes the id in its body.
     async fn cancel_listed(&self, instrument: &Instrument, id: &str) -> ExchangeResult<()> {
         let call = match self.market_type() {
-            MarketType::Spot => Call::post("/spot/cancel_batch_orders")
-                .body(json!([{ "currency_pair": instrument.native, "id": id }])),
+            MarketType::Spot => {
+                Call::post("/spot/cancel_batch_orders").body(json!([spot_cancel(instrument, id)]))
+            }
             MarketType::Swap => Call::post(format!(
                 "/futures/{}/batch_cancel_orders",
                 settle_of(instrument)
@@ -542,6 +543,43 @@ fn contract_order(order: &PreparedOrder) -> ExchangeResult<Value> {
         "reduce_only": order.closes_position(),
         "text": order.client_order_id,
     }))
+}
+
+// What an order request says is built apart from how it is sent: the trade
+// socket of Gate takes the same fields.
+
+/// A change of a spot order.
+fn spot_change(
+    instrument: &Instrument,
+    id: &str,
+    amount: Option<Decimal>,
+    price: Option<Decimal>,
+) -> Value {
+    let mut change = json!({ "order_id": id, "currency_pair": instrument.native });
+    if let Some(amount) = amount {
+        change["amount"] = json!(plain(amount));
+    }
+    if let Some(price) = price {
+        change["price"] = json!(plain(price));
+    }
+    change
+}
+
+/// A change of a contract order, which is named next to these fields.
+fn contract_change(size: Option<Value>, price: Option<Decimal>) -> Value {
+    let mut change = json!({});
+    if let Some(size) = size {
+        change["size"] = size;
+    }
+    if let Some(price) = price {
+        change["price"] = json!(plain(price));
+    }
+    change
+}
+
+/// A spot order to cancel. A contract order is named by its id alone.
+fn spot_cancel(instrument: &Instrument, id: &str) -> Value {
+    json!({ "currency_pair": instrument.native, "id": id })
 }
 
 #[async_trait]
@@ -918,29 +956,23 @@ impl Exchange for GateTrader {
             if size.is_some() && price.is_some() {
                 return refuse("Gate changes the size or the price of a spot order".to_owned());
             }
-            let mut change = json!({ "order_id": value, "currency_pair": instrument.native });
-            if let Some(size) = size {
-                change["amount"] = json!(plain(size));
-            }
-            if let Some(price) = price {
-                change["price"] = json!(plain(price));
-            }
+            let change = spot_change(&instrument, &value, size, price);
             let call = Call::post("/spot/amend_batch_orders").body(json!([change]));
             return one_done(self.api.send(&call).await?);
         }
-        let mut body = json!({});
-        if let Some(size) = size {
+        let size = match size {
             // The new size needs the sign of the order.
-            let row: ContractOrder = self.read_one(&instrument, &value).await?;
-            let side = match row.size.is_sign_negative() {
-                true => OrderSide::Sell,
-                false => OrderSide::Buy,
-            };
-            body["size"] = signed(side, instrument.to_contracts(size));
-        }
-        if let Some(price) = price {
-            body["price"] = json!(plain(price));
-        }
+            Some(size) => {
+                let row: ContractOrder = self.read_one(&instrument, &value).await?;
+                let side = match row.size.is_sign_negative() {
+                    true => OrderSide::Sell,
+                    false => OrderSide::Buy,
+                };
+                Some(signed(side, instrument.to_contracts(size)))
+            }
+            None => None,
+        };
+        let body = contract_change(size, price);
         let path = format!(
             "/futures/{}/orders/{}",
             settle_of(&instrument),

@@ -36,10 +36,7 @@ pub fn on(server: &MockHttp, method: &'static str, rest: &str, answer: Answer) {
 
 /// A refusal of Gate: the HTTP status and the label.
 pub fn refused(status: u16, label: &str) -> Answer {
-    Answer::text(
-        status,
-        &json!({"label": label, "message": "no"}).to_string(),
-    )
+    Answer::text(status, json!({"label": label, "message": "no"}).to_string())
 }
 
 /// The contract account of a settlement coin.
