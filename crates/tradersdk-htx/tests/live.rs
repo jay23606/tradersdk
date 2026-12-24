@@ -49,7 +49,7 @@ const WINDOW: Duration = Duration::from_secs(15);
 
 /// A contract server numbers its books its own way, and its states are not the
 /// ones of another server, so two books cannot be matched state by state. What
-/// they must agree on: a level the other one shows was here within the window,
+/// they must agree on: a price the other one shows was here within the window,
 /// and a level that stayed here all that time is shown by the other one. A lost
 /// change or removal breaks one of the two.
 fn apart(
@@ -60,7 +60,10 @@ fn apart(
 ) -> Option<String> {
     let (&(worst, _), &(last, _)) = (theirs.last()?, theirs.get(theirs.len() * 3 / 4)?);
     for level in theirs {
-        let here = states.iter().any(|state| side(state).contains(level));
+        // By price only: a quantity may live shorter than one server's batch.
+        let here = states
+            .iter()
+            .any(|state| side(state).iter().any(|ours| ours.0 == level.0));
         if !here && at_least_as_good(level.0, last) {
             return Some(format!("{level:?} was never here"));
         }
