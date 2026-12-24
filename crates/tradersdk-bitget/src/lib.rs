@@ -1,6 +1,16 @@
-//! Bitget exchange adapter.
+//! Bitget adapter for tradersdk: a classic account over version 2 of the API,
+//! spot and USDT or USDC perpetuals.
+//!
+//! [`BitgetTrader`] implements [`Exchange`](tradersdk_core::exchange::Exchange),
+//! [`MarketStreamService`] streams public trades and order books.
 
-mod client;
-pub mod models;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
+mod trader;
+mod wire;
 
-pub use client::BitgetTrader;
+pub use market_stream::MarketStreamService;
+pub use trader::BitgetTrader;

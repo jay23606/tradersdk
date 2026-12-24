@@ -1,0 +1,32 @@
+{
+ "code": "00000",
+ "msg": "success",
+ "requestTime": 1798106420677,
+ "data": [
+  {
+   "symbol": "BTCUSDT",
+   "lastPr": "48207.6",
+   "askPr": "48207.5",
+   "bidPr": "48207.4",
+   "bidSz": "0.132",
+   "askSz": "5.62",
+   "high24h": "48343.3",
+   "low24h": "46103.3",
+   "ts": "1798106420677",
+   "change24h": "0.02525",
+   "baseVolume": "48336.6717",
+   "quoteVolume": "2278515211.41273",
+   "usdtVolume": "2278515211.41273",
+   "openUtc": "47035.8",
+   "changeUtc24h": "0.02492",
+   "indexPrice": "48236.0752173913043475",
+   "fundingRate": "0.000046",
+   "holdingAmount": "37625.066200000485",
+   "deliveryStartTime": null,
+   "deliveryTime": null,
+   "deliveryStatus": "",
+   "open24h": "47020.5",
+   "markPrice": "48209.3"
+  }
+ ]
+}

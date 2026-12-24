@@ -50,7 +50,7 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 | Bitfinex | Bitmart | LBank | Phemex |
 | XT | WEEX | Ourbit | |
 
-`testnet: true` works for Binance, Bybit, OKX, Deribit, Hyperliquid and Phemex, and for
+`testnet: true` works for Binance, Bitget, Bybit, OKX, Deribit, Hyperliquid and Phemex, and for
 swaps on BingX and Kraken. Elsewhere `create_trader` returns an error, so an order meant
 for a test never reaches the real market.
 
@@ -107,7 +107,7 @@ pub trait ExchangeTrader: Send + Sync {
 }
 ```
 
-`execute_fast_entry` sets the leverage and opens a position by a market order. On Bybit
+`execute_fast_entry` sets the leverage and opens a position by a market order. On Bybit and Bitget
 the take profit and the stop loss are part of that order. On Binance they are two
 reduce-only orders right after it, and when one of them is refused, `error` of the result
 says why. On Phemex they are set right after it, and a failure to set them is only
@@ -117,9 +117,9 @@ trait below, which refuses what it cannot do.
 
 ## The new trait: `Exchange`
 
-`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance and Bybit have moved. For the others `create_exchange` returns `Unsupported`.
+`ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Adapters move to it one at a time ([open issues](https://github.com/suenot/tradersdk/issues)); an adapter that has moved implements both, so existing code keeps working. Binance, Bitget and Bybit have moved. For the others `create_exchange` returns `Unsupported`.
 
-Orders and account events of both are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [Bybit](https://github.com/suenot/tradersdk/issues/109)): start on the test network, then with small sizes. Public data and live streams are checked on the real exchanges.
+Orders and account events of these adapters are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [Bitget](https://github.com/suenot/tradersdk/issues/115), [Bybit](https://github.com/suenot/tradersdk/issues/109)): start on the test network, then with small sizes. Public data and live streams are checked on the real exchanges. The Bitget adapter needs a classic account, not a unified one.
 
 ```rust
 use tradersdk::exchange::{Amount, Exchange, ExchangeConfig, ExitTrigger, OrderRequest};

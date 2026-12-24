@@ -1,0 +1,31 @@
+{
+ "code": "00000",
+ "msg": "success",
+ "requestTime": 1798106427006,
+ "data": [
+  {
+   "tradeId": "1519934006897688576",
+   "price": "48199.3",
+   "size": "0.0002",
+   "side": "buy",
+   "ts": "1798106426929",
+   "symbol": "BTCUSDT"
+  },
+  {
+   "tradeId": "1519934006683779072",
+   "price": "48197.9",
+   "size": "0.0463",
+   "side": "sell",
+   "ts": "1798106426878",
+   "symbol": "BTCUSDT"
+  },
+  {
+   "tradeId": "1519934006142713856",
+   "price": "48198.0",
+   "size": "0.0153",
+   "side": "buy",
+   "ts": "1798106426749",
+   "symbol": "BTCUSDT"
+  }
+ ]
+}
