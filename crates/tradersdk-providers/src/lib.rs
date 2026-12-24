@@ -146,6 +146,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "bitget")]
         "bitget" => Ok(Arc::new(bitget::BitgetTrader::with_config(config)?)),
 
+        #[cfg(feature = "kucoin")]
+        "kucoin" => Ok(Arc::new(kucoin::KucoinTrader::with_config(config)?)),
+
         name => {
             let market = config.market_type;
             let message = match supported_exchanges().contains(&name) {
