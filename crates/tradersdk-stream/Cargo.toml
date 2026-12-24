@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-stream"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 description = "Stream (stream.marketmaker.cc) as a TraderSDK market data source: the same MarketDataStream interface as a direct exchange connection, with gap marking, book resync, prices and the bill"
 license = "MIT"
