@@ -3,7 +3,7 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0.
+Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0, okx 0.2.0.
 ### Added
 - `create_exchange("bitget", ..)`: spot pairs and perpetuals in USDT and USDC, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. It needs a classic account. Not run on a real account yet: #115. (#29, #30)
 - Bitget: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 500 levels. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#85)
@@ -12,6 +12,8 @@ Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0.
 - Gate: `testnet: true` sends every request to the test network. Before, `create_trader` refused it. (#28)
 - `create_exchange("kucoin", ..)`: spot pairs and perpetual futures in USDT, USDC and coins, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits on spot, leverage, margin mode, position mode and an account stream with orders and fills. Not run on a real account yet: #118. (#32, #33)
 - KuCoin: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. Without keys a spot book starts from the best 100 levels, because KuCoin gives the full one to signed requests only. (#86)
+- `create_exchange("okx", ..)`: spot pairs and linear and inverse perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, leverage, margin mode, position mode and an account stream with orders and fills. The account stream has no trigger orders. Not run on a real account yet: #130. (#23, #24, #25)
+- OKX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#84)
 ### Changed
 - Bitget: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#29)
 - Bitget: an entry is not sent when the leverage cannot be set. (#29)
@@ -26,10 +28,16 @@ Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0.
 - KuCoin: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#32)
 - KuCoin: a cancellation that failed is an error. Before, it was `Ok(false)`. (#32)
 - KuCoin: requests are signed for API keys of version 3. For an older key use `KucoinTrader::with_key_version("2")`. (#34)
+- OKX: sizes are in coins, as the documentation of the trait says. Before, they were sent as a number of contracts. If you converted them yourself, stop doing it. (#23)
+- OKX: a take profit and a stop loss travel with the entry order. Before, both were ignored. (#23)
+- OKX: an entry is not sent when the leverage cannot be set, or when the direction is not one of `long`, `buy`, `short` and `sell`. (#23)
+- OKX: an order size is rounded down to the step of the market, and an order below the minimum is refused before sending. (#23)
+- OKX: orders go over REST until #129 brings them back to the WebSocket. (#23)
 ### Removed
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-gate`: `GateTraderLegacy`, `RestService`, `UserDataService`, `WsTradingService` and the config, helper and model modules. Use `GateTrader` and `MarketStreamService`.
 - `tradersdk-kucoin`: the client module. Use `KucoinTrader` and `MarketStreamService`.
+- `tradersdk-okx`: the client and model modules. Use `OkxTrader` and `MarketStreamService`.
 ### Fixed
 - A position in a contract that the exchange is about to delist can be closed. Before, the order was refused before sending, because the contract no longer trades normally. Orders that open a position in it are still refused. (#124)
 - `LocalBook` takes the updates of an exchange that names the update before each one and leaves holes between the numbers, as Bitget does. Before, it refused all of them, and the book stayed as it was in its first snapshot. (#123)
@@ -56,6 +64,17 @@ Crate versions: bitget 0.2.0, gate 0.2.0, kucoin 0.2.0.
 - KuCoin: Bitcoin futures are found as `XBTUSDTM`, and coins that end with M, such as ATOM, are read correctly. (#33)
 - KuCoin: a missing price is an error. Before, it was zero, and an entry was sized with it. (#33)
 - KuCoin: the futures ticker has the right time and the statistics of the day. (#33)
+- OKX: a size in coins is converted to contracts. Before, 5000 DOGE was sent as 5000 contracts, which is 5,000,000 DOGE. (#23)
+- OKX: a spot market buy names the unit of its size. Before, a size in coins was read as an amount of USDT. (#23)
+- OKX: closing one side of a hedged account closes it. Before, it opened a position on the other side, and an account with one position per market could not trade at all. (#23)
+- OKX: an order whose answer is lost is `OutcomeUnknown` with its client id. Before, it was reported as refused. (#23)
+- OKX: a refused order says why. (#23)
+- OKX: an unknown order is an error. Before, it was a new market buy. The filled size is the whole of it, not the last fill. (#23)
+- OKX: `close_position` closes every position of the market, and a failed request is no longer read as "no position". (#23)
+- OKX: a symbol with another quote than USDT is no longer turned into the USDT market. (#23)
+- OKX: errors are errors. Before, they were read as a zero balance, a zero price or an empty book. (#24)
+- OKX: the volume, the open interest and the order book of a perpetual are in coins, the next funding time is the nearest one, and the balance has every coin with its total and free amount. (#24)
+- OKX: the sign-in message with the key and the passphrase no longer goes to the debug log. (#25)
 
 ## [0.9.1] - 2026-12-24
 ### Fixed
