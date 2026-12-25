@@ -20,6 +20,6 @@ fn every_exchange_has_a_module() {
     #[allow(unused_imports)]
     use tradersdk::exchanges::{
         binance, bingx, bitfinex, bitget, bithumb, bybit, deribit, gate, htx, hyperliquid, kraken,
-        kucoin, lbank, mexc, okx, ourbit, phemex, weex, xt,
+        kucoin, lbank, mexc, okx, ourbit, phemex, upbit, weex, whitebit, xt,
     };
 }

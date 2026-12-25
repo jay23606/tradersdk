@@ -50,6 +50,12 @@ pub use tradersdk_deribit as deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_phemex as phemex;
 
+#[cfg(feature = "upbit")]
+pub use tradersdk_upbit as upbit;
+
+#[cfg(feature = "whitebit")]
+pub use tradersdk_whitebit as whitebit;
+
 #[cfg(feature = "bithumb")]
 pub use tradersdk_bithumb as bithumb;
 
@@ -162,6 +168,13 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
+
+        #[cfg(feature = "upbit")]
+        "upbit" => Ok(Arc::new(upbit::UpbitTrader::with_config(config)?)),
+
+        #[cfg(feature = "whitebit")]
+        "whitebit" => Ok(Arc::new(whitebit::WhitebitTrader::with_config(config)?)),
+
         #[cfg(feature = "bithumb")]
         "bithumb" => Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?)),
 
@@ -205,6 +218,20 @@ fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
         "bingx" | "weex" => market_type == MarketType::Swap,
         _ => false,
     }
+}
+
+/// What the credentials of a trader ask for, for the adapters that are created
+/// from a configuration only.
+#[allow(dead_code)]
+fn config_of(credentials: &ExchangeCredentials, market_type: MarketType) -> ExchangeConfig {
+    let config = ExchangeConfig::new(market_type).testnet(credentials.testnet);
+    if credentials.api_key.is_empty() || credentials.api_secret.is_empty() {
+        return config;
+    }
+    config.credentials(Credentials::new(
+        credentials.api_key.as_str(),
+        credentials.api_secret.as_str(),
+    ))
 }
 
 /// Create a trader instance for the specified exchange.
@@ -378,10 +405,21 @@ pub fn create_trader(
             market_type,
         ))),
 
+        #[cfg(feature = "upbit")]
+        "upbit" => {
+            let config = config_of(&credentials, market_type);
+            Ok(Arc::new(upbit::UpbitTrader::with_config(config)?))
+        }
+
+        #[cfg(feature = "whitebit")]
+        "whitebit" => {
+            let config = config_of(&credentials, market_type);
+            Ok(Arc::new(whitebit::WhitebitTrader::with_config(config)?))
+        }
+
         #[cfg(feature = "bithumb")]
         "bithumb" => {
-            let keys = Credentials::new(credentials.api_key, credentials.api_secret);
-            let config = ExchangeConfig::new(market_type).credentials(keys);
+            let config = config_of(&credentials, market_type);
             Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?))
         }
 
@@ -429,8 +467,6 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "phemex")]
     exchanges.push("phemex");
-    #[cfg(feature = "bithumb")]
-    exchanges.push("bithumb");
 
     #[cfg(feature = "xt")]
     exchanges.push("xt");
@@ -449,6 +485,15 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "ourbit")]
     exchanges.push("ourbit");
+
+    #[cfg(feature = "upbit")]
+    exchanges.push("upbit");
+
+    #[cfg(feature = "whitebit")]
+    exchanges.push("whitebit");
+
+    #[cfg(feature = "bithumb")]
+    exchanges.push("bithumb");
 
     exchanges
 }
@@ -469,22 +514,28 @@ mod tests {
         }
     }
 
+    fn markets_of(name: &str) -> &'static [MarketType] {
+        match name {
+            "upbit" | "bithumb" => &[MarketType::Spot],
+            _ => &[MarketType::Spot, MarketType::Swap],
+        }
+    }
+
     #[test]
     fn exchanges_are_created_by_name() {
-        let create = |name: &str| {
-            // Bithumb has no contracts.
-            let market = match name {
-                "bithumb" => MarketType::Spot,
-                _ => MarketType::Swap,
-            };
-            create_exchange(name, ExchangeConfig::new(market))
-        };
+        let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
         for name in supported_exchanges() {
-            let exchange = create(name).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let exchange = create_exchange(name, ExchangeConfig::new(markets_of(name)[0]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(exchange.name(), name);
         }
         #[cfg(feature = "bybit")]
         assert!(create("Bybit").is_ok());
+        #[cfg(feature = "upbit")]
+        assert_eq!(
+            create("upbit").err().unwrap().kind(),
+            ErrorKind::Unsupported
+        );
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
@@ -495,10 +546,7 @@ mod tests {
         use tradersdk_core::ErrorKind;
         let mut refused = Vec::new();
         for name in supported_exchanges() {
-            for market in [MarketType::Spot, MarketType::Swap] {
-                if name == "bithumb" && market == MarketType::Swap {
-                    continue;
-                }
+            for &market in markets_of(name) {
                 let credentials = ExchangeCredentials::new("key", "secret").with_passphrase("p");
                 assert!(create_trader(name, credentials.clone(), market).is_ok());
                 let Err(error) = create_trader(name, credentials.with_testnet(true), market) else {
@@ -509,7 +557,9 @@ mod tests {
                 refused.push((name, market));
             }
         }
-        for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit"] {
+        #[cfg(feature = "upbit")]
+        assert!(refused.contains(&("upbit", MarketType::Spot)));
+        for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit", "whitebit"] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
             }

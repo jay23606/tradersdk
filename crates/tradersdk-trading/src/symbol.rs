@@ -30,6 +30,9 @@ pub enum Exchange {
     Lbank,
     Weex,
     Ourbit,
+    Upbit,
+    Whitebit,
+    Bithumb,
 }
 
 /// Why a pair has no name on an exchange.
@@ -55,7 +58,7 @@ pub enum FormatError {
 
 impl Exchange {
     /// Every exchange.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::Bybit,
         Self::Binance,
         Self::BingX,
@@ -74,6 +77,9 @@ impl Exchange {
         Self::Lbank,
         Self::Weex,
         Self::Ourbit,
+        Self::Upbit,
+        Self::Whitebit,
+        Self::Bithumb,
     ];
 
     /// The name used in `create_exchange` and in configuration files.
@@ -97,6 +103,9 @@ impl Exchange {
             Exchange::Lbank => "lbank",
             Exchange::Weex => "weex",
             Exchange::Ourbit => "ourbit",
+            Exchange::Upbit => "upbit",
+            Exchange::Whitebit => "whitebit",
+            Exchange::Bithumb => "bithumb",
         }
     }
 
@@ -135,7 +144,8 @@ impl Exchange {
                 format!("{base}{quote}")
             }
             Self::OKX | Self::Kucoin | Self::BingX => format!("{base}-{quote}"),
-            Self::Gate | Self::Deribit => format!("{base}_{quote}"),
+            Self::Upbit | Self::Bithumb => format!("{quote}-{base}"),
+            Self::Gate | Self::Deribit | Self::Whitebit => format!("{base}_{quote}"),
             Self::HTX => format!("{base}{quote}").to_lowercase(),
             Self::Lbank | Self::XT => format!("{base}_{quote}").to_lowercase(),
             Self::Phemex => format!("s{base}{quote}"),
@@ -179,6 +189,9 @@ impl Exchange {
             Self::Kraken => return Err("its perpetuals are quoted in USD"),
             Self::Hyperliquid if quote == "USDC" => base.to_string(),
             Self::Hyperliquid => return Err("its perpetuals are quoted in USDC"),
+            Self::Whitebit if quote == "USDT" => format!("{base}_PERP"),
+            Self::Whitebit => return Err("its perpetuals are quoted in USDT"),
+            Self::Upbit | Self::Bithumb => return Err("it has spot pairs only"),
         })
     }
 
@@ -195,9 +208,10 @@ impl Exchange {
             Self::Deribit => format!("{base}-PERPETUAL"),
             Self::Kraken => format!("PI_{}USD", xbt(base)),
             Self::Phemex => return Err("its names in USD are irregular, see the instrument list"),
-            Self::Bitfinex | Self::Hyperliquid | Self::Lbank | Self::Weex => {
+            Self::Bitfinex | Self::Hyperliquid | Self::Lbank | Self::Weex | Self::Whitebit => {
                 return Err("no perpetual that settles in its coin")
             }
+            Self::Upbit | Self::Bithumb => return Err("it has spot pairs only"),
         })
     }
 }
@@ -377,6 +391,9 @@ mod tests {
                 "ourbit",
                 ["BTCUSDT", "BTCUSDC", "BTC_USDT", "BTC_USDC", "BTC_USD"],
             ),
+            ("upbit", ["USDT-BTC", "USDC-BTC", NONE, NONE, NONE]),
+            ("whitebit", ["BTC_USDT", "BTC_USDC", "BTC_PERP", NONE, NONE]),
+            ("bithumb", ["USDT-BTC", "USDC-BTC", NONE, NONE, NONE]),
         ] {
             let exchange: Exchange = exchange.parse().unwrap();
             let names = [
@@ -399,6 +416,8 @@ mod tests {
         assert_eq!(name(Exchange::Kucoin, "DOGE/USDT:USDT"), "DOGEUSDTM");
         assert_eq!(name(Exchange::Bitfinex, "BTC/USD"), "tBTCUSD");
         assert_eq!(name(Exchange::Bitfinex, "DOGE/USDT"), "tDOGE:UST");
+        assert_eq!(name(Exchange::Upbit, "BTC/KRW"), "KRW-BTC");
+        assert_eq!(name(Exchange::Bithumb, "BTC/KRW"), "KRW-BTC");
     }
 
     #[test]

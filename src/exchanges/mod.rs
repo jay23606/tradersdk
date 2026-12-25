@@ -45,6 +45,12 @@ pub use tradersdk_providers::deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_providers::phemex;
 
+#[cfg(feature = "upbit")]
+pub use tradersdk_providers::upbit;
+
+#[cfg(feature = "whitebit")]
+pub use tradersdk_providers::whitebit;
+
 #[cfg(feature = "bithumb")]
 pub use tradersdk_providers::bithumb;
 

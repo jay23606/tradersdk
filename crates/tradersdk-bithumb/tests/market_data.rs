@@ -137,7 +137,6 @@ fn date_of(mut days: i64) -> (i64, i64, i64) {
     (year, month as i64 + 1, days + 1)
 }
 
-/// Hourly candles up to the one that opens at `2026-12-25T02:00:00` UTC.
 /// Mount hourly candles up to the one that is open now, and say when it opened.
 fn mount_candles(server: &MockHttp, count: i64) -> i64 {
     let last = tradersdk_core::utils::timestamp_ms() / 3_600_000 * 3_600;

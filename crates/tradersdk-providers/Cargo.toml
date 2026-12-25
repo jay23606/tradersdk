@@ -12,7 +12,7 @@ homepage = "https://tradersdk.com"
 default = ["full"]
 
 # All available exchanges
-full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "bithumb"]
+full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "upbit", "whitebit", "bithumb"]
 
 # Individual exchanges (add new exchange crates here)
 bybit = ["dep:tradersdk-bybit"]
@@ -27,13 +27,15 @@ kraken = ["dep:tradersdk-kraken"]
 kucoin = ["dep:tradersdk-kucoin"]
 deribit = ["dep:tradersdk-deribit"]
 phemex = ["dep:tradersdk-phemex"]
-bithumb = ["dep:tradersdk-bithumb"]
 xt = ["dep:tradersdk-xt"]
 htx = ["dep:tradersdk-htx"]
 bitfinex = ["dep:tradersdk-bitfinex"]
 lbank = ["dep:tradersdk-lbank"]
 weex = ["dep:tradersdk-weex"]
 ourbit = ["dep:tradersdk-ourbit"]
+upbit = ["dep:tradersdk-upbit"]
+whitebit = ["dep:tradersdk-whitebit"]
+bithumb = ["dep:tradersdk-bithumb"]
 
 [dependencies]
 tradersdk-core = { path = "../tradersdk-core" }
@@ -49,11 +51,13 @@ tradersdk-kraken = { path = "../tradersdk-kraken", optional = true }
 tradersdk-kucoin = { path = "../tradersdk-kucoin", optional = true }
 tradersdk-deribit = { path = "../tradersdk-deribit", optional = true }
 tradersdk-phemex = { path = "../tradersdk-phemex", optional = true }
-tradersdk-bithumb = { path = "../tradersdk-bithumb", optional = true }
 tradersdk-xt = { path = "../tradersdk-xt", optional = true }
 tradersdk-htx = { path = "../tradersdk-htx", optional = true }
 tradersdk-bitfinex = { path = "../tradersdk-bitfinex", optional = true }
 tradersdk-lbank = { path = "../tradersdk-lbank", optional = true }
 tradersdk-weex = { path = "../tradersdk-weex", optional = true }
 tradersdk-ourbit = { path = "../tradersdk-ourbit", optional = true }
+tradersdk-upbit = { path = "../tradersdk-upbit", optional = true }
+tradersdk-whitebit = { path = "../tradersdk-whitebit", optional = true }
+tradersdk-bithumb = { path = "../tradersdk-bithumb", optional = true }
 anyhow = "1.0"
