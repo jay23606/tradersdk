@@ -45,6 +45,9 @@ pub use tradersdk_providers::deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_providers::phemex;
 
+#[cfg(feature = "bithumb")]
+pub use tradersdk_providers::bithumb;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_providers::xt;
 

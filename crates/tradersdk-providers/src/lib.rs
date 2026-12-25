@@ -50,6 +50,9 @@ pub use tradersdk_deribit as deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_phemex as phemex;
 
+#[cfg(feature = "bithumb")]
+pub use tradersdk_bithumb as bithumb;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_xt as xt;
 
@@ -159,6 +162,8 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
+        #[cfg(feature = "bithumb")]
+        "bithumb" => Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?)),
 
         #[cfg(feature = "kraken")]
         "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
@@ -373,6 +378,13 @@ pub fn create_trader(
             market_type,
         ))),
 
+        #[cfg(feature = "bithumb")]
+        "bithumb" => {
+            let keys = Credentials::new(credentials.api_key, credentials.api_secret);
+            let config = ExchangeConfig::new(market_type).credentials(keys);
+            Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -417,6 +429,8 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "phemex")]
     exchanges.push("phemex");
+    #[cfg(feature = "bithumb")]
+    exchanges.push("bithumb");
 
     #[cfg(feature = "xt")]
     exchanges.push("xt");
@@ -457,7 +471,14 @@ mod tests {
 
     #[test]
     fn exchanges_are_created_by_name() {
-        let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
+        let create = |name: &str| {
+            // Bithumb has no contracts.
+            let market = match name {
+                "bithumb" => MarketType::Spot,
+                _ => MarketType::Swap,
+            };
+            create_exchange(name, ExchangeConfig::new(market))
+        };
         for name in supported_exchanges() {
             let exchange = create(name).unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(exchange.name(), name);
@@ -475,6 +496,9 @@ mod tests {
         let mut refused = Vec::new();
         for name in supported_exchanges() {
             for market in [MarketType::Spot, MarketType::Swap] {
+                if name == "bithumb" && market == MarketType::Swap {
+                    continue;
+                }
                 let credentials = ExchangeCredentials::new("key", "secret").with_passphrase("p");
                 assert!(create_trader(name, credentials.clone(), market).is_ok());
                 let Err(error) = create_trader(name, credentials.with_testnet(true), market) else {
