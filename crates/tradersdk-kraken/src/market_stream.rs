@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::warn;
+use tradersdk_core::exchange::{ExchangeConfig, ExchangeResult};
 use tradersdk_core::models::{
     now_ns, BookUpdate, BookUpdateKind, MarketDataEvent, MarketDataSubscription, MarketType,
     ObservedMarketDataEvent, OrderbookLevel, PublicTrade, StreamObservation, TakerSide,
@@ -86,6 +87,22 @@ impl MarketStreamService {
             url: url.to_owned(),
             silence: SILENCE,
         }
+    }
+
+    /// Stream with these settings. No credentials are needed.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Unsupported`](tradersdk_core::ErrorKind::Unsupported) for the
+    /// test network: there is none.
+    pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        config.choose(NAME, (), None)?;
+        let stream = Self::new(config.testnet, config.market_type);
+        if config.ws_host.is_none() {
+            return Ok(stream);
+        }
+        let url = config.ws_url(stream.get_ws_url());
+        Ok(stream.with_ws_url(url))
     }
 
     /// Connect to another server.

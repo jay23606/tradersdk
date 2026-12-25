@@ -67,3 +67,6 @@ tradersdk-cryptocom = { path = "../tradersdk-cryptocom", optional = true }
 tradersdk-gemini = { path = "../tradersdk-gemini", optional = true }
 tradersdk-bitflyer = { path = "../tradersdk-bitflyer", optional = true }
 anyhow = "1.0"
+
+[dev-dependencies]
+tokio = { version = "1.35", features = ["macros", "rt-multi-thread", "time"] }

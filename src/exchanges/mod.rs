@@ -5,7 +5,7 @@
 pub use tradersdk_providers::ExchangeError;
 pub use tradersdk_providers::ExchangeTrader;
 pub use tradersdk_providers::{
-    create_exchange, create_trader, supported_exchanges, ExchangeCredentials,
+    create_exchange, create_market_stream, create_trader, supported_exchanges, ExchangeCredentials,
 };
 
 // One module for each exchange, behind the feature of the same name.

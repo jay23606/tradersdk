@@ -17,7 +17,7 @@ The core does the work that is the same everywhere: rounding, checks of an order
 | `account.rs` | The private stream, an `AccountFeed` |
 | `market_stream.rs` | `MarketDataStream`, the public stream |
 
-The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its old `new(..) -> Self`. The place for the instruments comes from the config, `config.instrument_cache(NAME)`: adapters and streams made from clones of one config then load the list once. What the adapter keeps besides the list lives in `cache.beside()`, because an adapter that finds the list loaded does not run `load_instruments`. The type implements `Exchange` and **not** `ExchangeTrader`: the core provides the old trait for it. Remove the code that this replaces; do not leave a second client beside the new one. Then add the adapter to `create_exchange` in `tradersdk-providers`.
+The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its old `new(..) -> Self`. The place for the instruments comes from the config, `config.instrument_cache(NAME)`: adapters and streams made from clones of one config then load the list once. What the adapter keeps besides the list lives in `cache.beside()`, because an adapter that finds the list loaded does not run `load_instruments`. The type implements `Exchange` and **not** `ExchangeTrader`: the core provides the old trait for it. Remove the code that this replaces; do not leave a second client beside the new one. Then add the adapter to `create_exchange` in `tradersdk-providers`, and its stream to `create_market_stream`.
 
 ## Rules
 
@@ -88,7 +88,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 **Private stream.** Implement `AccountFeed` and return `run_account_feed(feed, buffer).await`. `open` connects, signs in, subscribes and **waits for the answers**: a refused key is `Authentication`, a refused subscription is `PermissionDenied`. Payments of funding and other rows that are not trades are not fills. A row that cannot be read becomes `Unreadable`; the rows after it still arrive.
 
-**Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot. Subscribe to a symbol that does not exist on the live exchange: some accept it and stay silent, and then the adapter has to compare the symbols with a list first. A stream that needs the list has `with_config` too, keeps an adapter made from the same config, and takes each symbol through `instrument(symbol)`: a market that was listed after the list was loaded is then found.
+**Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot. Subscribe to a symbol that does not exist on the live exchange: some accept it and stay silent, and then the adapter has to compare the symbols with a list first. The stream has `with_config` too, which refuses a test network that does not exist. A stream that needs the list keeps an adapter made from the same config, and takes each symbol through `instrument(symbol)`: a market that was listed after the list was loaded is then found.
 
 **Secrets.** Keys come from `config.require_credentials(NAME)` and are opened with `expose()` only where a request is signed. No request, header or sign-in frame goes to the log.
 

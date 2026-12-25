@@ -162,6 +162,36 @@ async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
 - **Times are in microseconds.**
 - **Clones of one config share the list of instruments.** For several accounts, or for an account and a stream, use `config.clone().credentials(..)` instead of a new config: the list is then loaded once.
 
+## Live trades and order books
+
+`create_market_stream` makes the public stream of an exchange by its name. It needs no key. A subscription takes the name of the symbol on the exchange, which `instrument` gives:
+
+```rust,no_run
+use tradersdk::exchange::ExchangeConfig;
+use tradersdk::models::{MarketDataEvent, MarketDataSubscription};
+use tradersdk::{create_exchange, create_market_stream, MarketType};
+
+async fn watch(name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let config = ExchangeConfig::new(MarketType::Swap);
+    let stream = create_market_stream(name, config.clone())?;
+    let bitcoin = create_exchange(name, config)?.instrument("BTC/USDT:USDT").await?;
+    let wanted = MarketDataSubscription::trades_and_book(&[&bitcoin.native]);
+    let (mut events, _task) = stream.subscribe(wanted, 1024).await?;
+    while let Some(event) = events.recv().await {
+        match event {
+            MarketDataEvent::Trade(trade) => println!("{} x {}", trade.price, trade.quantity),
+            MarketDataEvent::Book(update) => println!("{:?} of the book", update.kind),
+            // The book is out of date until the next snapshot.
+            MarketDataEvent::Gap { .. } => println!("lost a message"),
+            MarketDataEvent::Reconnected { .. } => println!("connected again"),
+        }
+    }
+    Ok(())
+}
+```
+
+A book starts with a `Snapshot`, and changes follow it. `models::LocalBook` puts them together.
+
 ## Workspace
 
 The SDK is a workspace of small crates. Depend on the `tradersdk` facade for everything,
@@ -170,7 +200,7 @@ or pick individual crates to keep your build lean.
 | Crate | Purpose |
 |---|---|
 | `tradersdk-core` | The `Exchange` and `ExchangeTrader` traits, instruments and order checks, shared models, the HTTP and WebSocket clients of the adapters |
-| `tradersdk-providers` | Exchange registry and the factories `create_exchange` and `create_trader` |
+| `tradersdk-providers` | Exchange registry and the factories `create_exchange`, `create_market_stream` and `create_trader` |
 | `tradersdk-<exchange>` | One crate per exchange adapter (24 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
 | `tradersdk-proxy` | Proxy rotation with cooldown, requests on a schedule |
@@ -301,7 +331,7 @@ A test describes the exchange in a `Subject`, written from its documentation, an
 
 ## Adapter test server
 
-`tradersdk-api` runs the read-only calls of an adapter over HTTP: connection, prices, order book, balance, public streams. It works with exchange keys from `config.json`, so it needs an access token, listens on `127.0.0.1` by default and never places orders or changes leverage.
+`tradersdk-api` runs the read-only calls of an adapter over HTTP: connection, prices, order book, balance, and the first trade and the first book of the live stream. It works with exchange keys from `config.json`, so it needs an access token, listens on `127.0.0.1` by default and never places orders or changes leverage.
 
 ```bash
 export TRADERSDK_API_TOKEN="$(openssl rand -hex 32)"
