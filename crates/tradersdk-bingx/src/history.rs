@@ -23,8 +23,11 @@ const SPOT_PAGE: usize = 100;
 const SPOT_HISTORY_MOST: usize = 10_000;
 /// The most candles one answer holds, whatever limit is asked for.
 const CANDLES: usize = 1_000;
-/// Spot candles shorter than a day from before the days `SPOT_CANDLES` keeps.
+/// Spot candles from before the days `SPOT_CANDLES` keeps.
 const SPOT_ARCHIVE: &str = "/openApi/market/his/v1/kline";
+/// The longest candles taken from the archive: those of six hours and more open
+/// at other hours there, and it knows no time zone.
+const ARCHIVED: i64 = 4 * HOUR;
 const SPOT_CANDLES: &str = "/openApi/spot/v2/market/kline";
 /// The answer for a time BingX has no candles of.
 const NO_CANDLES: &str = "100204";
@@ -32,11 +35,15 @@ const NO_CANDLES: &str = "100204";
 pub(crate) fn interval_name(interval: Interval) -> (&'static str, i64) {
     match interval {
         Interval::M1 => ("1m", HOUR / 60),
+        Interval::M3 => ("3m", HOUR / 20),
         Interval::M5 => ("5m", HOUR / 12),
         Interval::M15 => ("15m", HOUR / 4),
         Interval::M30 => ("30m", HOUR / 2),
         Interval::H1 => ("1h", HOUR),
+        Interval::H2 => ("2h", 2 * HOUR),
         Interval::H4 => ("4h", 4 * HOUR),
+        Interval::H6 => ("6h", 6 * HOUR),
+        Interval::H12 => ("12h", 12 * HOUR),
         Interval::D1 => ("1d", DAY),
         Interval::W1 => ("1w", 7 * DAY),
     }
@@ -73,7 +80,8 @@ impl BingxTrader {
             ("limit", limit.to_string()),
         ];
         if path == SPOT_CANDLES {
-            // Without it a spot day opens at 16:00 UTC.
+            // Without it a spot day opens at 16:00 UTC, and candles of 6 and 12
+            // hours at 04:00.
             params.push(("timeZone", "0".to_owned()));
         }
         if let Some(window) = window {
@@ -112,7 +120,7 @@ impl BingxTrader {
             .candles_at(path, instrument, interval, window, limit)
             .await?;
         let (_, length) = interval_name(interval);
-        let Some(window) = window.filter(|_| path == SPOT_CANDLES && length < DAY) else {
+        let Some(window) = window.filter(|_| path == SPOT_CANDLES && length <= ARCHIVED) else {
             return Ok(candles);
         };
         // The call leaves candles out without a word when they are too old for it.

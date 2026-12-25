@@ -45,7 +45,7 @@ pub(crate) fn newest<T>(list: &mut Vec<T>, limit: u32) {
 }
 
 /// Name, length and how far back the exchange keeps them.
-fn intervals(interval: Interval, spot: bool) -> (&'static str, i64, Option<i64>) {
+fn intervals(interval: Interval, spot: bool) -> Option<(&'static str, i64, Option<i64>)> {
     let minute = 60 * SECOND;
     let (name, length, kept) = match interval {
         Interval::M1 => (("1m", "Min1"), minute, Some(31 * DAY)),
@@ -56,8 +56,9 @@ fn intervals(interval: Interval, spot: bool) -> (&'static str, i64, Option<i64>)
         Interval::H4 => (("4h", "Hour4"), 240 * minute, None),
         Interval::D1 => (("1d", "Day1"), DAY, None),
         Interval::W1 => (("1W", "Week1"), 7 * DAY, None),
+        Interval::M3 | Interval::H2 | Interval::H6 | Interval::H12 => return None,
     };
-    (if spot { name.0 } else { name.1 }, length, kept)
+    Some((if spot { name.0 } else { name.1 }, length, kept))
 }
 
 /// Before MEXC opened.
@@ -71,7 +72,8 @@ pub(crate) async fn candles(
     limit: u32,
 ) -> ExchangeResult<Vec<Candle>> {
     let spot = instrument.market_type == MarketType::Spot;
-    let (name, length, kept) = intervals(interval, spot);
+    let (name, length, kept) = intervals(interval, spot)
+        .ok_or_else(|| trader.unsupported(&format!("candles of {interval:?}")))?;
     let most = if spot { SPOT_CANDLES } else { FUTURES_CANDLES };
     let span = length * most;
     let now = now_us();

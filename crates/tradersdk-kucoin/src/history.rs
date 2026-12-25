@@ -61,11 +61,15 @@ fn minutes(interval: Interval) -> i64 {
 fn candle_name(interval: Interval) -> &'static str {
     match interval {
         Interval::M1 => "1min",
+        Interval::M3 => "3min",
         Interval::M5 => "5min",
         Interval::M15 => "15min",
         Interval::M30 => "30min",
         Interval::H1 => "1hour",
+        Interval::H2 => "2hour",
         Interval::H4 => "4hour",
+        Interval::H6 => "6hour",
+        Interval::H12 => "12hour",
         Interval::D1 => "1day",
         Interval::W1 => "1week",
     }
@@ -102,6 +106,9 @@ impl KucoinTrader {
         since_us: Option<i64>,
         limit: usize,
     ) -> ExchangeResult<Vec<Candle>> {
+        if interval == Interval::H6 {
+            return Err(self.unsupported("candles of H6"));
+        }
         let base = format!(
             "/api/v1/kline/query?symbol={}&granularity={}",
             instrument.native,
@@ -289,7 +296,7 @@ impl KucoinTrader {
             Interval::H1 => "1hour",
             Interval::H4 => "4hour",
             Interval::D1 => "1day",
-            Interval::M1 | Interval::W1 => {
+            _ => {
                 return Err(self.unsupported(&format!("open interest every {interval:?}")));
             }
         };

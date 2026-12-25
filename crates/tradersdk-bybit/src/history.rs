@@ -83,11 +83,15 @@ fn first_candle(since_us: i64, interval: Interval) -> i64 {
 fn candle_name(interval: Interval) -> &'static str {
     match interval {
         Interval::M1 => "1",
+        Interval::M3 => "3",
         Interval::M5 => "5",
         Interval::M15 => "15",
         Interval::M30 => "30",
         Interval::H1 => "60",
+        Interval::H2 => "120",
         Interval::H4 => "240",
+        Interval::H6 => "360",
+        Interval::H12 => "720",
         Interval::D1 => "D",
         Interval::W1 => "W",
     }
@@ -204,9 +208,12 @@ impl BybitTrader {
             Interval::M15 => "15min",
             Interval::M30 => "30min",
             Interval::H1 => "1h",
+            Interval::H2 => "2h",
             Interval::H4 => "4h",
             Interval::D1 => "1d",
-            Interval::M1 | Interval::W1 => {
+            // Bybit takes 6h and 12h too, but leaves out the older part of a
+            // page and does not say so.
+            Interval::M1 | Interval::M3 | Interval::H6 | Interval::H12 | Interval::W1 => {
                 return Err(self.unsupported(&format!("open interest every {interval:?}")));
             }
         };

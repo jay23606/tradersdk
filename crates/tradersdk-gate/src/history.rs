@@ -78,11 +78,15 @@ fn first_candle(since_us: i64, interval: Interval) -> i64 {
 fn interval_name(interval: Interval, market: MarketType) -> &'static str {
     match interval {
         Interval::M1 => "1m",
+        Interval::M3 => "3m",
         Interval::M5 => "5m",
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1h",
+        Interval::H2 => "2h",
         Interval::H4 => "4h",
+        Interval::H6 => "6h",
+        Interval::H12 => "12h",
         Interval::D1 => "1d",
         // Both start on Monday. The other market's name means other days or
         // is not taken.
@@ -141,7 +145,9 @@ impl GateTrader {
         let mut found: Vec<Candle> = Vec::new();
         while found.len() < limit as usize && start <= now {
             let size = i64::from((limit - found.len() as u32).min(CANDLES));
-            let end = (start + (size - 1) * step).min(now);
+            // Past the opening of the last candle: a contract's candle that opens
+            // at `to` comes without its trades.
+            let end = (start + size * step - 1).min(now);
             let page: Vec<Candle> = match market {
                 MarketType::Spot => {
                     let call = Call::public("/spot/candlesticks")

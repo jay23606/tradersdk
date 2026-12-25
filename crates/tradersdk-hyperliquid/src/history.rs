@@ -21,17 +21,21 @@ const FILLS_PAGE: usize = 2_000;
 /// Funding is paid every hour.
 const HOUR: Duration = Duration::from_secs(3_600);
 
-fn name(interval: Interval) -> &'static str {
-    match interval {
+fn name(interval: Interval) -> Option<&'static str> {
+    Some(match interval {
         Interval::M1 => "1m",
+        Interval::M3 => "3m",
         Interval::M5 => "5m",
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1h",
+        Interval::H2 => "2h",
         Interval::H4 => "4h",
+        Interval::H12 => "12h",
         Interval::D1 => "1d",
         Interval::W1 => "1w",
-    }
+        Interval::H6 => return None,
+    })
 }
 
 /// The first `limit` rows since a moment, or else the newest.
@@ -60,6 +64,8 @@ impl HyperliquidTrader {
         if limit == 0 {
             return Ok(Vec::new());
         }
+        let name =
+            name(interval).ok_or_else(|| self.unsupported(&format!("candles of {interval:?}")))?;
         let step =
             i64::try_from(interval.to_seconds()).unwrap_or(i64::MAX / CANDLES_KEPT / 1_000) * 1_000;
         let now = timestamp_ms();
@@ -76,7 +82,7 @@ impl HyperliquidTrader {
                 "type": "candleSnapshot",
                 "req": {
                     "coin": instrument.native,
-                    "interval": name(interval),
+                    "interval": name,
                     "startTime": start,
                     "endTime": end,
                 },

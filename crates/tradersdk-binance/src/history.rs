@@ -42,11 +42,15 @@ fn ms_from(time_us: i64) -> i64 {
 fn candle_name(interval: Interval) -> &'static str {
     match interval {
         Interval::M1 => "1m",
+        Interval::M3 => "3m",
         Interval::M5 => "5m",
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1h",
+        Interval::H2 => "2h",
         Interval::H4 => "4h",
+        Interval::H6 => "6h",
+        Interval::H12 => "12h",
         Interval::D1 => "1d",
         Interval::W1 => "1w",
     }
@@ -197,7 +201,7 @@ impl BinanceTrader {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<OpenInterest>> {
-        if matches!(interval, Interval::M1 | Interval::W1) {
+        if matches!(interval, Interval::M1 | Interval::M3 | Interval::W1) {
             return Err(self.unsupported(&format!("open interest every {interval:?}")));
         }
         // With more entries than fit, Binance returns the newest of them.

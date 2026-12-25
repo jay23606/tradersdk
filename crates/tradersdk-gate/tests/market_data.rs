@@ -124,7 +124,8 @@ async fn trades_are_read_oldest_first() {
     assert_eq!(last.ts_us, 1_798_106_384_526_603);
 }
 
-/// Candles of every hour that is asked for, at most 1000 at a time.
+/// Candles of every hour that is asked for, at most 1000 at a time. A contract's
+/// candle that opens at `to` comes without its trades, as from Gate.
 fn serve_candles(server: &MockHttp, rest: &str, spot: bool) {
     server.on_fn("GET", &path(rest), move |request| {
         let (from, to) = (number(request, "from"), number(request, "to"));
@@ -133,6 +134,8 @@ fn serve_candles(server: &MockHttp, rest: &str, spot: bool) {
             .step_by(HOUR as usize)
             .map(|t| match spot {
                 true => json!([t.to_string(), "200", "11", "12", "9", "10", "20", "true"]),
+                false if t == to => json!({"t": t, "v": 0, "o": "10", "h": "10", "l": "10",
+                    "c": "10", "sum": "0"}),
                 false => json!({"t": t, "v": 300, "o": "10", "h": "12", "l": "9", "c": "11",
                     "sum": "3.3"}),
             })
@@ -161,7 +164,7 @@ async fn candles_go_past_a_page_and_are_in_coins() {
             .windows(2)
             .all(|two| two[1].open_us - two[0].open_us == HOUR_US));
         assert_eq!((candles[0].open, candles[0].close), (d("10"), d("11")));
-        assert_eq!(candles[0].volume, d(volume));
+        assert!(candles.iter().all(|candle| candle.volume == d(volume)));
         assert_eq!(server.requests_to("GET", &path(rest)).len(), 3);
 
         let newest = gate.candles(symbol, Interval::H1, None, 10).await.unwrap();

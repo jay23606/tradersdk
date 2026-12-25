@@ -43,11 +43,15 @@ fn now_us() -> i64 {
 fn candle_name(interval: Interval) -> &'static str {
     match interval {
         Interval::M1 => "1min",
+        Interval::M3 => "3min",
         Interval::M5 => "5min",
         Interval::M15 => "15min",
         Interval::M30 => "30min",
         Interval::H1 => "60min",
+        Interval::H2 => "2hour",
         Interval::H4 => "4hour",
+        Interval::H6 => "6hour",
+        Interval::H12 => "12hour",
         Interval::D1 => "1day",
         Interval::W1 => "1week",
     }
@@ -67,9 +71,10 @@ fn first_candle(since_us: i64, interval: Interval) -> i64 {
     let since = (since_us.max(0) + 999_999) / 1_000_000;
     let step = interval.to_seconds() as i64;
     // The days of HTX start at midnight in Hong Kong, which is 16:00 UTC, and
-    // its weeks on Sunday at that hour.
+    // its weeks on Sunday at that hour. Six and twelve hours are counted from
+    // there too.
     let offset = match interval {
-        Interval::D1 => 16 * 3_600,
+        Interval::H6 | Interval::H12 | Interval::D1 => 16 * 3_600,
         Interval::W1 => 3 * 86_400 + 16 * 3_600,
         _ => 0,
     };
@@ -351,13 +356,15 @@ impl HtxTrader {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<OpenInterest>> {
+        let inverse = Venue::of(instrument) == Venue::Inverse;
         let period = match interval {
             Interval::H1 => "60min",
+            Interval::H2 if !inverse => "2hour",
             Interval::H4 => "4hour",
+            Interval::H12 => "12hour",
             Interval::D1 => "1day",
             _ => return Err(self.unsupported(&format!("open interest every {interval:?}"))),
         };
-        let inverse = Venue::of(instrument) == Venue::Inverse;
         // 1 counts contracts, 2 counts coins.
         let (path, amount_type) = match inverse {
             true => ("/swap-api/v1/swap_his_open_interest", "1"),

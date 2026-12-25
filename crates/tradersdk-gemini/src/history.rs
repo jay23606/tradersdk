@@ -14,17 +14,19 @@ use crate::wire::{self, CandleRow, FillRow, Names, OrderRow, TradeRow};
 const PAGE: usize = 500;
 
 /// The name Gemini gives to a candle length.
-fn interval_name(interval: Interval) -> &'static str {
-    match interval {
+fn interval_name(interval: Interval) -> Option<&'static str> {
+    Some(match interval {
         Interval::M1 => "1m",
         Interval::M5 => "5m",
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1hr",
         Interval::H4 => "4hr",
+        Interval::H6 => "6hr",
         Interval::D1 => "1day",
         Interval::W1 => "1w",
-    }
+        Interval::M3 | Interval::H2 | Interval::H12 => return None,
+    })
 }
 
 /// The first `limit` candles from `since_us` on, or the last `limit`, oldest
@@ -70,12 +72,10 @@ impl GeminiTrader {
         if limit == 0 {
             return Ok(Vec::new());
         }
+        let name = interval_name(interval)
+            .ok_or_else(|| self.unsupported(&format!("candles of {interval:?}")))?;
         // Gemini has one answer with a fixed stretch of the newest candles.
-        let path = format!(
-            "/v2/candles/{}/{}",
-            instrument.native.to_lowercase(),
-            interval_name(interval)
-        );
+        let path = format!("/v2/candles/{}/{name}", instrument.native.to_lowercase());
         let rows: Vec<CandleRow> = self.api().get(&path).await?;
         let candles = rows.into_iter().map(wire::candle).collect();
         Ok(choose(candles, since_us, limit as usize))

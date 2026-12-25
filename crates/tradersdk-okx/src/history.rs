@@ -48,12 +48,16 @@ fn wanted(window: Window, page: usize) -> usize {
 fn bar(interval: Interval) -> &'static str {
     match interval {
         Interval::M1 => "1m",
+        Interval::M3 => "3m",
         Interval::M5 => "5m",
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1H",
+        Interval::H2 => "2H",
         Interval::H4 => "4H",
-        // Days and weeks of UTC, not of Hong Kong.
+        // From here on those of UTC, not of Hong Kong.
+        Interval::H6 => "6Hutc",
+        Interval::H12 => "12Hutc",
         Interval::D1 => "1Dutc",
         Interval::W1 => "1Wutc",
     }
@@ -227,8 +231,8 @@ impl OkxTrader {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<OpenInterest>> {
-        if interval == Interval::M1 {
-            return Err(self.unsupported("open interest every minute"));
+        if matches!(interval, Interval::M1 | Interval::M3) {
+            return Err(self.unsupported(&format!("open interest every {interval:?}")));
         }
         let page = |times: String| {
             let query = format!(

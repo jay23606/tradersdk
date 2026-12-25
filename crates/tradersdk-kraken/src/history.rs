@@ -95,17 +95,19 @@ struct Cursor {
     next: Option<String>,
 }
 
-fn resolution(interval: Interval) -> &'static str {
-    match interval {
+fn resolution(interval: Interval) -> Option<&'static str> {
+    Some(match interval {
         Interval::M1 => "1m",
         Interval::M5 => "5m",
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1h",
         Interval::H4 => "4h",
+        Interval::H12 => "12h",
         Interval::D1 => "1d",
         Interval::W1 => "1w",
-    }
+        Interval::M3 | Interval::H2 | Interval::H6 => return None,
+    })
 }
 
 impl KrakenTrader {
@@ -136,6 +138,12 @@ impl KrakenTrader {
         interval: Interval,
         since_us: Option<i64>,
     ) -> ExchangeResult<Vec<Candle>> {
+        if matches!(
+            interval,
+            Interval::M3 | Interval::H2 | Interval::H6 | Interval::H12
+        ) {
+            return Err(self.unsupported(&format!("spot candles of {interval:?}")));
+        }
         let minutes = interval.to_seconds() / 60;
         let query = format!(
             "pair={}&interval={minutes}&assetVersion=1",
@@ -172,11 +180,9 @@ impl KrakenTrader {
         limit: u32,
     ) -> ExchangeResult<Vec<Candle>> {
         let step = interval.to_seconds() as i64;
-        let path = format!(
-            "/api/charts/v1/trade/{}/{}",
-            instrument.native,
-            resolution(interval)
-        );
+        let name = resolution(interval)
+            .ok_or_else(|| self.unsupported(&format!("candles of {interval:?}")))?;
+        let path = format!("/api/charts/v1/trade/{}/{name}", instrument.native);
         let mut from = match since_us {
             Some(since) => since.max(0) / 1_000_000,
             None => (now_s() - step.saturating_mul(i64::from(limit) + 1)).max(0),
@@ -255,6 +261,10 @@ impl KrakenTrader {
     ) -> ExchangeResult<Vec<OpenInterest>> {
         if limit == 0 {
             return Ok(Vec::new());
+        }
+        // The lengths are the same as those of the candles.
+        if resolution(interval).is_none() {
+            return Err(self.unsupported(&format!("open interest every {interval:?}")));
         }
         let step = interval.to_seconds() as i64;
         let path = format!(

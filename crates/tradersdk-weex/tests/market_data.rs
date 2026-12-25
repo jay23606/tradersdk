@@ -279,6 +279,47 @@ async fn candles_are_read_in_pages() {
     assert!(now_ms() - last < 2 * MINUTE_MS, "{last}");
 }
 
+/// WEEX holds the half day from 2025-03-04 12:00 twice, once as it stood halfway.
+#[tokio::test]
+async fn a_candle_the_history_holds_twice_comes_once() {
+    let (server, swap) = weex(MarketType::Swap).await;
+    let open = 1_741_089_600_000i64;
+    let row = |open: i64, close: &str, volume: &str| {
+        json!([
+            open,
+            "83937.9",
+            "100000.3",
+            "81427.1",
+            close,
+            volume,
+            open + DAY_MS / 2,
+            "1",
+            7,
+            "",
+            ""
+        ])
+    };
+    let rows = json!([
+        row(open + DAY_MS / 2, "89778.0", "98802.8892"),
+        row(open, "87246.5", "568548.2458"),
+        row(open, "82772.4", "10449.3808"),
+    ]);
+    server.on("GET", "/capi/v3/market/historyKlines", Answer::json(rows));
+    let candles = swap
+        .candles(SWAP, Interval::H12, Some(open * 1_000), 2)
+        .await;
+    let found: Vec<_> = candles
+        .unwrap()
+        .iter()
+        .map(|c| (c.open_us, c.volume))
+        .collect();
+    let expected = [
+        (open * 1_000, d("568548.2458")),
+        ((open + DAY_MS / 2) * 1_000, d("98802.8892")),
+    ];
+    assert_eq!(found, expected);
+}
+
 /// A funding rate every eight hours of the last 100 days, newest first.
 fn rates(request: &Request) -> Answer {
     let (start, end) = (param(request, "startTime"), param(request, "endTime"));

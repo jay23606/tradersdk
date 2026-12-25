@@ -322,6 +322,34 @@ async fn older_spot_candles_come_from_the_archive() {
     }
 }
 
+/// The archive opens these at other hours, so it would add a second grid.
+#[tokio::test]
+async fn long_spot_candles_leave_the_archive_alone() {
+    let (server, bingx) = bingx(MarketType::Spot).await;
+    let path = "/openApi/spot/v2/market/kline";
+    let now = bingx.server_time_us().await.unwrap() / 1_000;
+    for (interval, hours) in [
+        (Interval::H6, 6),
+        (Interval::H12, 12),
+        (Interval::D1, 24),
+        (Interval::W1, 168),
+    ] {
+        let step = hours * HOUR_MS;
+        let last = now / step * step;
+        server.on_fn("GET", path, move |request: &Request| {
+            assert_eq!(request.field("timeZone").as_deref(), Some("0"));
+            let (start, end) = (number(request, "startTime"), number(request, "endTime"));
+            let opens = (0..20).map(|n| last - n * step);
+            spot_rows(opens.filter(|open| (start..=end).contains(open)).collect())
+        });
+        let since = (last - 50 * step) * 1_000;
+        let candles = bingx.candles(SPOT, interval, Some(since), 100).await;
+        let opens: Vec<i64> = candles.unwrap().iter().map(|c| c.open_us).collect();
+        let expected: Vec<i64> = (0..20).rev().map(|n| (last - n * step) * 1_000).collect();
+        assert_eq!(opens, expected, "{interval:?}");
+    }
+}
+
 /// BingX refuses some of a few calls made at once, with most of its limit left.
 #[tokio::test]
 async fn a_refused_burst_of_reads_holds_no_order_back() {

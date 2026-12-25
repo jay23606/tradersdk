@@ -43,24 +43,30 @@ fn first_candle(since_us: i64, interval: Interval) -> i64 {
     since + (offset - since).rem_euclid(step)
 }
 
-/// Days and weeks are asked for as those of UTC.
-fn candle_name(interval: Interval, swap: bool) -> &'static str {
-    match (interval, swap) {
+/// The names of six hours and longer are those that open by UTC.
+fn candle_name(interval: Interval, swap: bool) -> Option<&'static str> {
+    Some(match (interval, swap) {
         (Interval::M1, true) => "1m",
+        (Interval::M3, true) => "3m",
         (Interval::M5, true) => "5m",
         (Interval::M15, true) => "15m",
         (Interval::M30, true) => "30m",
         (Interval::H1, true) => "1H",
+        (Interval::H2, true) => "2H",
         (Interval::H4, true) => "4H",
         (Interval::M1, false) => "1min",
+        (Interval::M3, false) => "3min",
         (Interval::M5, false) => "5min",
         (Interval::M15, false) => "15min",
         (Interval::M30, false) => "30min",
         (Interval::H1, false) => "1h",
+        (Interval::H2, false) => return None,
         (Interval::H4, false) => "4h",
+        (Interval::H6, _) => "6Hutc",
+        (Interval::H12, _) => "12Hutc",
         (Interval::D1, _) => "1Dutc",
         (Interval::W1, _) => "1Wutc",
-    }
+    })
 }
 
 /// The window as Bitget takes it. `None` when no whole millisecond is inside.
@@ -105,11 +111,9 @@ impl BitgetTrader {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let query = format!(
-            "{}&granularity={}",
-            self.of(instrument),
-            candle_name(interval, self.swap())
-        );
+        let name = candle_name(interval, self.swap())
+            .ok_or_else(|| self.unsupported(&format!("candles of {interval:?}")))?;
+        let query = format!("{}&granularity={name}", self.of(instrument));
         match since_us {
             Some(since) => {
                 self.candles_from(&query, interval, first_candle(since, interval), limit)
