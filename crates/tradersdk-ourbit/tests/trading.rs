@@ -356,6 +356,8 @@ async fn sizes_of_contract_markets_are_in_coins() {
     let ticker = ourbit.ticker(SWAP).await.unwrap();
     assert_eq!(ticker.volume_24h, Some(d("87555.3971")));
     assert_eq!(ticker.mark, Some(d("48235.8")));
+    // The change of the last 24 hours is 0.0248, that of the day in China -0.0226.
+    assert_eq!(ticker.open_24h, Some(d("47070.7")));
     let interest = ourbit.open_interest(SWAP).await.unwrap();
     assert_eq!(interest.quantity, d("94.097"));
     assert!(ourbit

@@ -291,6 +291,9 @@ struct Stats {
     high: Num,
     #[serde(default)]
     low: Num,
+    /// Change in 24 hours, per cent.
+    #[serde(default)]
+    price_change: Num,
     #[serde(default)]
     volume: Num,
     #[serde(default)]
@@ -315,16 +318,20 @@ impl TickerRow {
                 stats.volume_notional.0.or(stats.volume_usd.0),
             ),
         };
+        let last = self.last_price.above_zero();
+        let open = last.zip(stats.price_change.0).and_then(|(last, change)| {
+            instrument.price_before(last, change / Decimal::ONE_HUNDRED)
+        });
         Ticker {
             symbol: instrument.symbol.clone(),
-            last: self.last_price.above_zero(),
+            last,
             bid: self.best_bid_price.above_zero(),
             ask: self.best_ask_price.above_zero(),
             mark: self.mark_price.above_zero(),
             index: self.index_price.above_zero(),
             high_24h: stats.high.above_zero(),
             low_24h: stats.low.above_zero(),
-            open_24h: None,
+            open_24h: open,
             volume_24h: volume,
             turnover_24h: turnover,
             ts_us: self.timestamp.map(us),

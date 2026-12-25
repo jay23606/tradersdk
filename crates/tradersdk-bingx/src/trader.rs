@@ -608,6 +608,20 @@ impl Exchange for BingxTrader {
     }
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        if self.market_type() == MarketType::Spot {
+            return self.best_prices(symbol).await;
+        }
+        let instrument = self.instrument(symbol).await?;
+        let (ticker, premium) =
+            tokio::try_join!(self.best_prices(symbol), self.premium(&instrument))?;
+        Ok(Ticker {
+            mark: premium.mark_price,
+            index: premium.index_price,
+            ..ticker
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let path = match (instrument.market_type, instrument.kind) {
             (MarketType::Spot, _) => "/openApi/spot/v1/ticker/24hr",

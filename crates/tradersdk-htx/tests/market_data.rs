@@ -11,6 +11,9 @@ fn prices(side: &[BookLevel]) -> Vec<rust_decimal::Decimal> {
     side.iter().map(|level| level.price).collect()
 }
 
+/// When the oldest recorded candle opened.
+const FIRST_CANDLE_US: i64 = 1_798_126_560_000_000;
+
 #[tokio::test]
 async fn tickers_are_read() {
     let (_server, spot) = htx(MarketType::Spot).await;
@@ -22,21 +25,64 @@ async fn tickers_are_read() {
         (Some(d("49357.34")), Some(d("49357.35")))
     );
 
-    let (_server, swap) = htx(MarketType::Swap).await;
+    let (server, swap) = htx(MarketType::Swap).await;
     let ticker = swap.ticker(SWAP).await.unwrap();
     assert_eq!(ticker.last, Some(d("49357")));
     assert_eq!(
         (ticker.bid, ticker.ask),
         (Some(d("49351.7")), Some(d("49351.8")))
     );
-    assert_eq!(ticker.high_24h, Some(d("49887.1")));
-    assert_eq!(ticker.volume_24h, Some(d("7195.816")));
-    assert_eq!(ticker.turnover_24h, Some(d("345230291.7724")));
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("49352.6")), Some(d("49380.1")))
+    );
+    // The exchange counts the buyer and the seller: 7195.816 and 345230291.7724.
+    assert_eq!(ticker.volume_24h, Some(d("3597.908")));
+    assert_eq!(ticker.turnover_24h, Some(d("172615145.8862")));
+    // Its own open, high and low are those of a calendar day. The last 24 hours
+    // are read from candles.
+    assert_eq!(
+        (ticker.open_24h, ticker.high_24h, ticker.low_24h),
+        (Some(d("49499.8")), Some(d("49512.9")), Some(d("49334.9")))
+    );
+    let candles = server.requests_to("GET", "/linear-swap-ex/market/history/kline");
+    assert_eq!(candles[0].field("period").as_deref(), Some("5min"));
+    assert_eq!(candles[0].field("size").as_deref(), Some("289"));
 
     let ticker = swap.ticker(INVERSE).await.unwrap();
     assert_eq!(ticker.last, Some(d("49374")));
-    // Coin margined contracts are counted in dollars: 56102 contracts of 100.
-    assert_eq!(ticker.volume_24h, Some(d("5610200")));
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("49371.9")), Some(d("49379.4")))
+    );
+    // Coin margined contracts are counted in dollars: 56102 contracts of 100,
+    // those of the buyers and those of the sellers.
+    assert_eq!(ticker.volume_24h, Some(d("2805100")));
+}
+
+/// HTX counts a contract that changed hands twice, once for each side.
+#[tokio::test]
+async fn contracts_of_trades_and_candles_are_counted_once() {
+    let (server, swap) = htx(MarketType::Swap).await;
+    let trade = |id: i64, direction: &str| {
+        json!({"id": id, "ts": 1_798_126_678_000_i64 + id, "data": [{
+            "id": id, "ts": 1_798_126_678_000_i64 + id, "amount": 132,
+            "price": 49359.8, "direction": direction,
+        }]})
+    };
+    // The third one is no trade and has no side.
+    let rows = json!([trade(3, "cancel"), trade(2, "sell"), trade(1, "buy")]);
+    server.on("GET", "/linear-swap-ex/market/history/trade", ok(rows));
+    let trades = swap.public_trades(SWAP, 10).await.unwrap();
+    let found: Vec<_> = trades.iter().map(|one| (one.quantity, one.side)).collect();
+    let size = d("0.066");
+    assert_eq!(found, [(size, OrderSide::Buy), (size, OrderSide::Sell)]);
+
+    // The exchange counted 7.652 and 377691.4578.
+    let since = Some(FIRST_CANDLE_US);
+    let candles = swap.candles(SWAP, Interval::M1, since, 3).await.unwrap();
+    assert_eq!(candles[1].volume, d("3.826"));
+    assert_eq!(candles[1].turnover, Some(d("188845.7289")));
 }
 
 #[tokio::test]
@@ -80,7 +126,9 @@ async fn the_book_is_asked_whole_and_cut_here() {
 #[tokio::test]
 async fn candles_and_trades_are_oldest_first() {
     let (_server, swap) = htx(MarketType::Swap).await;
-    let candles = swap.candles(SWAP, Interval::M1, None, 2).await.unwrap();
+    let since = Some(FIRST_CANDLE_US);
+    let candles = swap.candles(SWAP, Interval::M1, since, 2).await.unwrap();
+    assert_eq!(candles.len(), 2);
     assert!(candles
         .windows(2)
         .all(|pair| pair[0].open_us < pair[1].open_us));

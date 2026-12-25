@@ -173,6 +173,16 @@ impl CryptocomTrader {
         first(rows, "tickers")
     }
 
+    /// The newest value of a kind, such as the mark price.
+    async fn valuation(&self, native: &str, kind: &str) -> ExchangeResult<Option<Valuation>> {
+        let query = format!(
+            "instrument_name={}&valuation_type={kind}&count=1",
+            percent_encode(native)
+        );
+        let rows: Rows<Valuation> = self.api.public("public/get-valuations", &query).await?;
+        Ok(rows.data.into_iter().next())
+    }
+
     /// One order from one of the two order lists.
     async fn detail(&self, method: &str, id: &OrderId) -> ExchangeResult<OrderRow> {
         let params = named(id, "client_oid");
@@ -440,6 +450,26 @@ impl Exchange for CryptocomTrader {
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
+        let native = &instrument.native;
+        // The index of BTCUSD-PERP is BTCUSD-INDEX.
+        let Some(pair) = native.strip_suffix("-PERP") else {
+            return self.best_prices(symbol).await;
+        };
+        let index = format!("{pair}-INDEX");
+        let (row, mark, index) = tokio::try_join!(
+            self.ticker_row(native),
+            self.valuation(native, "mark_price"),
+            self.valuation(&index, "index_price"),
+        )?;
+        Ok(Ticker {
+            mark: mark.map(|mark| mark.value),
+            index: index.map(|index| index.value),
+            ..row.ticker(&instrument)
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
         let row = self.ticker_row(&instrument.native).await?;
         Ok(row.ticker(&instrument))
     }
@@ -489,12 +519,10 @@ impl Exchange for CryptocomTrader {
     async fn funding_rate(&self, symbol: &str) -> ExchangeResult<FundingRate> {
         self.contracts_only("funding rate")?;
         let instrument = self.instrument(symbol).await?;
-        let query = format!(
-            "instrument_name={}&valuation_type=funding_rate&count=1",
-            percent_encode(&instrument.native)
-        );
-        let rows: Rows<Valuation> = self.api.public("public/get-valuations", &query).await?;
-        let row = first(rows, "funding rates")?;
+        let row = self.valuation(&instrument.native, "funding_rate").await?;
+        let row = row.ok_or_else(|| {
+            ExchangeError::invalid_response(NAME, "an empty list of funding rates")
+        })?;
         Ok(FundingRate {
             symbol: instrument.symbol.clone(),
             rate: row.value,

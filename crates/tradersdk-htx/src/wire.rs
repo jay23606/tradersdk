@@ -70,6 +70,12 @@ pub(crate) fn size(instrument: &Instrument, amount: Decimal) -> Decimal {
     }
 }
 
+/// HTX counts the buyer and the seller of every trade of a contract. Open
+/// interest and the sizes of a book are counted once.
+fn one_side(both: Decimal) -> Decimal {
+    (both / Decimal::TWO).normalize()
+}
+
 fn step(places: u32) -> Decimal {
     Decimal::new(1, places.min(28))
 }
@@ -161,7 +167,7 @@ impl ContractRow {
     }
 }
 
-/// The last 24 hours of an instrument.
+/// The last prices of an instrument and what was traded in 24 hours.
 #[derive(Deserialize)]
 pub(crate) struct TickerRow {
     #[serde(with = "num::dec")]
@@ -188,24 +194,27 @@ pub(crate) struct TickerRow {
 }
 
 impl TickerRow {
+    /// The open, high and low of a contract are left out. HTX sends those of the
+    /// day that started at 16:00 UTC, not of 24 hours.
     pub fn ticker(self, instrument: &Instrument, ts_us: Option<i64>) -> Ticker {
-        let (volume_24h, turnover_24h) = match (instrument.market_type, instrument.kind) {
-            (MarketType::Spot, _) => (self.amount, self.vol),
+        let spot = instrument.market_type == MarketType::Spot;
+        let (volume_24h, turnover_24h) = match instrument.kind {
+            _ if spot => (self.amount, self.vol),
             // Sizes of an inverse contract are in the quote currency.
-            (_, InstrumentKind::Inverse) => {
+            InstrumentKind::Inverse => {
                 let value = self.vol.map(|vol| instrument.from_contracts(vol));
-                (value, value)
+                (value.map(one_side), value.map(one_side))
             }
-            _ => (self.amount, self.trade_turnover),
+            _ => (self.amount.map(one_side), self.trade_turnover.map(one_side)),
         };
         Ticker {
             symbol: instrument.symbol.clone(),
             last: Some(self.close),
             bid: self.bid.map(|level| level.0 .0),
             ask: self.ask.map(|level| level.0 .0),
-            high_24h: self.high,
-            low_24h: self.low,
-            open_24h: self.open,
+            high_24h: self.high.filter(|_| spot),
+            low_24h: self.low.filter(|_| spot),
+            open_24h: self.open.filter(|_| spot),
             volume_24h,
             turnover_24h,
             ts_us,
@@ -274,10 +283,10 @@ impl KlineRow {
         let (volume, turnover) = match (instrument.market_type, instrument.kind) {
             (MarketType::Spot, _) => (self.amount, Some(self.vol)),
             (_, InstrumentKind::Inverse) => {
-                let value = instrument.from_contracts(self.vol);
+                let value = one_side(instrument.from_contracts(self.vol));
                 (value, Some(value))
             }
-            _ => (self.amount, self.trade_turnover),
+            _ => (one_side(self.amount), self.trade_turnover.map(one_side)),
         };
         Candle {
             open_us: self.id,
@@ -289,6 +298,20 @@ impl KlineRow {
             turnover,
         }
     }
+}
+
+/// The mark price of a contract, as a candle.
+#[derive(Deserialize)]
+pub(crate) struct MarkRow {
+    #[serde(with = "num::dec")]
+    pub close: Decimal,
+}
+
+/// The index price of a contract.
+#[derive(Deserialize)]
+pub(crate) struct IndexRow {
+    #[serde(with = "num::dec")]
+    pub index_price: Decimal,
 }
 
 /// Trades of one moment.
@@ -331,12 +354,22 @@ impl TradeRow {
         }
     }
 
+    /// HTX sends some trades of contracts with the direction `cancel`, which its
+    /// reference does not explain. Nobody can tell who the taker was.
+    pub fn has_no_side(&self) -> bool {
+        self.direction == "cancel"
+    }
+
     pub fn trade(&self, instrument: &Instrument) -> ExchangeResult<PublicTrade> {
+        let amount = match instrument.market_type {
+            MarketType::Spot => self.amount,
+            MarketType::Swap => one_side(self.amount),
+        };
         Ok(PublicTrade {
             id: self.id(),
             symbol: instrument.symbol.clone(),
             price: self.price,
-            quantity: size(instrument, self.amount),
+            quantity: size(instrument, amount),
             side: side(&self.direction)?,
             ts_us: self.ts,
         })

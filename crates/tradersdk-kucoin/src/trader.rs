@@ -17,9 +17,9 @@ use crate::account::Feed;
 use crate::api::{Access, Api, Host};
 use crate::config::NAME;
 use crate::wire::{
-    coin, margin_mode, Cancelled, Changed, Contract, ContractStats, Created, DepthRow, FundingNow,
-    FuturesAccount, FuturesOrder, FuturesTicker, Names, Paged, PositionRow, SpotAccount, SpotLevel,
-    SpotOrder, SpotStats, SpotStop, SpotSymbol, TradeRow,
+    coin, margin_mode, one_side, Cancelled, Changed, Contract, ContractStats, Created, DepthRow,
+    FundingNow, FuturesAccount, FuturesOrder, FuturesTicker, Names, Paged, PositionRow,
+    SpotAccount, SpotLevel, SpotOrder, SpotStats, SpotStop, SpotSymbol, TradeRow,
 };
 
 // The settle coins with a futures account of their own.
@@ -183,6 +183,32 @@ impl KucoinTrader {
             MarketType::Spot => Host::Spot,
             MarketType::Swap => Host::Futures,
         }
+    }
+
+    /// The last price and the best bid and ask.
+    async fn best(&self, instrument: &Instrument) -> ExchangeResult<Ticker> {
+        let native = &instrument.native;
+        let no_price = || ExchangeError::invalid_response(NAME, format!("no price for {native}"));
+        let (last, bid, ask, ts_us) = if self.market_type() == MarketType::Spot {
+            let path = format!("/api/v1/market/orderbook/level1?symbol={native}");
+            let level: Option<SpotLevel> = self.public(&path).await?;
+            let level = level.ok_or_else(no_price)?;
+            (level.price, level.best_bid, level.best_ask, level.time)
+        } else {
+            let path = format!("/api/v1/ticker?symbol={native}");
+            let row: Option<FuturesTicker> = self.public(&path).await?;
+            let row = row.ok_or_else(no_price)?;
+            let ts_us = row.ts.map(|ns| ns / 1_000);
+            (row.price, row.best_bid_price, row.best_ask_price, ts_us)
+        };
+        Ok(Ticker {
+            symbol: instrument.symbol.clone(),
+            last: Some(last.ok_or_else(no_price)?),
+            bid,
+            ask,
+            ts_us,
+            ..Ticker::default()
+        })
     }
 
     pub(crate) async fn public<T: serde::de::DeserializeOwned>(
@@ -710,54 +736,46 @@ impl Exchange for KucoinTrader {
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let native = &instrument.native;
-        let no_price = || ExchangeError::invalid_response(NAME, format!("no price for {native}"));
+        let open = |last: Option<Decimal>, change: Option<Decimal>| {
+            last.zip(change).map(|(last, change)| last - change)
+        };
         if self.market_type() == MarketType::Spot {
-            let path = format!("/api/v1/market/orderbook/level1?symbol={native}");
-            let level: Option<SpotLevel> = self.public(&path).await?;
-            let level = level.ok_or_else(no_price)?;
-            let last = level.price.ok_or_else(no_price)?;
             let path = format!("/api/v1/market/stats?symbol={native}");
-            let stats: SpotStats = self.public(&path).await?;
+            let stats = self.public::<SpotStats>(&path);
+            let (best, stats) = tokio::try_join!(self.best(&instrument), stats)?;
             return Ok(Ticker {
-                symbol: instrument.symbol.clone(),
-                last: Some(last),
-                bid: level.best_bid,
-                ask: level.best_ask,
-                mark: None,
-                index: None,
                 high_24h: stats.high,
                 low_24h: stats.low,
-                open_24h: stats.change_price.map(|change| last - change),
-                volume_24h: stats.vol,
-                turnover_24h: stats.vol_value,
-                ts_us: level.time,
+                open_24h: open(best.last, stats.change_price),
+                volume_24h: stats.vol.map(one_side),
+                turnover_24h: stats.vol_value.map(one_side),
+                ..best
             });
         }
-        let path = format!("/api/v1/ticker?symbol={native}");
-        let ticker: Option<FuturesTicker> = self.public(&path).await?;
-        let ticker = ticker.ok_or_else(no_price)?;
-        let last = ticker.price.ok_or_else(no_price)?;
         let path = format!("/api/v1/contracts/{native}");
-        let stats: ContractStats = self.public(&path).await?;
+        let stats = self.public::<ContractStats>(&path);
+        let (best, stats) = tokio::try_join!(self.best(&instrument), stats)?;
+        let volume = stats.volume.map(one_side);
         Ok(Ticker {
-            symbol: instrument.symbol.clone(),
-            last: Some(last),
-            bid: ticker.best_bid_price,
-            ask: ticker.best_ask_price,
             mark: stats.mark_price,
             index: stats.index_price,
             high_24h: stats.high_price,
             low_24h: stats.low_price,
-            open_24h: stats.price_chg.map(|change| last - change),
-            volume_24h: stats.volume,
+            open_24h: open(best.last, stats.price_chg),
+            volume_24h: volume,
             // An inverse contract is one unit of the quote currency, so the
             // size is the value. KuCoin's turnover is in the coin.
             turnover_24h: match instrument.kind {
-                InstrumentKind::Inverse => stats.volume,
-                _ => stats.turnover,
+                InstrumentKind::Inverse => volume,
+                _ => stats.turnover.map(one_side),
             },
-            ts_us: ticker.ts.map(|ns| ns / 1_000),
+            ..best
         })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        self.best(&instrument).await
     }
 
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {

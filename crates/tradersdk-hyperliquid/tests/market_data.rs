@@ -133,7 +133,8 @@ async fn open_interest_is_read_now_and_not_in_the_past() {
     let (_server, hyperliquid) = trader(MarketType::Swap).await;
     let ctx = recorded("meta_ctxs")[1][0].clone();
     let open = hyperliquid.open_interest(SWAP).await.unwrap();
-    assert_eq!(open.quantity, number(&ctx["openInterest"]));
+    // The exchange adds the longs and the shorts.
+    assert_eq!(open.quantity, number(&ctx["openInterest"]) / d("2"));
     let error = hyperliquid
         .open_interest_history(SWAP, Interval::H1, None, 10)
         .await

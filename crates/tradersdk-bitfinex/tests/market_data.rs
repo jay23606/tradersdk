@@ -31,6 +31,17 @@ async fn the_time_of_the_server_is_not_the_local_clock() {
 }
 
 #[tokio::test]
+async fn the_mark_price_of_a_contract_is_in_its_ticker() {
+    let (_server, trader) = bitfinex(MarketType::Swap).await;
+    let ticker = trader.ticker(SWAP).await.unwrap();
+    assert_eq!(ticker.mark, Some("48430.2575".parse().unwrap()));
+    let (server, trader) = bitfinex(MarketType::Spot).await;
+    let ticker = trader.ticker(SPOT).await.unwrap();
+    assert_eq!(ticker.mark, None);
+    assert!(server.requests_to("GET", "/v2/status/deriv").is_empty());
+}
+
+#[tokio::test]
 async fn an_error_body_is_an_error_and_not_data() {
     let (server, trader) = bitfinex(MarketType::Swap).await;
     let ticker = format!("/v2/ticker/{SWAP_NATIVE}");

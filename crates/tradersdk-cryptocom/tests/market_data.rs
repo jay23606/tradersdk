@@ -70,10 +70,19 @@ async fn the_ticker_is_read_in_coins_and_quote() {
         (Some(d("6499.7201")), Some(d("316565320.77")))
     );
     assert_eq!(ticker.ts_us, Some(1_798_164_511_702_000));
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("49572.4")), Some(d("49601.7")))
+    );
+    // The exchange gives the change of the day: 5.19 %.
+    assert_eq!(ticker.open_24h, Some(d("47132.1")));
 
     // The value of the trades is in dollars, not in the quote coin of a pair.
-    let (_server, spot) = common::cryptocom(MarketType::Spot).await;
+    let (server, spot) = common::cryptocom(MarketType::Spot).await;
     let pair = spot.ticker(SPOT).await.unwrap();
+    assert_eq!((pair.mark, pair.index), (None, None));
+    let asked = server.requests_to("GET", &path("public/get-valuations"));
+    assert!(asked.is_empty(), "a pair has no mark price: {asked:?}");
     assert_eq!(pair.volume_24h, Some(d("1069.2516")));
     assert_eq!(pair.turnover_24h, None);
 

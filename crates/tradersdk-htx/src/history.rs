@@ -53,6 +53,15 @@ fn candle_name(interval: Interval) -> &'static str {
     }
 }
 
+/// Where the candles of an instrument are, and the name of its parameter.
+fn candle_path(instrument: &Instrument) -> (&'static str, &'static str) {
+    match Venue::of(instrument) {
+        Venue::Spot => ("/market/history/kline", "symbol"),
+        Venue::Linear => ("/linear-swap-ex/market/history/kline", "contract_code"),
+        Venue::Inverse => ("/swap-ex/market/history/kline", "contract_code"),
+    }
+}
+
 /// Start of the first candle that opens at a moment or after it, in seconds.
 fn first_candle(since_us: i64, interval: Interval) -> i64 {
     let since = (since_us.max(0) + 999_999) / 1_000_000;
@@ -131,6 +140,26 @@ impl HtxTrader {
         }
     }
 
+    /// The last 24 hours as one candle, exact to five minutes. HTX has a candle
+    /// for every five minutes, with trades or without.
+    pub(crate) async fn last_day(&self, instrument: &Instrument) -> ExchangeResult<Option<Candle>> {
+        let (path, key) = candle_path(instrument);
+        let params = [
+            (key, instrument.native.clone()),
+            ("period", candle_name(Interval::M5).to_owned()),
+            // A day, and the five minutes that are still running.
+            ("size", "289".to_owned()),
+        ];
+        let answer: Data<Vec<KlineRow>> = self.api().get(Access::Public, path, &params).await?;
+        let mut candles: Vec<Candle> = answer
+            .data
+            .iter()
+            .map(|row| row.candle(instrument))
+            .collect();
+        candles.sort_by_key(|candle| candle.open_us);
+        Ok(Candle::join(&candles))
+    }
+
     pub(crate) async fn read_candles(
         &self,
         instrument: &Instrument,
@@ -141,11 +170,7 @@ impl HtxTrader {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let (path, key) = match Venue::of(instrument) {
-            Venue::Spot => ("/market/history/kline", "symbol"),
-            Venue::Linear => ("/linear-swap-ex/market/history/kline", "contract_code"),
-            Venue::Inverse => ("/swap-ex/market/history/kline", "contract_code"),
-        };
+        let (path, key) = candle_path(instrument);
         let scope = vec![
             (key, instrument.native.clone()),
             ("period", candle_name(interval).to_string()),

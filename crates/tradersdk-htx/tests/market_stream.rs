@@ -215,14 +215,19 @@ async fn a_refused_new_start_of_a_book_connects_again() {
 async fn trades_are_in_coins_and_in_dollars_on_coin_contracts() {
     for (market, symbol, native, amount, wanted) in [
         (MarketType::Spot, SPOT, "btcusdt", 0.5, 0.5),
-        (MarketType::Swap, SWAP, "BTC-USDT", 50.0, 0.05),
-        (MarketType::Swap, INVERSE, "BTC-USD", 3.0, 300.0),
+        // Contracts of 0.001 coins and of 100 dollars, counted on both sides.
+        (MarketType::Swap, SWAP, "BTC-USDT", 50.0, 0.025),
+        (MarketType::Swap, INVERSE, "BTC-USD", 4.0, 200.0),
     ] {
         let (_server, ws, mut events) = stream(market, symbol, true).await;
         ws.until("subscribed", |ws| requests(ws, "sub") >= 2).await;
         ws.push(json!({
             "ch": format!("market.{native}.trade.detail"), "ts": 1_798_126_002_000_i64,
+            // A cancelled one comes in between and is no trade.
             "tick": {"data": [{
+                "id": 30, "tradeId": 30, "amount": 8, "price": 46999,
+                "direction": "cancel", "ts": 1_798_126_002_000_i64,
+            }, {
                 "id": 31, "tradeId": 31, "amount": amount, "price": 47000,
                 "direction": "sell", "ts": 1_798_126_002_000_i64,
             }]},

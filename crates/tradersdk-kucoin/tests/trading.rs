@@ -423,12 +423,24 @@ async fn no_price_is_an_error_and_nothing_is_entered() {
 }
 
 #[tokio::test]
+async fn the_spot_volume_of_a_day_counts_a_trade_once() {
+    let (server, trader) = spot().await;
+    let ticker = trader.ticker(SPOT).await.unwrap();
+    // The exchange counts the buyer and the seller: 1200.5 and 58000000.
+    assert_eq!(ticker.volume_24h, Some(dec("600.25")));
+    assert_eq!(ticker.turnover_24h, Some(dec("29000000")));
+    assert_eq!(ticker.open_24h, Some(dec("48000")));
+    assert!(server.unexpected().is_empty());
+}
+
+#[tokio::test]
 async fn the_futures_ticker_has_time_and_statistics() {
     let (server, trader) = swap().await;
     let ticker = trader.ticker(SWAP).await.unwrap();
     assert_eq!(ticker.ts_us, Some(1_798_106_618_957_000));
     assert_eq!(ticker.mark, Some(dec("48329.7")));
-    assert_eq!(ticker.volume_24h, Some(dec("4708.2")));
+    // The exchange counts the buyer and the seller: 4708.2.
+    assert_eq!(ticker.volume_24h, Some(dec("2354.1")));
     // Contracts of 0.001 coins.
     let interest = trader.open_interest(SWAP).await.unwrap();
     assert_eq!(interest.quantity, dec("14677.824"));
@@ -605,6 +617,6 @@ async fn an_inverse_turnover_is_in_the_quote_currency() {
         ),
     );
     let ticker = trader.ticker("BTC/USD:BTC").await.unwrap();
-    assert_eq!(ticker.volume_24h, Some(dec("3817270")));
-    assert_eq!(ticker.turnover_24h, Some(dec("3817270")));
+    assert_eq!(ticker.volume_24h, Some(dec("1908635")));
+    assert_eq!(ticker.turnover_24h, Some(dec("1908635")));
 }

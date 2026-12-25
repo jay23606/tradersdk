@@ -55,9 +55,11 @@ async fn a_contract_ticker_is_in_coins() {
     assert_eq!(ticker.bid, Some(d("48228.3")));
     assert_eq!(ticker.volume_24h, Some(d("64815")));
     assert_eq!(ticker.turnover_24h, Some(d("3059110447")));
+    // The exchange gives the change of the day: 1194.6.
+    assert_eq!(ticker.open_24h, Some(d("47027.9")));
     let interest = gate.open_interest(SWAP).await.unwrap();
-    // 867400186 contracts of 0.0001 BTC.
-    assert_eq!(interest.quantity, d("86740.0186"));
+    // 867400186 contracts of 0.0001 BTC, the longs and the shorts together.
+    assert_eq!(interest.quantity, d("43370.0093"));
     let funding = gate.funding_rate(SWAP).await;
     assert!(
         funding.is_err(),
@@ -190,8 +192,9 @@ async fn open_interest_of_the_past_is_read_forward() {
     assert_eq!(newest.len(), 10);
     assert!(newest.iter().all(|row| row.ts_us.is_some()));
     assert!(newest[9].ts_us > Some((now() - 2 * HOUR) * 1_000_000));
-    assert_eq!(newest[0].quantity, d("2"));
-    assert_eq!(newest[0].value, Some(d("96000.5")));
+    // Here too the longs and the shorts are counted together.
+    assert_eq!(newest[0].quantity, d("1"));
+    assert_eq!(newest[0].value, Some(d("48000.25")));
 
     let since = (now() - 1_500 * HOUR) * 1_000_000;
     let found = gate

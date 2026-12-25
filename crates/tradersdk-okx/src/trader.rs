@@ -16,8 +16,8 @@ use crate::api::{Access, Api, Outcome};
 use crate::config::NAME;
 use crate::history::{Listing, ALGO_KINDS};
 use crate::wire::{
-    Accepted, AccountConfig, AlgoRow, Depth, FundingRow, InterestRow, Listed, OrderRow,
-    PositionRow, ServerTime, TickerRow, TradeRow, Wallet, ALGO,
+    Accepted, AccountConfig, AlgoRow, Depth, FundingRow, IndexRow, InterestRow, Listed, MarkRow,
+    OrderRow, PositionRow, ServerTime, TickerRow, TradeRow, Wallet, ALGO,
 };
 
 /// Most entries of one request that cancels orders, and algo orders.
@@ -614,6 +614,31 @@ impl Exchange for OkxTrader {
     }
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        if instrument.market_type == MarketType::Spot {
+            return self.best_prices(symbol).await;
+        }
+        let native = &instrument.native;
+        // The index of BTC-USDT-SWAP is BTC-USDT.
+        let pair = native.strip_suffix("-SWAP").unwrap_or(native);
+        let mark = format!("instType=SWAP&instId={native}");
+        let index = format!("instId={pair}");
+        let public = Access::Public;
+        let (ticker, mark, index) = tokio::try_join!(
+            self.best_prices(symbol),
+            self.api
+                .get::<MarkRow>(public, "/api/v5/public/mark-price", &mark),
+            self.api
+                .get::<IndexRow>(public, "/api/v5/market/index-tickers", &index),
+        )?;
+        Ok(Ticker {
+            mark: MarkRow::mark(&mark),
+            index: IndexRow::index(&index),
+            ..ticker
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let query = format!("instId={}", instrument.native);
         let path = "/api/v5/market/ticker";

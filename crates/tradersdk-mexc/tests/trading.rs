@@ -332,6 +332,8 @@ async fn sizes_of_contract_markets_are_in_coins() {
     let ticker = mexc.ticker(SWAP).await.unwrap();
     assert_eq!(ticker.volume_24h, Some(d("71338.0808")));
     assert_eq!(ticker.mark, Some(d("49321.6")));
+    // The change of the last 24 hours is 0.0589, that of the day in China 0.057.
+    assert_eq!(ticker.open_24h, Some(d("46577")));
     let interest = mexc.open_interest(SWAP).await.unwrap();
     assert_eq!(interest.quantity, d("90977.6497"));
     assert!(mexc

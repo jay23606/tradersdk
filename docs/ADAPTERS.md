@@ -27,6 +27,15 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 **Units.** The public size is in base coins, for inverse contracts in the quote currency. If the exchange counts contracts, send `order.contracts()` and convert each size that comes back with `from_contracts`: orders, positions, fills, books, trades, candles, open interest.
 
+**Volumes and open interest are counted once.** Some exchanges add the buyer and the seller, or the longs and the shorts, on spot too. The number is then twice the real one, and nothing in the answer says so. Two checks show it. Add up the candles of 24 hours and compare them with the volume of the ticker. Look at many trades and at the open interest of many contracts, all counted in contracts: when not a single number is odd, both sides are in it.
+
+**Ticker.**
+
+- `open_24h`, `high_24h`, `low_24h` and the volumes cover the last 24 hours. Compare them with candles: HTX sends an open, high and low of a calendar day, and WEEX covers a longer time for some pairs. Numbers of another time are not passed on. Work them out from candles (`Candle::join`) or leave them `None`.
+- When the exchange gives the change of 24 hours and not the price before it, use `Instrument::price_before`.
+- `mark` and `index` of a contract are set when the exchange has them, also when this takes another request.
+- `best_prices` takes one request, because a market order waits for it. An adapter whose ticker needs more than one has its own; it may leave out everything but the bid and the ask.
+
 **Orders.**
 
 - `order_rules()` says what the exchange takes. The core checks an order against it, rounds it and refuses what does not fit; `submit_order` gets a `PreparedOrder` and sends all of it. A field that you cannot send is an error, never left out.
@@ -69,6 +78,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - Without `since_us`: the newest `limit` entries of the period that the exchange looks back by default.
 - An order, position or fill that cannot be read is an error. A missing one is money that nobody watches.
 - When a list exists by settlement coin or kind of order only, ask for each and join them.
+- A row of public trades that is no trade is left out. HTX sends cancelled trades with the direction `cancel` among the others, and one such row must not make the whole answer fail.
 
 **Packed messages.** When the exchange sends its text as gzip or deflate, give the connection `WsConfig::packed`. The messages then arrive as `Frame::Text`, on the order connection too.
 
@@ -85,7 +95,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - `place_order` rounds the size down and never up. Below the minimum it is an error before sending. A limit price goes to the passive side, a trigger price to the nearest tick.
 - `open_position` checks the order first, then sets the leverage, and stops if that fails. On a hedged account it names the side. An adapter without `SetLeverage` says that the exchange has no such setting: the leverage is then only in the size of the order. An exchange that has the setting must have the call.
 - `close_position` closes both sides of a hedged account with reduce-only orders, in parts of the largest market size. Where `OrderRules::reduce_only` is `false`, it is `Unsupported`: a plain order could open the opposite position.
-- A size in coins on a spot market that buys by value only is converted at the best price.
+- A size in coins on a spot market that buys by value only is converted at the best price. Market orders and entries take their price from `best_prices`.
 - `GTX` is `PostOnly`. A trailing stop is `Unsupported`.
 - The instrument list is an hour old at most. An unknown symbol is looked up again every 10 seconds at most.
 - Reads are repeated twice after network errors and signed again each time. Requests of one host share the limit from `RateLimit`. An order goes ahead of the reads: it borrows from the limit when they have used it up. One `HttpClient` for an account is enough, reads need none of their own.

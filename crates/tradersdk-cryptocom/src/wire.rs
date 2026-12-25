@@ -155,6 +155,9 @@ pub(crate) struct TickerRow {
     high: Option<Decimal>,
     #[serde(default, rename = "l", with = "num::dec_opt")]
     low: Option<Decimal>,
+    /// Change in 24 hours, as a share.
+    #[serde(default, rename = "c", with = "num::dec_opt")]
+    change: Option<Decimal>,
     #[serde(default, rename = "v", with = "num::dec_opt")]
     volume: Option<Decimal>,
     #[serde(default, rename = "vv", with = "num::dec_opt")]
@@ -178,7 +181,10 @@ impl TickerRow {
             index: None,
             high_24h: self.high,
             low_24h: self.low,
-            open_24h: None,
+            open_24h: self
+                .last
+                .zip(self.change)
+                .and_then(|(last, change)| instrument.price_before(last, change)),
             volume_24h: self.volume,
             turnover_24h: self.turnover.filter(|_| instrument.quote == "USD"),
             ts_us: self.ts_us,

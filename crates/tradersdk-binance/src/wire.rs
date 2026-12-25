@@ -221,6 +221,17 @@ pub(crate) struct TopRow {
     ask_price: Option<Decimal>,
 }
 
+impl TopRow {
+    pub fn ticker(self, symbol: String) -> Ticker {
+        Ticker {
+            symbol,
+            bid: positive(self.bid_price),
+            ask: positive(self.ask_price),
+            ..Ticker::default()
+        }
+    }
+}
+
 impl DayRow {
     /// `contract` holds what a contract has in other answers.
     pub fn ticker(self, symbol: String, contract: Option<(TopRow, MarkRow)>) -> Ticker {

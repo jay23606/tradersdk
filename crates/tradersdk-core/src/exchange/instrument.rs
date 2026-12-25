@@ -276,6 +276,17 @@ impl Instrument {
         (qty - qty % self.qty_step).normalize()
     }
 
+    /// The price before a change, given as a share: 0.05 is a rise of 5%.
+    /// Rounded to the closer price step.
+    pub fn price_before(&self, now: Decimal, change: Decimal) -> Option<Decimal> {
+        let factor = Decimal::ONE + change;
+        if now <= Decimal::ZERO || factor <= Decimal::ZERO {
+            return None;
+        }
+        let before = now.checked_div(factor)?;
+        Some(self.nearest_price(before))
+    }
+
     /// Round the price of a limit order so that it is never worse than asked:
     /// a buy goes down, a sell goes up.
     pub fn round_price(&self, price: Decimal, side: OrderSide) -> Decimal {
@@ -509,6 +520,19 @@ mod tests {
         assert_eq!(plain(pair.nearest_price(d("1.08"))), "1.1");
         assert_eq!(plain(pair.nearest_price(d("1.07"))), "1.05");
         assert_eq!(plain(pair.round_price(d("1.10"), OrderSide::Buy)), "1.1");
+    }
+
+    #[test]
+    fn the_price_before_a_change() {
+        let pair = Instrument::spot("X", "X", "USDT").with_tick(d("0.05"));
+        let before = |now, change| pair.price_before(d(now), d(change)).map(plain);
+        assert_eq!(before("105", "0.05").as_deref(), Some("100"));
+        assert_eq!(before("80", "-0.2").as_deref(), Some("100"));
+        assert_eq!(before("100", "0").as_deref(), Some("100"));
+        // 100 / 1.0333 = 96.777...
+        assert_eq!(before("100", "0.0333").as_deref(), Some("96.8"));
+        assert_eq!(before("100", "-1"), None);
+        assert_eq!(before("0", "0.05"), None);
     }
 
     #[test]

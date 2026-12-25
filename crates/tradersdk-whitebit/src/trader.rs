@@ -437,6 +437,12 @@ impl Exchange for WhitebitTrader {
         Ok(row.ticker(instrument.symbol.clone(), contract.as_ref()))
     }
 
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let row = self.ticker_row(&instrument).await?;
+        Ok(row.ticker(instrument.symbol.clone(), None))
+    }
+
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
         let instrument = self.instrument(symbol).await?;
         let path = format!(

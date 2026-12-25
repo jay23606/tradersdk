@@ -185,6 +185,32 @@ impl TickerRow {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MarkRow {
+    #[serde(default, with = "num::dec_opt")]
+    mark_px: Option<Decimal>,
+}
+
+impl MarkRow {
+    pub fn mark(rows: &[Self]) -> Option<Decimal> {
+        price(rows.first()?.mark_px)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IndexRow {
+    #[serde(default, with = "num::dec_opt")]
+    idx_px: Option<Decimal>,
+}
+
+impl IndexRow {
+    pub fn index(rows: &[Self]) -> Option<Decimal> {
+        price(rows.first()?.idx_px)
+    }
+}
+
+#[derive(Deserialize)]
 pub(crate) struct Depth {
     asks: Vec<Vec<String>>,
     bids: Vec<Vec<String>>,

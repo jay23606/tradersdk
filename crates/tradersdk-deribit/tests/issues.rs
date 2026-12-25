@@ -35,6 +35,19 @@ fn orders_sent(server: &MockHttp) -> Vec<Value> {
     requests.iter().map(sent).collect()
 }
 
+/// The exchange gives the change of the day in percent: 2.9902 and 3.0434.
+#[tokio::test]
+async fn the_open_of_the_day_comes_from_its_change() {
+    let (server, deribit) = deribit(MarketType::Swap).await;
+    let ticker = deribit.ticker(INVERSE).await.unwrap();
+    assert_eq!(ticker.last, Some(d("48415")));
+    assert_eq!(ticker.open_24h, Some(d("47009.5")));
+    mount(&server, "ticker_linear");
+    let ticker = deribit.ticker(LINEAR).await.unwrap();
+    assert_eq!(ticker.last, Some(d("48437.5")));
+    assert_eq!(ticker.open_24h, Some(d("47006.9")));
+}
+
 #[tokio::test]
 async fn sizes_are_dollars_on_inverse_and_coins_on_linear_contracts() {
     let (_server, deribit) = deribit(MarketType::Swap).await;

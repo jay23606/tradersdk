@@ -510,6 +510,19 @@ impl Exchange for HyperliquidTrader {
         })
     }
 
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let book = self.depth(&instrument).await?;
+        let [bids, asks] = book.levels;
+        Ok(Ticker {
+            symbol: instrument.symbol.clone(),
+            bid: bids.first().map(|level| level.px),
+            ask: asks.first().map(|level| level.px),
+            ts_us: Some(us(book.time)),
+            ..Ticker::default()
+        })
+    }
+
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
         let instrument = self.instrument(symbol).await?;
         let book = self.depth(&instrument).await?;
@@ -589,9 +602,11 @@ impl Exchange for HyperliquidTrader {
         self.contracts_only("open interest")?;
         let instrument = self.instrument(symbol).await?;
         let context = self.context(&instrument).await?;
-        let quantity = context
+        // The exchange adds up the long and the short positions.
+        let both = context
             .open_interest
             .ok_or_else(|| ExchangeError::invalid_response(NAME, "no open interest"))?;
+        let quantity = (both / Decimal::TWO).normalize();
         Ok(OpenInterest {
             symbol: instrument.symbol.clone(),
             quantity,

@@ -103,6 +103,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         an_edited_order_can_be_cancelled
         statuses_are_understood
         reads_survive_a_bad_moment
+        the_best_prices_take_one_request
         requests_are_signed
         a_private_call_needs_a_key
         the_test_environment_is_not_the_real_market
@@ -843,6 +844,34 @@ async fn reads_survive_a_bad_moment(subject: Case<'_>) -> Outcome {
     ensure(error.to_string().len() < 600, || {
         "the error carries the whole page".into()
     })
+}
+
+/// A market order that needs a price waits for them.
+async fn the_best_prices_take_one_request(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    if !stand.exchange.capabilities().has(Capability::Ticker) {
+        return Ok(());
+    }
+    let before = stand.server.requests().len();
+    let prices = stand
+        .exchange
+        .best_prices(subject.symbol)
+        .await
+        .map_err(|error| format!("no best prices: {error}"))?;
+    let requests = stand.server.requests();
+    let paths: Vec<&str> = requests[before..]
+        .iter()
+        .map(|request| request.path.as_str())
+        .collect();
+    ensure(paths.len() == 1, || {
+        format!("the best prices took {} requests: {paths:?}", paths.len())
+    })?;
+    for side in [OrderSide::Buy, OrderSide::Sell] {
+        ensure(prices.price_for(side).is_some(), || {
+            format!("the best prices have none to {side:?} at: {prices:?}")
+        })?;
+    }
+    Ok(())
 }
 
 async fn requests_are_signed(subject: Case<'_>) -> Outcome {

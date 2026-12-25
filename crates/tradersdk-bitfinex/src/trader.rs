@@ -234,6 +234,19 @@ impl Exchange for BitfinexTrader {
     }
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        if self.market_type() == MarketType::Spot {
+            return self.best_prices(symbol).await;
+        }
+        let instrument = self.instrument(symbol).await?;
+        let (ticker, status) =
+            tokio::try_join!(self.best_prices(symbol), self.status(&instrument))?;
+        Ok(Ticker {
+            mark: wire::mark_price(&status),
+            ..ticker
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let path = format!("ticker/{}", instrument.native);
         let answer = self.api.get(&path, 1).await?;

@@ -258,6 +258,12 @@ pub(crate) struct FuturesTicker {
     pub ts: Option<i64>,
 }
 
+/// KuCoin counts the buyer and the seller of every trade in the volume and
+/// turnover of 24 hours. Its candles and trades count them once.
+pub(crate) fn one_side(both: Decimal) -> Decimal {
+    (both / Decimal::TWO).normalize()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ContractStats {
