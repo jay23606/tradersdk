@@ -3,7 +3,7 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bitflyer 0.1.0, bithumb 0.1.0, bybit 0.3.0, cryptocom 0.1.0, deribit 0.2.0, gate 0.3.0, gemini 0.1.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, whitebit 0.1.0, xt 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bitflyer 0.1.0, bithumb 0.1.0, bybit 0.3.0, cryptocom 0.1.0, deribit 0.2.0, gate 0.3.0, gemini 0.1.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, whitebit 0.1.0, xt 0.2.0, marketdata 0.3.0, warming 0.3.0.
 ### Added
 - Binance, Bitfinex, Bitget, Bybit, Crypto.com, Deribit, Gate, Gemini, HTX, Hyperliquid, Kraken, KuCoin, OKX and WhiteBIT: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken and for market orders on Gemini, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #75, #79, #82, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
@@ -24,6 +24,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - For authors of adapters: `Instrument::price_before` gives the price before a change, for an exchange that says only by how much a price changed in 24 hours. (#213)
 - For authors of adapters: the test kit checks that `best_prices` takes one request and has a price for both sides. (#214)
 - For authors of adapters: `ExchangeConfig::instrument_cache` gives the place of the list, and `InstrumentCache::beside` keeps what an adapter reads together with it. The test kit checks that a second adapter of the same config loads no list, and `shares_instruments` checks it for a market stream. (#215)
+- `tradersdk-marketdata`: a spec says with `counted_twice` that an exchange counts every trade for its buyer and for its seller. The volume, or the size of a trade, is then halved. (#216)
 - `create_exchange("bingx", ..)`: spot pairs, perpetuals in USDT and USDC, and coin-margined perpetuals, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders, order edits, funding, open interest, leverage, margin mode, position mode and an account stream with orders and fills. Orders go over REST, because BingX takes none over a WebSocket. Sizes of coin-margined perpetuals are in dollars, and BingX has no public trades and no funding history for them. Not run on a real account yet: #162. (#56, #57, #58)
 - BingX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book, and an unknown symbol ends the stream. (#58)
 - `create_exchange("bitfinex", ..)`: spot pairs and perpetuals settled in USDT or Bitcoin, with candles, public trades, balances per coin, positions, fills, open orders, order history, stop orders, order edits, funding, open interest, leverage and an account stream with orders and fills. There are no take-profit orders and no candles of four hours. Not run on a real account yet: #164. (#50, #51, #52)
@@ -169,6 +170,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 ### Removed
 - BitMart: the exchange stopped trading on 2026-08-26 and its REST hosts no longer exist. The `tradersdk-bitmart` crate, the `bitmart` feature, the factory entry, `Exchange::Bitmart` and the ticker spec are gone. (#180)
 - The features `integration` and `live` of the `tradersdk` package, with test files that did not compile. (#205)
+- `tradersdk-marketdata`: AscendEX, BitMEX, EXMO and LATOKEN. The first three have closed, and LATOKEN shows prices that have not moved since its last trade two months ago. (#219)
 - `tradersdk-bingx`: `RestService`, `UserDataService` and the helper and model modules. Use `BingxTrader` and `MarketStreamService`.
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-deribit`: the client and model modules. Use `DeribitTrader` and `MarketStreamService`.
@@ -185,6 +187,8 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - `LocalBook` takes the updates of an exchange that names the update before each one and leaves holes between the numbers, as Bitget does. Before, it refused all of them, and the book stayed as it was in its first snapshot. (#123)
 - A rate limit that a read runs into no longer holds back orders and cancellations, on any exchange, and an order goes ahead of the reads in the budget of requests. Before, a burst of market data could stop orders for as long as the exchange blocked the reads. Only HTTP 418, a ban of the address, stops both. (#166)
 - A rate limit keeps the code and the message of the exchange, and the longer of the two times to wait. Before, only the HTTP status was left. (#121)
+- `tradersdk-marketdata`: the volumes of KuCoin, KuCoin Futures, HTX perpetuals, BitoPro, Extended and GMO Coin count a trade once, and so do the trade sizes of HTX perpetuals. Before, they were twice as large, because these exchanges count the buyer and the seller. A stored history of these volumes falls by half at the update. (#216)
+- `tradersdk-marketdata`: the trades of HTX perpetuals no longer hold cancelled orders. (#216)
 - BingX: orders on perpetuals have their real status, side and filled size, and a placed order has its id. Before, a filled order looked new and empty, and the id was missing. (#56)
 - BingX: reduce-only and the side of a hedged account are sent, so a closing order cannot open a position. (#56)
 - BingX: `close_position` reports a position that was not closed. Before, it was reported as done. (#56)

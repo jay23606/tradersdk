@@ -142,6 +142,10 @@
           "$ref": "#/$defs/row_match",
           "description": "Rows to keep when the answer also holds other instruments (options, spot). The rest is left out and not counted as skipped."
         },
+        "counted_twice": {
+          "type": "boolean",
+          "description": "The exchange counts every trade for its buyer and for its seller. Both volumes, those of 'inverse' too, are halved."
+        },
         "except": {
           "$ref": "#/$defs/row_match",
           "description": "Rows to leave out, of those that 'only' keeps: test pairs, instruments of another market. Not counted as skipped."

@@ -20,7 +20,9 @@
       "symbol": "contract_code",
       "last": "close",
       "base_vol": "amount",
-      "quote_vol": "trade_turnover"
+      "quote_vol": "trade_turnover",
+      "counted_twice": true,
+      "note": "contract volumes and contract trades count the buyer and the seller; spot counts a trade once"
     }
   ]
 }
