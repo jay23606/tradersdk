@@ -619,10 +619,15 @@ async fn recorded_market_data_is_read() {
         Answer::json(recorded("deals_swap")),
     );
     assert_eq!(ourbit.public_trades(SWAP, 3).await.unwrap().len(), 3);
+    // The candles were recorded on another day, and the newest are asked for.
+    let minute = tradersdk_core::utils::timestamp_ms() / 60_000 * 60;
+    let opened = [minute - 120, minute - 60, minute];
+    let mut candles = recorded("kline_swap");
+    candles["data"]["time"] = json!(opened);
     server.on(
         "GET",
         "/api/v1/contract/kline/BTC_USDT",
-        Answer::json(recorded("kline_swap")),
+        Answer::json(candles),
     );
     let candles = ourbit.candles(SWAP, Interval::M1, None, 3).await.unwrap();
     assert_eq!(candles.len(), 3);
@@ -645,11 +650,11 @@ async fn recorded_market_data_is_read() {
         Answer::json(recorded("trades_spot")),
     );
     assert!(!spot.public_trades(SPOT, 3).await.unwrap().is_empty());
-    server.on(
-        "GET",
-        "/api/v3/klines",
-        Answer::json(recorded("kline_spot")),
-    );
+    let mut candles = recorded("kline_spot");
+    for (row, open) in candles.as_array_mut().unwrap().iter_mut().zip(opened) {
+        row[0] = json!(open * 1_000);
+    }
+    server.on("GET", "/api/v3/klines", Answer::json(candles));
     let candles = spot.candles(SPOT, Interval::M1, None, 3).await.unwrap();
     assert_eq!(candles.len(), 3);
 }

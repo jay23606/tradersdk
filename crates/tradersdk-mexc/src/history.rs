@@ -76,12 +76,12 @@ pub(crate) async fn candles(
     let span = length * most;
     let now = now_us();
     let wanted = limit as usize;
+    // Spot answers nothing when the first candles of a range are older than
+    // what it keeps, so the start is moved up.
+    let floor = kept.map_or(FIRST, |kept| now - kept);
     let mut found: Vec<Candle> = Vec::new();
     match since_us {
         Some(since) => {
-            // Spot answers nothing when the first candles of a range are older
-            // than what it keeps, so the start is moved up.
-            let floor = kept.map_or(FIRST, |kept| now - kept);
             let mut start = since.max(floor);
             while found.len() < wanted && start <= now {
                 let end = start + span - 1;
@@ -94,8 +94,11 @@ pub(crate) async fn candles(
         }
         None => {
             let mut end = now;
-            while found.len() < wanted {
-                let mut rows = read(trader, instrument, name, None, end).await?;
+            while found.len() < wanted && end >= floor {
+                // Without a start spot gives the latest candles whatever the
+                // end is.
+                let start = spot.then(|| (end - span + 1).max(floor));
+                let mut rows = read(trader, instrument, name, start, end).await?;
                 rows.retain(|candle| candle.open_us <= end);
                 let Some(oldest) = rows.first().map(|candle| candle.open_us) else {
                     break;
@@ -111,7 +114,7 @@ pub(crate) async fn candles(
 }
 
 /// Candles that open between `start` and `end`, oldest first. Without a start
-/// the exchange gives the last ones before `end`.
+/// futures give the last ones before `end`; spot needs a start.
 async fn read(
     trader: &MexcTrader,
     instrument: &Instrument,

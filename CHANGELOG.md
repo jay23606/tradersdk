@@ -160,6 +160,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - XT: a spot market buy goes out with an amount of quote money, as XT asks. (#65)
 ### Removed
 - BitMart: the exchange stopped trading on 2026-08-26 and its REST hosts no longer exist. The `tradersdk-bitmart` crate, the `bitmart` feature, the factory entry, `Exchange::Bitmart` and the ticker spec are gone. (#180)
+- The features `integration` and `live` of the `tradersdk` package, with test files that did not compile. (#205)
 - `tradersdk-bingx`: `RestService`, `UserDataService` and the helper and model modules. Use `BingxTrader` and `MarketStreamService`.
 - `tradersdk-bitget`: the client and model modules. Use `BitgetTrader` and `MarketStreamService`.
 - `tradersdk-deribit`: the client and model modules. Use `DeribitTrader` and `MarketStreamService`.
@@ -188,6 +189,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - BingX: order updates arrive, on spot and on perpetuals. Before, one stream went to the wrong host and the other was never asked for. (#58)
 - BingX: refusals and rate limits are typed, and requests have a time limit. (#58)
 - BingX: the listen key and the signature no longer go to logs and errors. (#58)
+- BingX: a long history of the newest candles no longer ends with an error about the start time. (#201)
 - Bitfinex: an order that was placed is no longer reported as failed. The sign-in left out the messages that confirm orders. (#50)
 - Bitfinex: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. Before, it was reported as refused. (#50)
 - Bitfinex: the answer to another order or cancellation is no longer taken for the answer to this one. (#50)
@@ -271,6 +273,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - KuCoin: Bitcoin futures are found as `XBTUSDTM`, and coins that end with M, such as ATOM, are read correctly. (#33)
 - KuCoin: a missing price is an error. Before, it was zero, and an entry was sized with it. (#33)
 - KuCoin: the futures ticker has the right time and the statistics of the day. (#33)
+- KuCoin: more than 100 of the newest spot candles can be asked for, and a start of zero gives the first candles of the pair. Before, both gave the newest 100. (#203)
 - LBank: requests are signed as LBank asks. Before, LBank refused the private ones. (#62)
 - LBank: an order has its id, and its real side, type, status and filled size. Before, an accepted order looked refused. (#62)
 - LBank: an order whose answer is lost is `OutcomeUnknown` with its client id and is not sent again. (#62)
@@ -279,6 +282,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - LBank: errors are errors. Before, they were read as a zero price or an empty book. (#63)
 - LBank: order updates arrive, and the stream comes back by itself after a lost connection. Before, it never got past the sign-in. (#64)
 - LBank: refusals and rate limits are typed, and requests have a time limit. (#64)
+- LBank: a long history of the newest candles no longer ends with an error about the start time. (#201)
 - MEXC: orders on perpetuals. Before, MEXC refused them, because they were sent in a wrong format, and the codes for opening and closing were mixed up. (#35)
 - MEXC: a size in coins is converted to contracts. (#35)
 - MEXC: a cancellation that MEXC refused is an error. Before, it was reported as done. (#35)
@@ -286,6 +290,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - MEXC: requests are signed as MEXC asks, and prices and sizes keep the precision of the market. (#36)
 - MEXC: `close_position` closes every position of the market, each in its own margin mode. (#36)
 - MEXC: trades, books and account events come from the streams MEXC runs now. The old ones are switched off. (#37)
+- MEXC: more than 500 of the newest spot candles can be asked for. Before, 500 came back without an error. (#202)
 - OKX: a size in coins is converted to contracts. Before, 5000 DOGE was sent as 5000 contracts, which is 5,000,000 DOGE. (#23)
 - OKX: a spot market buy names the unit of its size. Before, a size in coins was read as an amount of USDT. (#23)
 - OKX: closing one side of a hedged account closes it. Before, it opened a position on the other side, and an account with one position per market could not trade at all. (#23)

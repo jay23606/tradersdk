@@ -64,10 +64,6 @@ price-cache = ["dep:tradersdk-price-cache"]
 stream = ["dep:tradersdk-stream"]
 leverage-cache = ["dep:tradersdk-leverage-cache"]
 
-# Testing features
-integration = []
-live = ["integration"]
-
 # HTTP API server
 api = ["dep:tradersdk-api", "dep:tracing-subscriber"]
 
@@ -106,10 +102,6 @@ tracing = "0.1"
 
 # Tracing subscriber (optional, for API server)
 tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
-
-[dev-dependencies]
-tokio-test = "0.4"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [profile.release]
 lto = true

@@ -158,7 +158,7 @@ fn candles(request: &Request, now: i64, history: bool) -> Value {
 #[tokio::test]
 async fn candles_are_read_over_several_pages_without_holes() {
     let (server, swap) = bitget(MarketType::Swap).await;
-    let now = 1_798_106_413_428;
+    let now = tradersdk_core::utils::timestamp_ms();
     for (path, history) in [("candles", false), ("history-candles", true)] {
         let path = format!("/api/v2/mix/market/{path}");
         server.on_fn("GET", &path, move |request| {

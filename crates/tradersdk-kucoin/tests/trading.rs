@@ -526,6 +526,44 @@ async fn candles_longer_than_a_page_are_read_whole() {
     assert_eq!(server.requests_to("GET", "/api/v1/kline/query").len(), 3);
 }
 
+/// Spot takes a start of 0 for none, and without a start it gives 100 candles.
+#[tokio::test]
+async fn spot_candles_are_read_page_by_page() {
+    const MINUTE: i64 = 60;
+    let (server, trader) = spot().await;
+    let last = tradersdk_core::utils::timestamp_ms() / 60_000 * MINUTE;
+    let first = last - 4_999 * MINUTE;
+    server.on_fn("GET", "/api/v1/market/candles", move |request| {
+        let number = |name| request.field(name).map(|v| v.parse::<i64>().unwrap());
+        let start = number("startAt").filter(|start| *start > 0);
+        let most = if start.is_some() { 1_500 } else { 100 };
+        let end = number("endAt").map_or(last, |end| end.min(last)) / MINUTE * MINUTE;
+        // Newest first.
+        let rows: Vec<Value> = (0..most)
+            .map(|step| end - step * MINUTE)
+            .take_while(|open| *open >= start.unwrap_or(0).max(first))
+            .map(|open| json!([open.to_string(), "1", "1.5", "2", "0.5", "7", "10"]))
+            .collect();
+        ok(Value::Array(rows))
+    });
+    let read = |since: Option<i64>, limit: u32| {
+        let trader = trader.clone();
+        async move {
+            let candles = trader.candles(SPOT, Interval::M1, since, limit);
+            let times = candles.await.unwrap().into_iter().map(|c| c.open_us);
+            times.map(|time| time / 1_000_000).collect::<Vec<_>>()
+        }
+    };
+    for limit in [5, 100, 101, 3_200] {
+        let expected: Vec<_> = (1 - limit..=0).map(|step| last + step * MINUTE).collect();
+        assert_eq!(read(None, limit as u32).await, expected);
+    }
+    for since in [0, first] {
+        let expected: Vec<_> = (0..2_000).map(|step| first + step * MINUTE).collect();
+        assert_eq!(read(Some(since * 1_000_000), 2_000).await, expected);
+    }
+}
+
 #[tokio::test]
 async fn a_margin_mode_changed_elsewhere_is_read_again() {
     let (server, trader) = swap().await;
