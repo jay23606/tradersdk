@@ -59,6 +59,9 @@ const CANCEL_PAUSE: Duration = Duration::from_secs(2);
 /// - A market buy takes an amount of the quote currency, a market sell an
 ///   amount of coins.
 /// - There are no stop or take profit orders.
+/// - Orders are sent without `smp_type`, so the default of the region decides
+///   what happens when an order would fill one's own: in Korea the resting
+///   order is cancelled.
 /// - There is no list of the account's trades, so `fills` is unsupported:
 ///   fills come from `account_events`, and `order` gives the filled size and
 ///   average price.

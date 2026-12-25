@@ -74,7 +74,7 @@ async fn order_books_follow_the_exchange() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(30);
-    let symbols = ["BTC/KRW", "DENT/KRW"];
+    let symbols = ["BTC/KRW", "MED/KRW"];
     let trader = upbit();
     let service = MarketStreamService::with_config(ExchangeConfig::new(MarketType::Spot)).unwrap();
     let mut natives = Vec::new();
