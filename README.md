@@ -122,6 +122,9 @@ orders right after it. When one of them is refused, `error` of the result says w
 On bitFlyer, Bithumb, Gate, Gemini and Upbit an entry with one of them is refused, and nothing is sent. On Bitfinex the stop loss is an
 order of its own right after the entry, and an entry with a take profit is refused.
 
+Bitfinex, KuCoin on isolated margin and HTX on coin-margined contracts take the leverage with each order. Name it in
+`OrderRequest::leverage`: what `set_leverage` has set on Bitfinex and KuCoin is known to that client only and is gone after a restart.
+
 bitFlyer and Gemini have no reduce-only orders, so `close_position` is refused there: such an order could open the
 opposite position. Close a position with an opposite order of its size.
 
@@ -358,7 +361,7 @@ maturin develop
 
 Pre-1.0. The trait is stable in shape but not yet frozen — minor releases may
 break it while adapter coverage fills in. Pin a tag if that matters to you:
-`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.11.1" }`.
+`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.12.0" }`.
 
 ## License
 

@@ -557,6 +557,7 @@ impl Exchange for KrakenTrader {
                 true => ClientIdRule::new(ClientIdFormat::Uuid, 36),
                 false => ClientIdRule::new(ClientIdFormat::Dashed, 36),
             }),
+            leverage: &[],
         }
     }
 

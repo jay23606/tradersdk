@@ -13,7 +13,7 @@ use tradersdk_core::http::percent_encode;
 use tradersdk_core::utils::{hmac_sign_base64, timestamp_ms};
 use tradersdk_core::ws::{Frame, Ping, WsConfig, WsConnection};
 
-use crate::api::kind_of;
+use crate::api::{kind_of, partner_sign};
 use crate::config::{NAME, TRADE_WS};
 
 /// How long each step of the sign-in may take.
@@ -46,29 +46,39 @@ impl OrderProtocol for Protocol {
         let timestamp = timestamp_ms().to_string();
         let sign = hmac_sign_base64(secret, &format!("{}{timestamp}", keys.api_key.expose()));
         let passphrase = hmac_sign_base64(secret, passphrase.expose());
-        let url = format!(
+        let mut url = format!(
             "{}?apikey={}&timestamp={timestamp}&sign={}&passphrase={}",
             self.config.ws_url(live),
             percent_encode(keys.api_key.expose()),
             percent_encode(&sign),
             percent_encode(&passphrase),
         );
+        let mut hidden = vec![sign, passphrase];
+        if let Some(partner) = &self.config.partner {
+            // The documentation does not say what is signed here. This is what
+            // the HTTP API takes.
+            let signature = partner_sign(partner, &timestamp, keys.api_key.expose());
+            url += &format!(
+                "&partner={}&partner_sign={}",
+                percent_encode(&partner.id),
+                percent_encode(&signature),
+            );
+            hidden.push(signature);
+        }
         let settings = WsConfig::new(NAME, url)
             .ping(Ping::Text(PING_EVERY, ping))
             .idle_timeout(PING_EVERY + PONG_WAIT);
         let mut socket = WsConnection::connect(settings).await?;
 
         // The exchange speaks first. The text is signed exactly as it came.
-        let greeting = hear(&mut socket)
-            .await
-            .map_err(|e| hide(e, &[&sign, &passphrase]))?;
+        let greeting = hear(&mut socket).await.map_err(|e| hide(e, &hidden))?;
         let session: Value = serde_json::from_str(&greeting).map_err(|_| unexpected())?;
         if session.get("sessionId").is_none() || session.get("code").is_some() {
-            return Err(hide(refusal(&session), &[&sign, &passphrase]));
+            return Err(hide(refusal(&session), &hidden));
         }
         let signed = hmac_sign_base64(secret, &greeting);
         socket.send(signed.clone()).await?;
-        let hidden = [sign.as_str(), passphrase.as_str(), signed.as_str()];
+        hidden.push(signed);
         let welcome = hear(&mut socket).await.map_err(|e| hide(e, &hidden))?;
         let welcome: Value = serde_json::from_str(&welcome).map_err(|_| unexpected())?;
         match welcome["data"].as_str() {
@@ -112,7 +122,7 @@ fn unexpected() -> ExchangeError {
 }
 
 // The core removes the credentials from errors, but not what was made of them.
-fn hide(error: ExchangeError, secrets: &[&str]) -> ExchangeError {
+fn hide(error: ExchangeError, secrets: &[String]) -> ExchangeError {
     error.map_message(|mut message| {
         for secret in secrets {
             message = message.replace(secret, "***");

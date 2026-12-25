@@ -402,6 +402,7 @@ impl Exchange for WhitebitTrader {
             position_side: swap,
             attached_exits: false,
             client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 32)),
+            leverage: &[],
         }
     }
 

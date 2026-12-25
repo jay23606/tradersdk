@@ -16,7 +16,7 @@ use tradersdk_core::ws::WsConnection;
 use crate::account::sign_in;
 use crate::api::{notification, Api};
 use crate::config::NAME;
-use crate::trader::BitfinexTrader;
+use crate::trader::{checked_leverage, BitfinexTrader};
 use crate::wire::{self, dec, int, POST_ONLY, REDUCE_ONLY, SPOT_TYPE};
 
 /// The leverage of an order that names none.
@@ -395,7 +395,10 @@ impl BitfinexTrader {
     }
 
     pub(crate) async fn send_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
-        let leverage = self.leverage_of(&order.instrument.native);
+        let leverage = match order.leverage {
+            Some(leverage) => Some(checked_leverage(&order.instrument, leverage)?),
+            None => self.leverage_of(&order.instrument.native),
+        };
         let body = new_order(order, leverage)?;
         let cid = int(&body["cid"]).unwrap_or_default();
         let path = "auth/w/order/submit";

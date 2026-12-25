@@ -443,6 +443,62 @@ async fn a_named_trigger_price_the_exchange_lacks_is_refused() {
 }
 
 #[tokio::test]
+async fn an_order_carries_a_leverage_only_where_the_exchange_takes_one() {
+    let market = |leverage| {
+        let order = OrderRequest::market("BTCUSDT", OrderSide::Buy, Amount::Base(d("1")));
+        order.leverage(leverage)
+    };
+    let error = Fake::swap().prepare_order(&market(5)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert!(error.message().contains("set_leverage"), "{error}");
+    let error = Fake::spot().prepare_order(&market(5)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+
+    // The kind of the contract decides.
+    let mut fake = Fake::swap();
+    fake.rules.leverage = &[InstrumentKind::Inverse];
+    let error = fake.prepare_order(&market(5)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    fake.rules.leverage = &[InstrumentKind::Linear];
+    let order = fake.prepare_order(&market(5)).await.unwrap();
+    assert_eq!(order.leverage, Some(5));
+    let error = fake.prepare_order(&market(0)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+    let size = Amount::Base(d("1"));
+    let silent = OrderRequest::market("BTCUSDT", OrderSide::Buy, size);
+    assert_eq!(fake.prepare_order(&silent).await.unwrap().leverage, None);
+
+    let mut instrument = Instrument::clone(&*fake.instrument("BTCUSDT").await.unwrap());
+    instrument.max_leverage = Some(20);
+    let check = |leverage| {
+        let instrument = Arc::new(instrument.clone());
+        order::prepare("fake", &market(leverage), instrument, &fake.rules, None)
+    };
+    assert_eq!(check(20).unwrap().leverage, Some(20));
+    let error = check(21).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+    assert!(error.message().contains("1 to 20"), "{error}");
+}
+
+#[tokio::test]
+async fn separate_exits_have_the_leverage_of_their_entry() {
+    let mut fake = Fake::without_attached_exits().answering(vec![
+        Answer::Filled("1"),
+        Answer::Filled("0"),
+        Answer::Filled("0"),
+    ]);
+    fake.rules.leverage = &[InstrumentKind::Linear];
+    let order = OrderRequest::market("BTCUSDT", OrderSide::Buy, Amount::Base(d("1")))
+        .take_profit(ExitTrigger::market(d("110")))
+        .stop_loss(ExitTrigger::market(d("90")))
+        .leverage(5);
+    fake.place_order(&order).await.unwrap();
+    let sent = fake.sent();
+    assert_eq!(sent.len(), 3);
+    assert!(sent.iter().all(|order| order.leverage == Some(5)));
+}
+
+#[tokio::test]
 async fn an_entry_on_a_hedged_account_names_its_side() {
     for (mode, side) in [
         (PositionMode::Hedge, Some(PositionSide::Short)),

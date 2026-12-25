@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
 use tradersdk_core::exchange::{
-    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, OrderSocket,
+    ErrorKind, ExchangeConfig, ExchangeError, ExchangeResult, OrderSocket, Partner,
 };
 use tradersdk_core::http::{
     percent_encode, ApiRequest, HttpClient, Method, Mode, RateLimit, Reply,
@@ -193,6 +193,16 @@ impl Api {
                     .header("KC-API-TIMESTAMP", &timestamp)
                     .header("KC-API-PASSPHRASE", passphrase)
                     .header("KC-API-KEY-VERSION", self.key_version);
+                if let Some(partner) = &self.config.partner {
+                    let signature = partner_sign(partner, &timestamp, keys.api_key.expose());
+                    request = request
+                        .header("KC-API-PARTNER", &partner.id)
+                        .header("KC-API-PARTNER-SIGN", signature)
+                        .header("KC-BROKER-NAME", &partner.name)
+                        // Without it a wrong signature is ignored in silence
+                        // and the order is counted for nobody.
+                        .header("KC-API-PARTNER-VERIFY", "true");
+                }
             }
             Ok(request)
         };
@@ -214,6 +224,12 @@ fn sign(
         hmac_sign_base64(secret, &signed),
         hmac_sign_base64(secret, passphrase),
     )
+}
+
+/// The signature of a broker over a request with this time and API key.
+pub(crate) fn partner_sign(partner: &Partner, timestamp: &str, api_key: &str) -> String {
+    let signed = format!("{timestamp}{}{api_key}", partner.id);
+    hmac_sign_base64(partner.key.expose(), &signed)
 }
 
 /// How long the exchange may take to greet a new connection.
@@ -345,9 +361,8 @@ fn http_failure(reply: &Reply) -> ExchangeError {
 pub(crate) fn kind_of(code: &str, message: &str, status: u16) -> ErrorKind {
     let message = message.to_ascii_lowercase();
     match code {
-        "400001" | "400002" | "400003" | "400004" | "400005" | "400008" | "400009" | "400011" => {
-            ErrorKind::Authentication
-        }
+        "400001" | "400002" | "400003" | "400004" | "400005" | "400008" | "400009" | "400011"
+        | "400201" => ErrorKind::Authentication,
         "400006" | "400007" | "400010" | "400302" | "400303" | "400500" | "400600" | "400700"
         | "411100" => ErrorKind::PermissionDenied,
         "200004" | "102421" | "300003" | "200005" | "230003" | "210021" | "330008" => {
@@ -392,6 +407,16 @@ mod tests {
         );
         assert_eq!(signature, "TgC5ymTuhJ8AIE5tlxkZiLXPKq88qST0XOy15nACyyg=");
         assert_eq!(passphrase, "+KGfNXdTCAFagUD1lg/kgwlqIgMFeba97YWwVk6avzw=");
+    }
+
+    // The example of the broker documentation of KuCoin.
+    #[test]
+    fn the_partner_signature_is_the_one_of_the_documentation() {
+        let partner = Partner::new("goodbroker", "goodbrokerND", "e8512b82-a4aa");
+        assert_eq!(
+            partner_sign(&partner, "1680885532722", "6422da9c97b45100018c6e62"),
+            "CN1imIGUz/USkPuhOtGWi5DlZ08VeuVfknJNOPqUEac="
+        );
     }
 
     #[test]

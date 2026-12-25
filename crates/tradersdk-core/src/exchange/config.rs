@@ -2,7 +2,7 @@
 
 use crate::error::{ExchangeError, ExchangeResult};
 use crate::models::MarketType;
-use crate::secret::Credentials;
+use crate::secret::{Credentials, Secret};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -47,7 +47,45 @@ pub struct ExchangeConfig {
     pub http_host: Option<String>,
     /// Scheme and host to use instead of the WebSocket host of the exchange.
     pub ws_host: Option<String>,
+    /// Broker for whom the exchange counts the orders of this account. Only
+    /// KuCoin reads it.
+    pub partner: Option<Partner>,
     lists: Lists,
+}
+
+/// A broker of an exchange, as the exchange has registered it.
+///
+/// It places no orders and opens no account: the orders of an account are only
+/// counted for it. A broker with an id for each market gives each market a
+/// config of its own.
+///
+/// ```
+/// use tradersdk_core::exchange::{ExchangeConfig, Partner};
+/// use tradersdk_core::models::MarketType;
+///
+/// let partner = Partner::new("goodbroker", "goodbrokerND", "broker-key");
+/// let config = ExchangeConfig::new(MarketType::Spot).partner(partner);
+/// assert!(!format!("{config:?}").contains("broker-key"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Partner {
+    /// Id of the partner.
+    pub id: String,
+    /// Name of the broker.
+    pub name: String,
+    /// Key of the broker, which signs the id. It is not the key of an account.
+    pub key: Secret,
+}
+
+impl Partner {
+    /// The three values that the exchange gave to the broker.
+    pub fn new(id: impl Into<String>, name: impl Into<String>, key: impl Into<Secret>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            key: key.into(),
+        }
+    }
 }
 
 /// The lists of instruments of a config and its clones.
@@ -79,6 +117,7 @@ impl ExchangeConfig {
             testnet: false,
             http_host: None,
             ws_host: None,
+            partner: None,
             lists: Lists::default(),
         }
     }
@@ -104,6 +143,12 @@ impl ExchangeConfig {
     /// Open WebSockets on another host, for example `ws://127.0.0.1:8081`.
     pub fn ws_host(mut self, host: impl Into<String>) -> Self {
         self.ws_host = Some(host.into());
+        self
+    }
+
+    /// Have the orders counted for a broker, where the adapter supports it.
+    pub fn partner(mut self, partner: Partner) -> Self {
+        self.partner = Some(partner);
         self
     }
 

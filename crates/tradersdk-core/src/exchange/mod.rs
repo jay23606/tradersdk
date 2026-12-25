@@ -155,6 +155,11 @@ pub trait Exchange: Send + Sync {
     }
 
     /// Set the leverage of a symbol. `Ok` when it already has this value.
+    ///
+    /// Where [`OrderRules::leverage`] names the contract, the exchange may keep
+    /// no such setting: the adapter then remembers the value for its next orders,
+    /// and a new client does not know it. Name it in
+    /// [`OrderRequest::leverage`] there.
     async fn set_leverage(&self, _symbol: &str, _leverage: u32) -> ExchangeResult<()> {
         Err(self.unsupported("set_leverage"))
     }
