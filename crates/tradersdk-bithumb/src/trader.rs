@@ -335,10 +335,13 @@ impl Exchange for BithumbTrader {
         let market = self.market_of(symbol).await?;
         let open = self.open_rows(market.as_deref()).await?;
         let ids: Vec<String> = open.into_iter().map(|row| row.order_id).collect();
+        // A refused order must not leave the ones after it open.
+        let mut first_error = Ok(());
         for some in ids.chunks(CANCELLED_AT_ONCE) {
-            self.cancel_these(some).await?;
+            let done = self.cancel_these(some).await;
+            first_error = first_error.and(done);
         }
-        Ok(())
+        first_error
     }
 
     async fn order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<Order> {

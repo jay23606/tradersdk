@@ -253,6 +253,16 @@ async fn all_open_orders_are_cancelled_30_at_a_time() {
 }
 
 #[tokio::test]
+async fn the_orders_after_a_refused_one_are_cancelled_too() {
+    let (server, bithumb) = bithumb().await;
+    mount_open(&server, 45);
+    mount_cancel(&server, "none", "id1");
+    let error = bithumb.cancel_all_orders(None).await.unwrap_err();
+    assert_eq!(error.code(), Some("order_not_ready"), "{error}");
+    assert_eq!(server.requests_to("POST", "/v2/orders/cancel").len(), 2);
+}
+
+#[tokio::test]
 async fn an_order_that_stays_open_is_an_error_of_the_cancellation() {
     let (server, bithumb) = bithumb().await;
     mount_open(&server, 3);

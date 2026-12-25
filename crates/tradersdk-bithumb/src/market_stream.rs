@@ -39,8 +39,9 @@ const SILENCE: Duration = Duration::from_secs(70);
 const ANSWER: Duration = Duration::from_secs(10);
 /// A connection that lived this long was a good one.
 const STABLE: Duration = Duration::from_secs(60);
-/// Most symbols of one public connection.
-const MOST_SYMBOLS: usize = 250;
+/// Most codes of one public connection. The trades and the book of a symbol
+/// are two.
+const MOST_CODES: usize = 250;
 /// Trades that are remembered, to leave out those that come again.
 const REMEMBERED: usize = 10_000;
 /// Times in the stream of books are in microseconds, those of trades in
@@ -95,9 +96,11 @@ impl MarketDataStream for MarketStreamService {
                 codes.push(code);
             }
         }
+        let kinds = usize::from(subscription.trades) + usize::from(subscription.book);
         anyhow::ensure!(
-            codes.len() <= MOST_SYMBOLS,
-            "bithumb: at most {MOST_SYMBOLS} symbols in one subscription"
+            codes.len() * kinds <= MOST_CODES,
+            "bithumb: at most {} symbols in one subscription",
+            MOST_CODES / kinds
         );
         let (output, events) = mpsc::channel(buffer.max(1));
         let reader = output.clone();
