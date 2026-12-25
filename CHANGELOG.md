@@ -3,9 +3,9 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, xt 0.2.0, warming 0.3.0.
+Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bybit 0.3.0, deribit 0.2.0, gate 0.3.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, whitebit 0.1.0, xt 0.2.0, warming 0.3.0.
 ### Added
-- Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin and OKX: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #113, #114, #119, #127, #129)
+- Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin, OKX and WhiteBIT: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #79, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
 - For authors of adapters: `OrderSocket` and `OrderProtocol` in `tradersdk-core`, and checks of the order connection in the test kit. (#113)
 - `ExchangeError::is_no_credentials` tells a client without an API key from one whose key the exchange refuses. (#121)
@@ -51,6 +51,9 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - `tradersdk-trading`: symbol names of Upbit, such as `KRW-BTC`. (#76)
 - `create_exchange("weex", ..)`: spot pairs and perpetuals in USDT, with candles, public trades, balances per coin, positions, fills, open orders, order history, trigger orders on perpetuals, order edits on spot, funding, open interest, leverage, margin mode and an account stream with orders and fills. Orders go over REST, because WEEX takes none over a WebSocket. Not run on a real account yet: #176. (#68, #69, #70)
 - WEEX: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book. (#70)
+- WhiteBIT, a new exchange: `create_exchange("whitebit", ..)` and `create_trader("whitebit", ..)`, feature `whitebit`. Spot pairs and perpetuals in USDT with candles, public trades, balances, positions, fills, open orders, order history, stop orders, order edits, funding, open interest, position mode and an account stream with orders and fills. An edit gives the order a new id and keeps the client id. Leverage and margin mode cannot be set: WhiteBIT has one leverage for the whole account and cross margin only. Not run on a real account yet: #190. (#79)
+- WhiteBIT: `MarketStreamService` is a `MarketDataStream` with live trades and order books of up to 100 levels. A lost update gives a `Gap` and then a new book. (#79)
+- `tradersdk-trading`: symbol names of WhiteBIT, such as `BTC_USDT` and `BTC_PERP`. (#79)
 - `create_exchange("xt", ..)`: spot pairs and perpetuals in USDT, with candles, public trades, balances per coin, positions, fills, open orders, order history, order edits, funding, open interest, leverage, margin mode and an account stream with orders and fills. Orders go over REST, because XT takes none over a WebSocket. Not run on a real account yet: #181. (#65, #66, #67)
 - XT: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book. (#67)
 ### Changed

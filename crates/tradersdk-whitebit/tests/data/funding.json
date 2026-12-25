@@ -1,0 +1,16 @@
+[
+ {
+  "fundingTime": "1798156800",
+  "fundingRate": "-0.00000641",
+  "market": "BTC_PERP",
+  "settlementPrice": "49193.6",
+  "rateCalculatedTime": "1798128000"
+ },
+ {
+  "fundingTime": "1798128000",
+  "fundingRate": "-0.00001268",
+  "market": "BTC_PERP",
+  "settlementPrice": "49331.6",
+  "rateCalculatedTime": "1798099200"
+ }
+]

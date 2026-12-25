@@ -12,7 +12,7 @@ homepage = "https://tradersdk.com"
 default = ["full"]
 
 # All available exchanges
-full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "upbit"]
+full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "upbit", "whitebit"]
 
 # Individual exchanges (add new exchange crates here)
 bybit = ["dep:tradersdk-bybit"]
@@ -34,6 +34,7 @@ lbank = ["dep:tradersdk-lbank"]
 weex = ["dep:tradersdk-weex"]
 ourbit = ["dep:tradersdk-ourbit"]
 upbit = ["dep:tradersdk-upbit"]
+whitebit = ["dep:tradersdk-whitebit"]
 
 [dependencies]
 tradersdk-core = { path = "../tradersdk-core" }
@@ -56,4 +57,5 @@ tradersdk-lbank = { path = "../tradersdk-lbank", optional = true }
 tradersdk-weex = { path = "../tradersdk-weex", optional = true }
 tradersdk-ourbit = { path = "../tradersdk-ourbit", optional = true }
 tradersdk-upbit = { path = "../tradersdk-upbit", optional = true }
+tradersdk-whitebit = { path = "../tradersdk-whitebit", optional = true }
 anyhow = "1.0"
