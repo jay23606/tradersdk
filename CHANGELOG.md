@@ -274,6 +274,7 @@ New crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitg
 - HTX: the volume of a trade, of a candle and of 24 hours on perpetuals counts a contract once. Before, it was twice the real one, because HTX adds the buyer and the seller. (#207)
 - HTX: public trades of perpetuals are read. Before, one cancelled trade among them made the call fail. (#208)
 - HTX: the open, high and low of a perpetual are those of the last 24 hours. Before, they were those of a day that starts at 16:00 UTC. The ticker has the mark price and the index price too. (#209, #214)
+- HTX: a wrong API key on perpetuals is an `Authentication` error, as it is on spot. Before, it was a general exchange error. (#228)
 - Hyperliquid: orders, cancellations and leverage. Hyperliquid refused all of them, because they were signed in a wrong way. (#44)
 - Hyperliquid: a spot order goes to the spot market. Before, it was sent to a perpetual. (#44)
 - Hyperliquid: a cancellation and a leverage change that were refused are errors. Before, they were reported as done. (#44)

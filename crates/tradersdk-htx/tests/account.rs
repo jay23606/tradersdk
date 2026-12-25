@@ -355,6 +355,12 @@ async fn refusals_of_the_three_apis_keep_their_code_and_kind() {
             v5_refused(1003, "Verification failure"),
             "1003",
         ),
+        (
+            MarketType::Swap,
+            "/v5/account/balance",
+            v5_refused(401, "Incorrect Access key [Access key错误]"),
+            "401",
+        ),
     ] {
         let (server, htx) = htx(market).await;
         server.on("GET", path, answer);
