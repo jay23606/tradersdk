@@ -62,3 +62,6 @@ pub use tradersdk_providers::weex;
 
 #[cfg(feature = "ourbit")]
 pub use tradersdk_providers::ourbit;
+
+#[cfg(feature = "whitebit")]
+pub use tradersdk_providers::whitebit;

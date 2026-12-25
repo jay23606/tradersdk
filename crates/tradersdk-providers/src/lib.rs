@@ -68,6 +68,9 @@ pub use tradersdk_weex as weex;
 #[cfg(feature = "ourbit")]
 pub use tradersdk_ourbit as ourbit;
 
+#[cfg(feature = "whitebit")]
+pub use tradersdk_whitebit as whitebit;
+
 use anyhow::Result;
 use std::sync::Arc;
 use tradersdk_core::exchange::{Exchange, ExchangeConfig};
@@ -180,6 +183,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "ourbit")]
         "ourbit" => Ok(Arc::new(ourbit::OurbitTrader::with_config(config)?)),
+
+        #[cfg(feature = "whitebit")]
+        "whitebit" => Ok(Arc::new(whitebit::WhitebitTrader::with_config(config)?)),
 
         #[cfg(feature = "xt")]
         "xt" => Ok(Arc::new(xt::XtTrader::with_config(config)?)),
@@ -373,6 +379,19 @@ pub fn create_trader(
             market_type,
         ))),
 
+        #[cfg(feature = "whitebit")]
+        "whitebit" => {
+            let mut config = tradersdk_core::exchange::ExchangeConfig::new(market_type)
+                .testnet(credentials.testnet);
+            if !credentials.api_key.is_empty() {
+                config = config.credentials(tradersdk_core::Credentials::new(
+                    credentials.api_key.as_str(),
+                    credentials.api_secret.as_str(),
+                ));
+            }
+            Ok(Arc::new(whitebit::WhitebitTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -435,6 +454,9 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "ourbit")]
     exchanges.push("ourbit");
+
+    #[cfg(feature = "whitebit")]
+    exchanges.push("whitebit");
 
     exchanges
 }
