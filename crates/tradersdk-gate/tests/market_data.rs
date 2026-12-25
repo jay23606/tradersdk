@@ -68,6 +68,16 @@ async fn a_contract_ticker_is_in_coins() {
 }
 
 #[tokio::test]
+async fn an_inverse_ticker_is_in_dollars_and_counts_a_trade_once() {
+    let (server, gate) = gate(MarketType::Swap).await;
+    serve(&server, "/futures/btc/tickers", "ticker_btc");
+    let ticker = gate.ticker(INVERSE).await.unwrap();
+    // The exchange counts the buyer and the seller: 7444082.
+    assert_eq!(ticker.volume_24h, Some(d("3722041")));
+    assert_eq!(ticker.turnover_24h, None);
+}
+
+#[tokio::test]
 async fn funding_says_when_it_is_paid() {
     let (server, gate) = gate(MarketType::Swap).await;
     let contract = recorded("contracts_usdt")[0].clone();

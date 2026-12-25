@@ -111,7 +111,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 | `tests/common/mod.rs` | The server with instruments, ticker and clock; rows of orders, positions and fills; a check of the signature |
 | `tests/adapter.rs` | A `Subject` for spot and one for contracts, and `check(&subject).await` for each |
 | `tests/market_data.rs`, `trading.rs`, `account.rs` | What is special about this exchange |
-| `tests/live.rs` | `live::check_public` against the real exchange, `#[ignore]` |
+| `tests/live.rs` | `live::check_public` against the real exchange, `#[ignore]`; `live::check_public_within` with `Limits::quiet()` for a market with few trades |
 
 - Write the functions of the `Subject` that read a request (`read_order`, `signature`) from the documentation of the exchange, not from your code. Otherwise both make the same mistake.
 - `Subject::socket` describes the order connection: how to read a sign-in and an order from a message, and how the exchange answers. With it the kit runs its checks of orders twice, over REST and over the WebSocket, and adds those of the connection: answers in another order than the requests, a connection lost before the answer, a refused sign-in, and reads that open no connection.

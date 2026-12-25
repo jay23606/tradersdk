@@ -85,6 +85,26 @@ async fn contracts_of_trades_and_candles_are_counted_once() {
     assert_eq!(candles[1].turnover, Some(d("188845.7289")));
 }
 
+/// The years before the first candle are not read page by page.
+#[tokio::test]
+async fn candles_since_long_before_the_listing_take_few_requests() {
+    let (server, swap) = htx(MarketType::Swap).await;
+    let since = Some(1_700_000_000_123_456);
+    let candles = swap.candles(SWAP, Interval::M1, since, 2).await.unwrap();
+    assert_eq!(candles.len(), 2);
+    assert_eq!(candles[0].open_us, FIRST_CANDLE_US);
+    let asked = server.requests_to("GET", "/linear-swap-ex/market/history/kline");
+    assert!(asked.len() < 30, "{} requests", asked.len());
+    for request in asked {
+        let time = |name| Some(request.field(name)?.parse::<i64>().unwrap());
+        let Some((from, to)) = time("from").zip(time("to")) else {
+            continue;
+        };
+        // HTX refuses a time that touches more than 2000 candles.
+        assert!(to / 60 - from / 60 < 2_000, "{from} to {to}");
+    }
+}
+
 #[tokio::test]
 async fn a_ticker_without_a_price_is_an_error() {
     let (server, spot) = htx(MarketType::Spot).await;

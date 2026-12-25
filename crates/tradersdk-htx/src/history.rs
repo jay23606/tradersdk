@@ -66,21 +66,6 @@ fn candle_path(instrument: &Instrument) -> (&'static str, &'static str) {
     }
 }
 
-/// Start of the first candle that opens at a moment or after it, in seconds.
-fn first_candle(since_us: i64, interval: Interval) -> i64 {
-    let since = (since_us.max(0) + 999_999) / 1_000_000;
-    let step = interval.to_seconds() as i64;
-    // The days of HTX start at midnight in Hong Kong, which is 16:00 UTC, and
-    // its weeks on Sunday at that hour. Six and twelve hours are counted from
-    // there too.
-    let offset = match interval {
-        Interval::H6 | Interval::H12 | Interval::D1 => 16 * 3_600,
-        Interval::W1 => 3 * 86_400 + 16 * 3_600,
-        _ => 0,
-    };
-    since + (offset - since).rem_euclid(step)
-}
-
 /// How a list is turned page by page.
 pub(crate) struct List {
     pub(crate) path: &'static str,
@@ -195,19 +180,18 @@ impl HtxTrader {
                 ExchangeResult::Ok(candles)
             }
         };
-        let limit = limit as usize;
 
         // Spot has no way to ask for a time, only for the newest candles.
         if Venue::of(instrument) == Venue::Spot {
             let size = match since_us {
-                Some(_) => CANDLES as usize,
-                None => limit.min(CANDLES as usize),
+                Some(_) => CANDLES,
+                None => limit.min(CANDLES),
             };
+            let limit = limit as usize;
             let mut found = read(vec![("size", size.to_string())]).await?;
             match since_us {
                 Some(since) => {
-                    let first = first_candle(since, interval) * 1_000_000;
-                    found.retain(|candle| candle.open_us >= first);
+                    found.retain(|candle| candle.open_us >= since);
                     found.truncate(limit);
                 }
                 None => found
@@ -217,38 +201,34 @@ impl HtxTrader {
             return Ok(found);
         }
 
-        let step = interval.to_seconds() as i64;
-        let now = now_us() / 1_000_000;
-        let span = |wanted: usize| step * (wanted.min(CANDLES as usize) as i64 - 1);
-        let mut found: Vec<Candle> = Vec::new();
-        let Some(since) = since_us else {
-            let mut to = now;
-            while found.len() < limit {
-                let from = to - span(limit - found.len()).max(step - 1);
-                let mut page =
-                    read(vec![("from", from.to_string()), ("to", to.to_string())]).await?;
-                page.retain(|candle| (from..=to).contains(&(candle.open_us / 1_000_000)));
-                // Nothing left in this period: there is nothing older.
-                if page.is_empty() {
-                    break;
+        let since_us = since_us.map(|since| since.max(FIRST_CONTRACTS_US));
+        candles_from(
+            interval,
+            since_us,
+            limit,
+            CANDLES,
+            // One more comes when a window begins inside a candle, and HTX refuses
+            // a time with more than it gives.
+            CANDLES - 1,
+            |window, count| {
+                let page = read(match window {
+                    Some(Window { start_us, end_us }) => vec![
+                        ("from", (start_us / 1_000_000).to_string()),
+                        ("to", (end_us / 1_000_000).to_string()),
+                    ],
+                    None => vec![("size", count.to_string())],
+                });
+                async move {
+                    let mut page = page.await?;
+                    // The candle in which the window begins comes too.
+                    if let Some(Window { start_us, end_us }) = window {
+                        page.retain(|candle| (start_us..=end_us).contains(&candle.open_us));
+                    }
+                    Ok(page)
                 }
-                page.append(&mut found);
-                found = page;
-                to = from - 1;
-            }
-            found.drain(..found.len().saturating_sub(limit));
-            return Ok(found);
-        };
-        let mut from = first_candle(since.max(FIRST_CONTRACTS_US), interval);
-        while found.len() < limit && from <= now {
-            let to = from + span(limit - found.len());
-            let mut page = read(vec![("from", from.to_string()), ("to", to.to_string())]).await?;
-            page.retain(|candle| (from..=to).contains(&(candle.open_us / 1_000_000)));
-            found.append(&mut page);
-            from = to + step;
-        }
-        found.truncate(limit);
-        Ok(found)
+            },
+        )
+        .await
     }
 
     pub(crate) async fn read_funding(
@@ -647,23 +627,4 @@ impl HtxTrader {
 fn row_of<T: DeserializeOwned>(row: Value) -> ExchangeResult<T> {
     serde_json::from_value(row)
         .map_err(|error| ExchangeError::invalid_response(NAME, format!("unreadable row: {error}")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn long_candles_open_at_midnight_in_hong_kong() {
-        // 2023-11-14 22:13:20 UTC, a Tuesday.
-        let first = |interval| first_candle(1_700_000_000_000_000, interval);
-        // 04:00, 04:00 and 16:00 UTC of the next day.
-        assert_eq!(first(Interval::H6), 1_700_020_800);
-        assert_eq!(first(Interval::H12), 1_700_020_800);
-        assert_eq!(first(Interval::D1), 1_700_064_000);
-        // 00:00 UTC.
-        assert_eq!(first(Interval::H4), 1_700_006_400);
-        // A Sunday, 16:00 UTC.
-        assert_eq!(first(Interval::W1), 1_700_409_600);
-    }
 }

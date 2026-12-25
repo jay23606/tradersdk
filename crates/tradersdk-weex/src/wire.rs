@@ -259,6 +259,7 @@ pub(crate) struct TickerRow {
     /// 24 hours ago.
     #[serde(with = "num::ms_opt")]
     pub open_time: Option<i64>,
+    /// End of that time. It moves on every 15 minutes, and the prices are newer.
     #[serde(with = "num::ms_opt")]
     pub close_time: Option<i64>,
 }
@@ -285,7 +286,8 @@ impl TickerRow {
             open_24h: self.open_price,
             volume_24h: self.volume,
             turnover_24h: self.quote_volume,
-            ts_us: self.close_time,
+            // WEEX does not say when the prices were taken.
+            ts_us: None,
         }
     }
 }
