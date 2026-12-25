@@ -64,7 +64,8 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 - Oldest first, at most `limit` entries, as many pages as this takes.
 - With `since_us`: the first `limit` entries from that moment on. Most exchanges answer with the newest entries of a period; `history_from` finds the oldest ones. In the `Part` it asks for, `complete` is `false` as soon as anything was left out, also what you cut off yourself.
-- Candles go through `candles_from`. It asks only for windows that hold no more candles than an answer, and finds the first candle of a market when the start lies years before it. Check with the live exchange what it answers to a start long before the listing: some send candles of another time.
+- Candles go through `candles_from`. It asks only for windows that hold no more candles than an answer, and finds the first candle of a market when the start lies years before it. Every window has at least one whole second in it. Check with the live exchange what it answers to a start long before the listing: some send candles of another time.
+- Measure the page size of candles live, with a start, with an end only, with neither and with a start of zero. The answers can differ: KuCoin gives 1500 candles with a start and 100 without, and MEXC ignores an end without a start. Then ask for more of the newest candles than fit on one page and look for holes.
 - Without `since_us`: the newest `limit` entries of the period that the exchange looks back by default.
 - An order, position or fill that cannot be read is an error. A missing one is money that nobody watches.
 - When a list exists by settlement coin or kind of order only, ask for each and join them.
@@ -106,7 +107,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - `Subject::edit` answers a change. The kit changes an order and then cancels it by the id it was given back.
 - When the path of a request holds the id of an order, end the path in `*`: `/orders/*`.
 - Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).
-- Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss.
+- Test paging with `MockHttp::on_fn` and a list longer than one page, given out as the exchange does it: its page size, order, longest period and cursor. Compare the whole result, because a gap in the middle is easy to miss. A test of the newest entries takes its times from the clock: recorded ones get too old, and the test fails some day without a change in the code.
 - `MockWs::push` sends to every connection. When the exchange splits its streams between addresses, use `push_to`, and `disconnect_from` to lose one of the connections: every book has to come again as a snapshot. `MockWs::saying` closes a connection from the reply, as an exchange does after a refused sign-in.
 - After an answer that a limit was reached the client holds the next requests of that kind. Test what a refusal does with another code.
 - Follow live order books, one busy and one of a small coin, for ten minutes. Feed them to a `LocalBook`, as a reader does: it has to take every update. Compare them with requests. A book has to be equal to the answer with the same number. An answer between two updates proves nothing: a level can change twice in between.

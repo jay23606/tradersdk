@@ -31,6 +31,21 @@ impl Window {
         self.end_us - self.start_us < Self::SHORTEST
     }
 
+    /// The window to ask the exchange for. One without a whole second in it
+    /// would begin after its end once an adapter has rounded both to seconds or
+    /// milliseconds, and exchanges refuse that. The last second up to its end
+    /// is asked for instead.
+    fn to_ask(self) -> Self {
+        let whole = self.end_us.div_euclid(Self::SHORTEST) * Self::SHORTEST;
+        if whole >= self.start_us {
+            return self;
+        }
+        Self {
+            start_us: self.end_us - Self::SHORTEST + 1,
+            ..self
+        }
+    }
+
     /// Both ends in milliseconds, inside the window.
     #[must_use]
     pub fn ms(&self) -> (i64, i64) {
@@ -54,7 +69,9 @@ pub struct Part<T> {
 ///
 /// `fetch` reads one window, no longer than `longest`. It reads one page and
 /// says whether there was more; then a shorter window is asked for. Only a window
-/// that [is the shortest](Window::is_shortest) has to be read to its end.
+/// that [is the shortest](Window::is_shortest) has to be read to its end. Every
+/// window has a whole second in it, so it may begin a moment before `since_us`.
+/// Entries from before are left out here.
 pub async fn history_from<T, F, R>(
     since_us: i64,
     until_us: i64,
@@ -77,7 +94,7 @@ where
     let mut page = None;
     while found.len() < limit && start_us <= until_us {
         let end_us = start_us.saturating_add(span - 1).min(until_us);
-        let window = Window { start_us, end_us };
+        let window = Window { start_us, end_us }.to_ask();
         let mut part = fetch(window).await?;
         part.entries
             .retain(|entry| (start_us..=end_us).contains(&time_us(entry)));
@@ -177,19 +194,16 @@ where
     }
     let length = i64::try_from(interval.to_seconds()).unwrap_or(i64::MAX / 1_000_000) * 1_000_000;
     let longest = length.saturating_mul(page.max(1).into());
-    let window = |start_us: i64, until_us: i64| Window {
-        start_us,
-        end_us: start_us.saturating_add(longest - 1).min(until_us),
+    let window = |start_us: i64, until_us: i64| {
+        let end_us = start_us.saturating_add(longest - 1).min(until_us);
+        Window { start_us, end_us }.to_ask()
     };
     let mut until = timestamp_us();
-    // One more than asked for: the oldest of them opened before the start.
-    let (mut since, wanted) = match since_us {
-        Some(since) => (since, limit),
-        None => (
-            until.saturating_sub(length.saturating_mul(limit.into())),
-            limit.saturating_add(1),
-        ),
-    };
+    // In the length of `limit` candles as many of them open.
+    let mut since = since_us.unwrap_or_else(|| {
+        let back = length.saturating_mul(limit.into()) - 1;
+        until.saturating_sub(back)
+    });
     if since > until {
         return Ok(Vec::new());
     }
@@ -216,7 +230,7 @@ where
         ready = None;
     }
     let longest = Duration::from_micros(longest.unsigned_abs());
-    let found = history_from(since, until, longest, wanted, opened, |window| {
+    let found = history_from(since, until, longest, limit, opened, |window| {
         let ready = ready.take();
         let page = ready.is_none().then(|| fetch(Some(window), page));
         async move {
@@ -309,6 +323,31 @@ mod tests {
         assert_eq!(read(&[1, 2, 3], 10, 2, 1).await.0, [2]);
     }
 
+    /// What is left after the last whole window can be a few microseconds long.
+    #[tokio::test]
+    async fn no_window_is_too_short_to_be_asked_for() {
+        const UNTIL: i64 = 999_000_700;
+        let longest = Duration::from_secs(100);
+        for (since, entries, expected) in [
+            // Ten windows of 100 s and 300 microseconds.
+            (UNTIL - 1_000_000_299, vec![5, UNTIL], vec![5, UNTIL]),
+            (UNTIL, vec![UNTIL - 1, UNTIL], vec![UNTIL]),
+            (UNTIL - 600, vec![UNTIL - 601, UNTIL - 1], vec![UNTIL - 1]),
+        ] {
+            let read = |window: Window| {
+                let (start, end) = window.ms();
+                assert!(start <= end, "{window:?}");
+                assert!(window.end_us - window.start_us < 100_000_000);
+                let mut entries = entries.clone();
+                entries.retain(|at| (window.start_us..=window.end_us).contains(at));
+                let complete = true;
+                async move { Ok(Part { entries, complete }) }
+            };
+            let found = history_from(since, UNTIL, longest, 10, |at| *at, read).await;
+            assert_eq!(found.unwrap(), expected, "{since}");
+        }
+    }
+
     #[tokio::test]
     async fn the_first_page_with_entries_is_searched() {
         let step = Duration::from_micros(10);
@@ -364,6 +403,11 @@ mod tests {
                 Some(window) => (window.start_us, window.end_us, 20),
                 None => (first, now, 50),
             };
+            let second = end.div_euclid(1_000_000) * 1_000_000;
+            assert!(
+                window.is_none() || start <= second,
+                "no whole second in {window:?}"
+            );
             assert!(most <= page, "{most} candles");
             assert!(window.is_none_or(|_| end - start < 20 * MINUTE));
             let start = start.max(first).div_euclid(MINUTE)
@@ -400,6 +444,10 @@ mod tests {
         assert!(*found.last().unwrap() >= last);
         assert!(found.windows(2).all(|pair| pair[1] - pair[0] == MINUTE));
         assert!(asked <= 8, "{asked} requests");
+        // Whole pages, and nothing is asked for after the last of them.
+        let (found, asked) = minutes(first, None, 100).await;
+        assert_eq!((found.len(), asked), (100, 5));
+        assert!(*found.last().unwrap() >= last);
         // From a moment inside the history, and from one between two candles.
         assert_eq!(
             minutes(first, Some(first + 90 * MINUTE), 45).await,

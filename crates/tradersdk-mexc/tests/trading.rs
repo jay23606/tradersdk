@@ -432,3 +432,31 @@ async fn lists_are_read_past_one_page() {
         .windows(2)
         .all(|pair| pair[0].funding_us < pair[1].funding_us));
 }
+
+/// Spot gives the latest candles for an end without a start, whatever the end.
+#[tokio::test]
+async fn the_newest_spot_candles_are_read_page_by_page() {
+    const MINUTE: i64 = 60_000;
+    let (server, spot) = mexc(MarketType::Spot).await;
+    let last = tradersdk_core::utils::timestamp_ms() / MINUTE * MINUTE;
+    server.on_fn("GET", "/api/v3/klines", move |request| {
+        let number = |name| request.field(name).map(|v| v.parse::<i64>().unwrap());
+        let (start, end) = match (number("startTime"), number("endTime")) {
+            (Some(start), Some(end)) => (start, end.min(last)),
+            _ => (last - 499 * MINUTE, last),
+        };
+        let rows: Vec<Value> = ((start + MINUTE - 1) / MINUTE..=end / MINUTE)
+            .map(|minute| minute * MINUTE)
+            .map(|open| json!([open, "1", "2", "0.5", "1.5", "7", open + MINUTE, "10"]))
+            .collect();
+        assert!(rows.len() <= 500, "{} candles in a range", rows.len());
+        Answer::json(Value::Array(rows))
+    });
+    for limit in [3, 500, 1_200] {
+        let found = spot.candles(SPOT, Interval::M1, None, limit).await.unwrap();
+        let found: Vec<_> = found.iter().map(|c| c.open_us / 1_000).collect();
+        let limit = i64::from(limit);
+        let expected: Vec<_> = (1 - limit..=0).map(|step| last + step * MINUTE).collect();
+        assert_eq!(found, expected);
+    }
+}

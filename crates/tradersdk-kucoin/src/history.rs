@@ -21,6 +21,8 @@ const ANY_TIME: Duration = Duration::MAX;
 
 const FUTURES_CANDLES: usize = 200;
 const SPOT_CANDLES: usize = 1_500;
+/// What spot gives without a start. A start of 0 counts as none.
+const NEWEST_SPOT_CANDLES: u32 = 100;
 const FUNDING_RATES: usize = 100;
 const INTERESTS: usize = 200;
 const SPOT_ROWS: usize = 100;
@@ -176,7 +178,7 @@ impl KucoinTrader {
         };
         if let Some(since) = since_us {
             let read = |window: Window| {
-                let start = window.start_us.max(0).div_euclid(1_000_000);
+                let start = window.start_us.div_euclid(1_000_000).max(1);
                 // One second more: the end may be left out of the answer.
                 let end = window.end_us.div_euclid(1_000_000) + 1;
                 let page = page(format!("&startAt={start}&endAt={end}"));
@@ -192,12 +194,15 @@ impl KucoinTrader {
             return history_from(since, now_us(), ANY_TIME, limit, time, read).await;
         }
         let mut found: Vec<Candle> = Vec::new();
-        let mut range = String::new();
+        let up_to = |end: i64| format!("&startAt=1&endAt={end}");
+        let mut range = match limit <= NEWEST_SPOT_CANDLES {
+            true => String::new(),
+            false => up_to(now_us() / 1_000_000 + 1),
+        };
         loop {
             let rows = page(range).await?;
             let Some(first) = rows.first() else { break };
-            let end = first.open_us / 1_000_000;
-            range = format!("&startAt=0&endAt={end}");
+            range = up_to(first.open_us / 1_000_000);
             let more = rows.len() >= SPOT_CANDLES;
             let older: Vec<Candle> = std::mem::take(&mut found);
             found = rows;
