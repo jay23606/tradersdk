@@ -250,3 +250,17 @@ async fn a_wrong_subscription_ends_the_stream() {
     let (mut events, _task) = service.subscribe(subscription, 16).await.unwrap();
     assert!(events.recv().await.is_none());
 }
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let server = tradersdk_testkit::MockHttp::start().await;
+    common::mount(&server);
+    let socket = tradersdk_testkit::MockWs::start(|_| Vec::new()).await;
+    let config =
+        tradersdk_core::exchange::ExchangeConfig::new(tradersdk_core::exchange::MarketType::Spot)
+            .http_host(server.url())
+            .ws_host(socket.url());
+    let trader = tradersdk_upbit::UpbitTrader::with_config(config.clone()).unwrap();
+    let stream = tradersdk_upbit::MarketStreamService::with_config(config).unwrap();
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, SPOT).await;
+}

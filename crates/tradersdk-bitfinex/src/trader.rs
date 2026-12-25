@@ -88,11 +88,12 @@ pub struct BitfinexTrader {
 impl BitfinexTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        let cache = config.instrument_cache(NAME);
         Ok(Self {
+            currencies: cache.beside(),
+            cache,
             api: Api::new(config)?,
-            cache: Arc::default(),
             leverage: Arc::default(),
-            currencies: Arc::default(),
         })
     }
 

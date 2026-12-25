@@ -52,6 +52,7 @@ enum Bug {
     BadSignature,
     UnsignedRead,
     KeylessOrder,
+    ListOfItsOwn,
     TestnetIgnored,
     SecretInLog,
     /// The change of an order returns the id it had before.
@@ -77,7 +78,7 @@ struct Toy {
     /// Ids of the requests over the WebSocket, for [`Bug::AnswersByTurn`].
     sent: Arc<Mutex<VecDeque<String>>>,
     base: String,
-    cache: InstrumentCache,
+    cache: Arc<InstrumentCache>,
 }
 
 /// The order WebSocket: an HTTP request in a frame, after a sign-in.
@@ -214,8 +215,11 @@ impl Toy {
             orders,
             sent,
             base: config.http_url(base),
+            cache: match bug {
+                Bug::ListOfItsOwn => Arc::default(),
+                _ => config.instrument_cache(NAME),
+            },
             config,
-            cache: InstrumentCache::new(),
         }))
     }
 
@@ -815,6 +819,7 @@ planted! {
     BadSignature bad_signature: [requests_are_signed] [];
     UnsignedRead unsigned_read: [requests_are_signed] [];
     KeylessOrder keyless_order: [a_private_call_needs_a_key] [];
+    ListOfItsOwn list_of_its_own: [clones_of_a_config_share_the_instruments] [];
     TestnetIgnored testnet_ignored: [the_test_environment_is_not_the_real_market] [];
     SecretInLog secret_in_log: [nothing_secret_is_logged] [nothing_secret_is_logged];
     LostBySocketRepeated lost_by_socket_repeated: [] [a_lost_order_is_unknown_and_not_repeated];

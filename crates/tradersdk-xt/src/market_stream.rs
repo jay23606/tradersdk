@@ -92,18 +92,13 @@ impl MarketStreamService {
 
     /// XT says nothing about an unknown symbol on spot, so it is looked up.
     async fn find(&self, symbols: &[String]) -> Result<Vec<Arc<Instrument>>> {
-        let book = self.trader.instruments().await?;
         let mut found: Vec<Arc<Instrument>> = Vec::new();
         for symbol in symbols {
             let pair = symbol.split(':').next().unwrap_or_default().trim();
             let native = pair.replace('/', "_").to_lowercase();
-            let instrument = book
-                .all()
-                .iter()
-                .find(|instrument| instrument.native == native)
-                .ok_or_else(|| ExchangeError::symbol_not_found(NAME, symbol))?;
+            let instrument = self.trader.instrument(&native).await?;
             if !found.iter().any(|known| known.native == instrument.native) {
-                found.push(instrument.clone());
+                found.push(instrument);
             }
         }
         Ok(found)

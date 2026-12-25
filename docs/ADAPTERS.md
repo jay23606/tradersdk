@@ -17,7 +17,7 @@ The core does the work that is the same everywhere: rounding, checks of an order
 | `account.rs` | The private stream, an `AccountFeed` |
 | `market_stream.rs` | `MarketDataStream`, the public stream |
 
-The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its old `new(..) -> Self`. It implements `Exchange` and **not** `ExchangeTrader`: the core provides the old trait for it. Remove the code that this replaces; do not leave a second client beside the new one. Then add the adapter to `create_exchange` in `tradersdk-providers`.
+The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its old `new(..) -> Self`. The place for the instruments comes from the config, `config.instrument_cache(NAME)`: adapters and streams made from clones of one config then load the list once. What the adapter keeps besides the list lives in `cache.beside()`, because an adapter that finds the list loaded does not run `load_instruments`. The type implements `Exchange` and **not** `ExchangeTrader`: the core provides the old trait for it. Remove the code that this replaces; do not leave a second client beside the new one. Then add the adapter to `create_exchange` in `tradersdk-providers`.
 
 ## Rules
 
@@ -86,7 +86,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 
 **Private stream.** Implement `AccountFeed` and return `run_account_feed(feed, buffer).await`. `open` connects, signs in, subscribes and **waits for the answers**: a refused key is `Authentication`, a refused subscription is `PermissionDenied`. Payments of funding and other rows that are not trades are not fills. A row that cannot be read becomes `Unreadable`; the rows after it still arrive.
 
-**Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot. Subscribe to a symbol that does not exist on the live exchange: some accept it and stay silent, and then the adapter has to compare the symbols with a list first.
+**Public stream.** Keep the type and the events of `MarketDataStream`. Take depths and names from the documentation. A refused subscription is an error, a silent connection is left, and after a gap the book starts from a new snapshot. Subscribe to a symbol that does not exist on the live exchange: some accept it and stay silent, and then the adapter has to compare the symbols with a list first. A stream that needs the list has `with_config` too, keeps an adapter made from the same config, and takes each symbol through `instrument(symbol)`: a market that was listed after the list was loaded is then found.
 
 **Secrets.** Keys come from `config.require_credentials(NAME)` and are opened with `expose()` only where a request is signed. No request, header or sign-in frame goes to the log.
 
@@ -114,6 +114,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - Write the functions of the `Subject` that read a request (`read_order`, `signature`) from the documentation of the exchange, not from your code. Otherwise both make the same mistake.
 - `Subject::socket` describes the order connection: how to read a sign-in and an order from a message, and how the exchange answers. With it the kit runs its checks of orders twice, over REST and over the WebSocket, and adds those of the connection: answers in another order than the requests, a connection lost before the answer, a refused sign-in, and reads that open no connection.
 - `Subject::hedged` is an account that holds a long and a short of one market at once. It is there exactly when `OrderRules::position_side` is set. `mount` answers the request for the mode of the account, and `named` says whether an order names its position. Where it does not, the kit checks the side and `reduce_only` instead.
+- A stream that needs the list of instruments has a test with `shares_instruments`: the stream and an adapter are made from clones of one config, and the list is loaded once.
 - `Subject::edit` answers a change. The kit changes an order and then cancels it by the id it was given back.
 - When the path of a request holds the id of an order, end the path in `*`: `/orders/*`.
 - Check the signature against an example of the documentation, or a vector from the [static tests of ccxt](https://github.com/ccxt/ccxt/tree/master/ts/src/test/static) (MIT, name the source in a comment).

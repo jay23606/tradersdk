@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::warn;
-use tradersdk_core::exchange::{Exchange, ExchangeConfig};
+use tradersdk_core::exchange::{Exchange, ExchangeConfig, ExchangeResult};
 use tradersdk_core::models::{
     now_ns, BookUpdate, BookUpdateKind, MarketDataEvent, MarketDataSubscription, MarketType,
     OrderbookLevel, PublicTrade, TakerSide,
@@ -72,15 +72,27 @@ impl MarketStreamService {
     /// When the TLS library cannot start.
     #[must_use]
     pub fn new(testnet: bool, market_type: MarketType) -> Self {
-        let trader = BitflyerTrader::with_config(ExchangeConfig::new(market_type))
-            .expect("the HTTP client starts");
+        let stream = Self::with_config(ExchangeConfig::new(market_type));
         Self {
-            trader,
-            market_type,
             testnet,
-            url: WS.to_owned(),
-            silence: SILENCE,
+            ..stream.expect("the HTTP client starts")
         }
+    }
+
+    /// The stream with these settings. Credentials are not needed. A clone of
+    /// the config of a trader shares its list of instruments.
+    ///
+    /// # Errors
+    ///
+    /// The config asks for a test environment, or the TLS library cannot start.
+    pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        Ok(Self {
+            market_type: config.market_type,
+            testnet: config.testnet,
+            url: config.ws_url(WS),
+            silence: SILENCE,
+            trader: BitflyerTrader::with_config(config)?,
+        })
     }
 
     /// Connect to another server.

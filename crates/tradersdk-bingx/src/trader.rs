@@ -114,8 +114,8 @@ impl BingxTrader {
 
     fn build(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::new(InstrumentCache::default()),
             mode: Arc::default(),
         })
     }

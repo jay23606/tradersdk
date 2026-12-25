@@ -172,11 +172,12 @@ fn derivatives(channel: &'static str) -> Ask {
 impl KrakenTrader {
     /// Build from a configuration. A test network is refused, as Kraken has none.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        let cache = config.instrument_cache(NAME);
         let api = Api::new(config)?;
         Ok(Self {
             orders: Orders::new(&api),
             api,
-            cache: Arc::default(),
+            cache,
             ids: Arc::default(),
         })
     }

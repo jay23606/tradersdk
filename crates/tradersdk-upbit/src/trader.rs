@@ -99,8 +99,8 @@ impl UpbitTrader {
             ));
         }
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 

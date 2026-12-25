@@ -160,6 +160,7 @@ async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
 - **Errors are typed:** `InsufficientFunds`, `RateLimited` with the time to wait, `Authentication` and so on, with the code of the exchange.
 - **A call the exchange lacks is `Unsupported`,** and `capabilities()` says so in advance.
 - **Times are in microseconds.**
+- **Clones of one config share the list of instruments.** For several accounts, or for an account and a stream, use `config.clone().credentials(..)` instead of a new config: the list is then loaded once.
 
 ## Workspace
 

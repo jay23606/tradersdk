@@ -294,3 +294,11 @@ async fn trades_are_in_coins() {
     assert_eq!(trade.ts_exchange_ms, 1_798_106_618_957);
     assert!(trade.ts_local_ns > 0);
 }
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let (server, socket, config) = servers(60_000, acknowledged).await;
+    let trader = KucoinTrader::with_config(config.clone()).unwrap();
+    let stream = MarketStreamService::with_config(config);
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, "XBTUSDTM").await;
+}

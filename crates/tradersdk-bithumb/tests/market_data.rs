@@ -345,3 +345,17 @@ async fn a_wrong_subscription_is_not_silent() {
     let mut events = listen(&server, &socket, SYMBOL).await.unwrap();
     assert!(next(&mut events).await.is_none(), "the stream has to end");
 }
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let server = tradersdk_testkit::MockHttp::start().await;
+    common::mount(&server);
+    let socket = tradersdk_testkit::MockWs::start(|_| Vec::new()).await;
+    let config =
+        tradersdk_core::exchange::ExchangeConfig::new(tradersdk_core::exchange::MarketType::Spot)
+            .http_host(server.url())
+            .ws_host(socket.url());
+    let trader = tradersdk_bithumb::BithumbTrader::with_config(config.clone()).unwrap();
+    let stream = tradersdk_bithumb::MarketStreamService::with_config(config).unwrap();
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, SYMBOL).await;
+}

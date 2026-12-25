@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::warn;
-use tradersdk_core::exchange::{Exchange, ExchangeConfig};
+use tradersdk_core::exchange::{Exchange, ExchangeConfig, ExchangeResult};
 use tradersdk_core::models::{
     now_ns, BookUpdate, BookUpdateKind, LocalBook, MarketDataEvent, MarketDataSubscription,
     MarketType, OrderbookLevel, PublicTrade, TakerSide,
@@ -70,13 +70,23 @@ impl MarketStreamService {
     /// When the TLS library cannot start.
     #[must_use]
     pub fn new(testnet: bool, market_type: MarketType) -> Self {
-        let trader = PhemexTrader::new("", "", testnet, market_type);
-        let url = if testnet { WS_TEST } else { WS };
-        Self {
-            trader,
-            url: url.to_owned(),
+        let config = ExchangeConfig::new(market_type).testnet(testnet);
+        Self::with_config(config).expect("the HTTP client starts")
+    }
+
+    /// The stream with these settings. Credentials are not needed. A clone of
+    /// the config of a trader shares its list of instruments.
+    ///
+    /// # Errors
+    ///
+    /// The TLS library cannot start.
+    pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        let url = if config.testnet { WS_TEST } else { WS };
+        Ok(Self {
+            url: config.ws_url(url),
+            trader: PhemexTrader::with_config(config)?,
             silence: SILENCE,
-        }
+        })
     }
 
     /// Connect to another server.
