@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-marketdata"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "All tickers of an exchange market in one HTTP call, driven by declarative JSON specs"
 build = "build.rs"
