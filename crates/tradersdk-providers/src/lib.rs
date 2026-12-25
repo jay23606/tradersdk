@@ -50,6 +50,9 @@ pub use tradersdk_deribit as deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_phemex as phemex;
 
+#[cfg(feature = "bitflyer")]
+pub use tradersdk_bitflyer as bitflyer;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_xt as xt;
 
@@ -70,6 +73,7 @@ pub use tradersdk_ourbit as ourbit;
 
 use anyhow::Result;
 use std::sync::Arc;
+#[cfg(feature = "bitflyer")]
 use tradersdk_core::exchange::{Exchange, ExchangeConfig};
 use tradersdk_core::models::MarketType;
 
@@ -159,6 +163,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
+
+        #[cfg(feature = "bitflyer")]
+        "bitflyer" => Ok(Arc::new(bitflyer::BitflyerTrader::with_config(config)?)),
 
         #[cfg(feature = "kraken")]
         "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
@@ -373,6 +380,16 @@ pub fn create_trader(
             market_type,
         ))),
 
+        #[cfg(feature = "bitflyer")]
+        "bitflyer" => {
+            let mut config = ExchangeConfig::new(market_type);
+            if !credentials.api_key.is_empty() {
+                let pair = Credentials::new(credentials.api_key, credentials.api_secret);
+                config = config.credentials(pair);
+            }
+            Ok(Arc::new(bitflyer::BitflyerTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -417,6 +434,9 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "phemex")]
     exchanges.push("phemex");
+
+    #[cfg(feature = "bitflyer")]
+    exchanges.push("bitflyer");
 
     #[cfg(feature = "xt")]
     exchanges.push("xt");

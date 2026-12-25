@@ -1,0 +1,20 @@
+[
+  {
+    "id": 2661043599,
+    "side": "SELL",
+    "price": 7842018,
+    "size": 0.00189999,
+    "exec_date": "2026-12-24T19:26:29.507",
+    "buy_child_order_acceptance_id": "JRF20261224-192626-032387",
+    "sell_child_order_acceptance_id": "JRF20261224-192629-004114"
+  },
+  {
+    "id": 2661043596,
+    "side": "BUY",
+    "price": 7847260,
+    "size": 0.01,
+    "exec_date": "2026-12-24T19:25:46.31",
+    "buy_child_order_acceptance_id": "JRF20261224-192546-023734",
+    "sell_child_order_acceptance_id": "JRF20261224-192545-027301"
+  }
+]
