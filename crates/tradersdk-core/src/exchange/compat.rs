@@ -549,7 +549,9 @@ fn capabilities<T: Exchange>(exchange: &T) -> ExchangeCapabilities {
         set_leverage: has(Capability::SetLeverage),
         set_margin_mode: has(Capability::SetMarginMode),
         set_position_mode: has(Capability::PositionMode),
-        close_position: when(places && swap && calls.has(Capability::Positions)),
+        close_position: when(
+            places && swap && rules.reduce_only && calls.has(Capability::Positions),
+        ),
         get_position: has(Capability::Positions),
         get_positions: has(Capability::Positions),
         get_current_price: has(Capability::Ticker),

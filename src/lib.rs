@@ -3,7 +3,7 @@
 //! This library provides a unified interface for trading across multiple
 //! cryptocurrency exchanges with support for:
 //!
-//! - Modular exchange crates (22 exchanges via tradersdk-providers)
+//! - Modular exchange crates (23 exchanges via tradersdk-providers)
 //! - REST and WebSocket APIs
 //! - Market and limit orders
 //! - Position management

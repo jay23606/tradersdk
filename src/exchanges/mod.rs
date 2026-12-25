@@ -57,6 +57,9 @@ pub use tradersdk_providers::bithumb;
 #[cfg(feature = "cryptocom")]
 pub use tradersdk_providers::cryptocom;
 
+#[cfg(feature = "gemini")]
+pub use tradersdk_providers::gemini;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_providers::xt;
 
