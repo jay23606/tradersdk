@@ -131,6 +131,33 @@ async fn call(client: &HttpClient, mode: Mode, server: &Server) -> ExchangeResul
 const OK: Answer = Answer::Reply(200, "", "\"done\"");
 
 #[tokio::test]
+async fn a_header_is_sent_once() {
+    let server = Server::start(&[OK]).await;
+    let _: String = client()
+        .send(
+            Mode::Write,
+            || {
+                Ok(ApiRequest::new(Method::Post, server.url.as_str())
+                    .json("{}")
+                    .header("X-Time", "1")
+                    .header("content-type", "text/plain")
+                    .header("X-Time", "2"))
+            },
+            |reply| reply.json(),
+        )
+        .await
+        .unwrap();
+    let request = server.requests()[0].to_lowercase();
+    let values = |name: &str| -> Vec<String> {
+        let lines = request.lines().filter_map(|line| line.split_once(": "));
+        let named = lines.filter(|(key, _)| *key == name);
+        named.map(|(_, value)| value.to_string()).collect()
+    };
+    assert_eq!(values("content-type"), ["text/plain"]);
+    assert_eq!(values("x-time"), ["2"]);
+}
+
+#[tokio::test]
 async fn a_read_is_repeated_and_signed_again() {
     let server = Server::start(&[Answer::Reply(502, "", ""), Answer::Drop, OK]).await;
     let built = AtomicUsize::new(0);

@@ -80,9 +80,15 @@ impl ApiRequest {
         }
     }
 
-    /// Add a header.
+    /// Set a header. It takes the place of a header with the same name, in any
+    /// case of its letters: an exchange may refuse a request that has one twice.
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
-        self.headers.push((name, value.into()));
+        let header = (name, value.into());
+        let same = |known: &&mut (&str, String)| known.0.eq_ignore_ascii_case(name);
+        match self.headers.iter_mut().find(same) {
+            Some(known) => *known = header,
+            None => self.headers.push(header),
+        }
         self
     }
 

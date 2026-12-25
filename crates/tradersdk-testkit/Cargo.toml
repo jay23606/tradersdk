@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-testkit"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 authors = ["suenot"]
 description = "Mock exchange servers and the checks every tradersdk adapter must pass"

@@ -4,6 +4,14 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-25
+Orders on MEXC futures did not work in 0.10.0 and 0.11.0: MEXC refused every order, cancellation and change of leverage. If you trade there, update. Spot and reading an account were not affected.
+
+New crate versions: core 0.10.1, testkit 0.3.2.
+### Fixed
+- MEXC: placing and cancelling futures orders and setting the leverage failed with "Not Found". The request had the header `Content-Type` twice, and MEXC refuses that. Ourbit got the same request, and it is fixed there too. (#239)
+- For authors of adapters: `ApiRequest::header` replaces a header of the same name instead of adding a second one, and the mock exchange of the test kit refuses a request with a repeated header. (#239)
+
 ## [0.11.0] - 2026-12-25
 One call, `create_market_stream`, now gives the live trades and order books of any exchange by its name. The client keeps to the rate limit of an exchange after a pause too. Before, it could go over the limit, and Bitfinex blocked the address for it. Faults in the market data of Gate, HTX and WEEX are fixed.
 
