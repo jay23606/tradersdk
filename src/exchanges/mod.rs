@@ -51,6 +51,9 @@ pub use tradersdk_providers::upbit;
 #[cfg(feature = "whitebit")]
 pub use tradersdk_providers::whitebit;
 
+#[cfg(feature = "bithumb")]
+pub use tradersdk_providers::bithumb;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_providers::xt;
 

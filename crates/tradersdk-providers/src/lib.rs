@@ -56,6 +56,9 @@ pub use tradersdk_upbit as upbit;
 #[cfg(feature = "whitebit")]
 pub use tradersdk_whitebit as whitebit;
 
+#[cfg(feature = "bithumb")]
+pub use tradersdk_bithumb as bithumb;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_xt as xt;
 
@@ -171,6 +174,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "whitebit")]
         "whitebit" => Ok(Arc::new(whitebit::WhitebitTrader::with_config(config)?)),
+
+        #[cfg(feature = "bithumb")]
+        "bithumb" => Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?)),
 
         #[cfg(feature = "kraken")]
         "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
@@ -411,6 +417,12 @@ pub fn create_trader(
             Ok(Arc::new(whitebit::WhitebitTrader::with_config(config)?))
         }
 
+        #[cfg(feature = "bithumb")]
+        "bithumb" => {
+            let config = config_of(&credentials, market_type);
+            Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -480,6 +492,9 @@ pub fn supported_exchanges() -> Vec<&'static str> {
     #[cfg(feature = "whitebit")]
     exchanges.push("whitebit");
 
+    #[cfg(feature = "bithumb")]
+    exchanges.push("bithumb");
+
     exchanges
 }
 
@@ -501,7 +516,7 @@ mod tests {
 
     fn markets_of(name: &str) -> &'static [MarketType] {
         match name {
-            "upbit" => &[MarketType::Spot],
+            "upbit" | "bithumb" => &[MarketType::Spot],
             _ => &[MarketType::Spot, MarketType::Swap],
         }
     }

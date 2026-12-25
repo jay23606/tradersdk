@@ -22,7 +22,7 @@ readme = "README.md"
 default = ["full"]
 
 # All available exchanges
-full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "upbit", "whitebit"]
+full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "upbit", "whitebit", "bithumb"]
 
 # Individual exchanges — propagate to tradersdk-providers features
 bybit = ["tradersdk-providers/bybit"]
@@ -45,6 +45,7 @@ weex = ["tradersdk-providers/weex"]
 ourbit = ["tradersdk-providers/ourbit"]
 upbit = ["tradersdk-providers/upbit"]
 whitebit = ["tradersdk-providers/whitebit"]
+bithumb = ["tradersdk-providers/bithumb"]
 
 # Optional features
 storage = ["dep:tradersdk-storage"]

@@ -19,7 +19,7 @@ fn public_streams_are_usable_through_the_facade() {
 fn every_exchange_has_a_module() {
     #[allow(unused_imports)]
     use tradersdk::exchanges::{
-        binance, bingx, bitfinex, bitget, bybit, deribit, gate, htx, hyperliquid, kraken, kucoin,
-        lbank, mexc, okx, ourbit, phemex, upbit, weex, whitebit, xt,
+        binance, bingx, bitfinex, bitget, bithumb, bybit, deribit, gate, htx, hyperliquid, kraken,
+        kucoin, lbank, mexc, okx, ourbit, phemex, upbit, weex, whitebit, xt,
     };
 }
