@@ -24,6 +24,7 @@ use crate::wire::{
 const OPEN_PAGE: usize = 100;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -42,6 +43,7 @@ const SPOT: Capabilities = Capabilities::of(&[
 
 /// The test network of the futures market has no streams.
 const SIM: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

@@ -37,11 +37,10 @@ async fn public_data_is_readable() {
     }
 }
 
-/// What the check counts as a problem and Bithumb just does: it tells no
-/// server time, and a quiet market has no candle for an hour without trades.
+/// What the check counts as a problem and Bithumb just does: a quiet market has
+/// no candle for an hour without trades.
 fn expected(symbol: &str, problem: &str) -> bool {
-    let quiet = symbol != "BTC/KRW";
-    problem.starts_with("server time:") || (quiet && problem.ends_with("not hourly and ascending"))
+    symbol != "BTC/KRW" && problem.ends_with("not hourly and ascending")
 }
 
 /// The bands of price steps are Bithumb's own: every price in the books of the

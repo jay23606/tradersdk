@@ -4,6 +4,7 @@ use serde_json::json;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tradersdk_bithumb::BithumbTrader;
 use tradersdk_bybit::BybitTrader;
 use tradersdk_core::exchange::{Exchange, ExchangeConfig, MarketType};
 use tradersdk_core::Credentials;
@@ -103,6 +104,25 @@ async fn a_ping_keeps_the_connection_of_the_adapter() {
         );
     }
     assert!(warmer.warm("okx").await.is_none(), "it was not added");
+}
+
+#[tokio::test]
+async fn an_exchange_without_a_clock_is_kept_open_too() {
+    let server = MockHttp::start().await.keep_alive();
+    let markets = json!([{"market": "KRW-BTC", "korean_name": "", "english_name": "Bitcoin"}]);
+    server.on("GET", "/v1/market/all", Answer::json(markets));
+    let config = ExchangeConfig::new(MarketType::Spot).http_host(server.url());
+    let bithumb: Arc<dyn Exchange> = Arc::new(BithumbTrader::with_config(config).unwrap());
+    let warmer = Warmer::new(TIMEOUT).exchange("bithumb", bithumb);
+
+    for _ in 0..2 {
+        let ping = warmer.warm("bithumb").await.unwrap();
+        assert!(ping.success, "{ping:?}");
+        assert_eq!(ping.server_time_us, None);
+    }
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].connection, requests[1].connection);
 }
 
 #[tokio::test(start_paused = true)]

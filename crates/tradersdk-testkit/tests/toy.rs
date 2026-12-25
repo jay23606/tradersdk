@@ -329,6 +329,7 @@ impl Exchange for Toy {
 
     fn capabilities(&self) -> Capabilities {
         let listed = Capabilities::of(&[
+            Capability::ServerTime,
             Capability::Ticker,
             Capability::Balances,
             Capability::ConnectOrders,

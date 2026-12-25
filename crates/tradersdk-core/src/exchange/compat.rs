@@ -41,7 +41,7 @@ impl<T: Exchange + 'static> ExchangeTrader for T {
     }
 
     async fn test_connection(&self) -> Result<bool> {
-        self.server_time_us().await?;
+        self.ping().await?;
         if Exchange::capabilities(self).has(Capability::Balances) {
             // Only a signed call shows that the key works.
             if let Err(error) = self.balances().await {
@@ -564,7 +564,7 @@ fn capabilities<T: Exchange>(exchange: &T) -> ExchangeCapabilities {
         get_open_interest: has(Capability::OpenInterest),
         get_open_interest_history: has(Capability::OpenInterestHistory),
         get_balance: has(Capability::Balances),
-        get_server_time: CapabilityStatus::Supported,
+        get_server_time: has(Capability::ServerTime),
         test_connection: CapabilityStatus::Supported,
         ws_orderbook: no,
         ws_trades: no,

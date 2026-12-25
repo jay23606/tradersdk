@@ -38,6 +38,7 @@ const CANCELLED_AT_ONCE: u32 = 100;
 const CANCEL_ROUNDS: usize = 100;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

@@ -227,10 +227,6 @@ impl Exchange for BithumbTrader {
         Ok(instruments)
     }
 
-    async fn server_time_us(&self) -> ExchangeResult<i64> {
-        Err(self.unsupported("server_time_us"))
-    }
-
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let row: TickerRow = self.one("/v1/ticker", &instrument).await?;

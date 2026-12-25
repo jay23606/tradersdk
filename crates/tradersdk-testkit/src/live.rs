@@ -58,12 +58,16 @@ pub async fn check_public(exchange: &dyn Exchange, symbol: &str) -> String {
     let listed = exchange.capabilities();
     let now = now_us();
 
-    if let Some(time) = report.read("server time", exchange.server_time_us().await) {
-        report.line(format!("clock differs by {} us", time - now));
-        report.expect(
-            (time - now).abs() < MINUTE,
-            format!("server time is {time}"),
-        );
+    report.read("ping", exchange.ping().await);
+    if listed.has(Capability::ServerTime) {
+        let now = now_us();
+        if let Some(time) = report.read("server time", exchange.server_time_us().await) {
+            report.line(format!("clock differs by {} us", time - now));
+            report.expect(
+                (time - now).abs() < MINUTE,
+                format!("server time is {time}"),
+            );
+        }
     }
     if let Some(book) = report.read("instruments", exchange.instruments().await) {
         let active = book.all().iter().filter(|item| item.active).count();

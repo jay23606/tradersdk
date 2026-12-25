@@ -289,6 +289,16 @@ async fn connected(socket: &MockWs) -> (MockHttp, GeminiTrader) {
 }
 
 #[tokio::test]
+async fn a_ping_goes_over_http() {
+    let socket = MockWs::start(|_| Vec::new()).await;
+    let (server, gemini) = closed(&socket).await;
+    server.on("GET", "/v1/symbols", Answer::json(json!(["btcusd"])));
+    assert_eq!(gemini.ping().await.unwrap(), None);
+    assert_eq!(server.requests_to("GET", "/v1/symbols").len(), 1);
+    assert!(socket.connections().is_empty());
+}
+
+#[tokio::test]
 async fn a_market_order_waits_for_the_connection() {
     let socket = MockWs::start(|asked| {
         vec![json!({"id": asked["id"], "status": 200,

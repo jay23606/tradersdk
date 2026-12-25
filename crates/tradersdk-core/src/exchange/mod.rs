@@ -68,7 +68,9 @@ pub trait Exchange: Send + Sync {
     async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>>;
 
     /// Clock of the exchange, in microseconds.
-    async fn server_time_us(&self) -> ExchangeResult<i64>;
+    async fn server_time_us(&self) -> ExchangeResult<i64> {
+        Err(self.unsupported("server_time_us"))
+    }
 
     /// Prices and 24-hour statistics.
     async fn ticker(&self, _symbol: &str) -> ExchangeResult<Ticker> {
@@ -256,6 +258,16 @@ pub trait Exchange: Send + Sync {
     /// The error of a call the adapter does not have.
     fn unsupported(&self, call: &str) -> ExchangeError {
         ExchangeError::unsupported(self.name(), format!("{call} on {:?}", self.market_type()))
+    }
+
+    /// Reach the exchange with a public HTTP request, always a new one. Returns
+    /// its clock in microseconds, or `None` where the answer has no time. An
+    /// exchange that tells no time is asked for its list of instruments.
+    async fn ping(&self) -> ExchangeResult<Option<i64>> {
+        if self.capabilities().has(Capability::ServerTime) {
+            return self.server_time_us().await.map(Some);
+        }
+        self.load_instruments().await.map(|_| None)
     }
 
     /// All instruments of this market, at most an hour old.

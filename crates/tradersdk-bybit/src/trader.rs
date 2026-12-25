@@ -43,6 +43,7 @@ const POSITION_MODE_IS_SET: &str = "110025";
 const LEVERAGE_IS_SET: &str = "110043";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

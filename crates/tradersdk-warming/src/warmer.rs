@@ -51,8 +51,8 @@ struct State {
 ///
 /// A ping is a request over HTTP through the adapter. It keeps open the
 /// connection for the orders that go over HTTP and for everything else. This
-/// holds for the host that answers with the time. An adapter that sends orders
-/// to another host, and a second request at the same moment, still open a
+/// holds for the host that the ping goes to. An adapter that sends orders to
+/// another host, and a second request at the same moment, still open a
 /// connection of their own.
 ///
 /// Clones share the connections and the metrics.
@@ -86,8 +86,8 @@ impl Warmer {
         self
     }
 
-    /// Add an adapter. The ping reads the time of the exchange. A name given
-    /// before is replaced.
+    /// Add an adapter. The ping is [`Exchange::ping`]. A name given before is
+    /// replaced.
     pub fn exchange(self, name: impl Into<String>, exchange: Arc<dyn Exchange>) -> Self {
         let connect = AtomicBool::new(exchange.capabilities().has(Capability::ConnectOrders));
         self.target(name, move || {
@@ -96,16 +96,16 @@ impl Warmer {
                 tokio::spawn(connect_orders(exchange.clone()));
             }
             async move {
-                let time_us = exchange.server_time_us().await;
-                time_us.map(Some).map_err(|error| error.to_string())
+                let answer = exchange.ping().await;
+                answer.map_err(|error| error.to_string())
             }
         })
     }
 
-    /// Add a connection with its own request, for example of an adapter that
-    /// has only the old trait. The request must go through the client whose
-    /// connections are to stay open. It returns the time of the exchange in
-    /// microseconds, if it reads one.
+    /// Add a connection with its own request, for example to another host of an
+    /// adapter. The request must go through the client whose connections are to
+    /// stay open. It returns the time of the exchange in microseconds, if it
+    /// reads one.
     pub fn target<F, Fut>(mut self, name: impl Into<String>, ping: F) -> Self
     where
         F: Fn() -> Fut + Send + Sync + 'static,

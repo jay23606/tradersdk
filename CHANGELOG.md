@@ -3,7 +3,15 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bitflyer 0.1.0, bithumb 0.1.0, bybit 0.3.0, cryptocom 0.1.0, deribit 0.2.0, gate 0.3.0, gemini 0.1.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, whitebit 0.1.0, xt 0.2.0, marketdata 0.3.0, warming 0.3.0.
+
+## [0.10.0] - 2026-12-25
+Every exchange has the `Exchange` interface now, 24 in all. Six are new: Upbit, WhiteBIT, Bithumb, Crypto.com, Gemini and bitFlyer. BitMart is gone, because the exchange has closed. Where an exchange takes orders over a WebSocket, they go over it, on a connection that is opened before the first order.
+
+If you trade on LBank, update before January 1, 2027: on that day it switches off the API that older versions use. Orders on USDT perpetuals of HTX already need this version.
+
+Orders and account events are tested against a local server and have not run on a real account yet, so begin on a test network or with the smallest size. Public data and live streams are checked on the real exchanges. Code that uses `create_trader` keeps working, with the changes under Changed and Removed.
+
+New crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bitflyer 0.1.0, bithumb 0.1.0, bybit 0.3.0, cryptocom 0.1.0, deribit 0.2.0, gate 0.3.0, gemini 0.1.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, whitebit 0.1.0, xt 0.2.0, marketdata 0.3.0, providers 0.4.0, testkit 0.3.0, trading 0.4.0, warming 0.3.0.
 ### Added
 - Binance, Bitfinex, Bitget, Bybit, Crypto.com, Deribit, Gate, Gemini, HTX, Hyperliquid, Kraken, KuCoin, OKX and WhiteBIT: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken and for market orders on Gemini, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #75, #79, #82, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
@@ -18,6 +26,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - For authors of adapters: `HttpClient::refusing_with` names the status with which an exchange refuses, for one that refuses with HTTP 500. Such an answer is no longer taken for a lost one. (#50)
 - For authors of adapters: `close_position` is `Unsupported` where `OrderRules::reduce_only` is `false`, because a plain order could open the opposite position. The test kit checks that such an exchange sends nothing for `close_position` and for a reduce-only order. (#197)
 - `Exchange::best_prices` reads the best bid and ask of a market with one request. Market orders and entries take their price from it, so they no longer wait for the rest of a ticker that needs several requests. (#214)
+- `Exchange::ping` reaches an exchange with a small public request, and `Capability::ServerTime` says whether it tells its time. Bithumb does not. `test_connection` and `Warmer` use the ping, so they work there too. (#227)
 - `Candle::join` makes one candle out of several in a row. (#209)
 - `Interval` has candles of 3 minutes and of 2, 6 and 12 hours: `M3`, `H2`, `H6` and `H12`. An exchange that lacks one answers `Unsupported`: MEXC and Ourbit have none of them; Bithumb and Upbit only 3 minutes; Gemini only 6 hours; Bitfinex only 6 and 12 hours; Kraken only 12 hours, on perpetuals. 3 minutes are missing on Crypto.com and WEEX, 2 hours on Bitget spot, 6 hours on Hyperliquid and on perpetuals of KuCoin, and perpetuals of WEEX have only 12 hours. Candles of 6 and 12 hours are counted from 00:00 UTC, except on HTX and LBank spot (16:00 UTC) and Deribit (08:00 UTC). (#222)
 - Exchanges and market streams made from clones of one `ExchangeConfig` share one list of instruments. A program that trades several accounts, or trades and reads a stream, loads the list once an hour and not once for each of them. (#215)
@@ -265,6 +274,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - HTX: the volume of a trade, of a candle and of 24 hours on perpetuals counts a contract once. Before, it was twice the real one, because HTX adds the buyer and the seller. (#207)
 - HTX: public trades of perpetuals are read. Before, one cancelled trade among them made the call fail. (#208)
 - HTX: the open, high and low of a perpetual are those of the last 24 hours. Before, they were those of a day that starts at 16:00 UTC. The ticker has the mark price and the index price too. (#209, #214)
+- HTX: a wrong API key on perpetuals is an `Authentication` error, as it is on spot. Before, it was a general exchange error. (#228)
 - Hyperliquid: orders, cancellations and leverage. Hyperliquid refused all of them, because they were signed in a wrong way. (#44)
 - Hyperliquid: a spot order goes to the spot market. Before, it was sent to a perpetual. (#44)
 - Hyperliquid: a cancellation and a leverage change that were refused are errors. Before, they were reported as done. (#44)

@@ -365,6 +365,7 @@ async fn call(exchange: &dyn Exchange, subject: &Subject, what: Capability) -> E
         call.await.map(|_| ())
     }
     match what {
+        Capability::ServerTime => done(exchange.server_time_us()).await,
         Capability::Ticker => done(exchange.ticker(symbol)).await,
         Capability::OrderBook => done(exchange.order_book(symbol, 5)).await,
         Capability::Candles => done(exchange.candles(symbol, Interval::H1, None, 10)).await,
@@ -1102,9 +1103,11 @@ async fn a_refused_sign_in_stops_no_order(subject: Case<'_>) -> Outcome {
 async fn reads_open_no_order_socket(subject: Case<'_>) -> Outcome {
     let stand = Stand::unopened(subject).await?;
     for what in stand.exchange.capabilities().iter() {
+        // Gemini tells the time over a WebSocket of its own.
         let opens = matches!(
             what,
-            Capability::ConnectOrders
+            Capability::ServerTime
+                | Capability::ConnectOrders
                 | Capability::PlaceOrder
                 | Capability::EditOrder
                 | Capability::CancelOrder
