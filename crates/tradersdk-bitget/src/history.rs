@@ -478,6 +478,8 @@ mod tests {
         let at = 1_700_000_000_000_000;
         let first = |interval| first_candle(at, interval);
         assert_eq!(first(Interval::M1), 1_700_000_040_000);
+        assert_eq!(first(Interval::H6), 1_700_006_400_000);
+        assert_eq!(first(Interval::H12), 1_700_006_400_000);
         assert_eq!(first(Interval::D1), 1_700_006_400_000);
         // Monday, 2023-11-20.
         assert_eq!(first(Interval::W1), 1_700_438_400_000);

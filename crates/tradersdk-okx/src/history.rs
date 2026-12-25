@@ -436,4 +436,10 @@ mod tests {
         assert_eq!(bar(Interval::W1), "1Wutc");
         assert_eq!(bar(Interval::H4), "4H");
     }
+
+    #[test]
+    fn half_days_open_at_midnight_utc() {
+        assert_eq!(bar(Interval::H6), "6Hutc");
+        assert_eq!(bar(Interval::H12), "12Hutc");
+    }
 }

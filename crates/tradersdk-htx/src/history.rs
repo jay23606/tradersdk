@@ -648,3 +648,22 @@ fn row_of<T: DeserializeOwned>(row: Value) -> ExchangeResult<T> {
     serde_json::from_value(row)
         .map_err(|error| ExchangeError::invalid_response(NAME, format!("unreadable row: {error}")))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_candles_open_at_midnight_in_hong_kong() {
+        // 2023-11-14 22:13:20 UTC, a Tuesday.
+        let first = |interval| first_candle(1_700_000_000_000_000, interval);
+        // 04:00, 04:00 and 16:00 UTC of the next day.
+        assert_eq!(first(Interval::H6), 1_700_020_800);
+        assert_eq!(first(Interval::H12), 1_700_020_800);
+        assert_eq!(first(Interval::D1), 1_700_064_000);
+        // 00:00 UTC.
+        assert_eq!(first(Interval::H4), 1_700_006_400);
+        // A Sunday, 16:00 UTC.
+        assert_eq!(first(Interval::W1), 1_700_409_600);
+    }
+}

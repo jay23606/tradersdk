@@ -462,3 +462,12 @@ async fn the_newest_spot_candles_are_read_page_by_page() {
         assert_eq!(found, expected);
     }
 }
+
+#[tokio::test]
+async fn lengths_mexc_has_no_candles_of_are_unsupported() {
+    let (_server, spot) = mexc(MarketType::Spot).await;
+    for interval in [Interval::M3, Interval::H2, Interval::H6, Interval::H12] {
+        let error = spot.candles(SPOT, interval, None, 10).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unsupported, "{interval:?}");
+    }
+}

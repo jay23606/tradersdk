@@ -8,6 +8,10 @@
 //!
 //! There is no test network. A configuration that asks for one is refused.
 //!
+//! Spot candles of 6 hours, 12 hours and a day are counted from 16:00 UTC, those
+//! of a week from Saturday at that hour. Candles of contracts are counted from
+//! 00:00 UTC and from Monday.
+//!
 //! LBank opens order placement to accounts on request (code 1710018 without
 //! it), and only a V3 API key works (code 1710015 for a V2 key).
 //!

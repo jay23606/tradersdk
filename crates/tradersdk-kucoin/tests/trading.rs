@@ -538,6 +538,18 @@ async fn candles_longer_than_a_page_are_read_whole() {
     assert_eq!(server.requests_to("GET", "/api/v1/kline/query").len(), 3);
 }
 
+#[tokio::test]
+async fn contracts_have_no_candles_of_six_hours() {
+    let (server, trader) = swap().await;
+    let asked = server.requests_to("GET", "/api/v1/kline/query").len();
+    let error = trader.candles(SWAP, Interval::H6, None, 10).await;
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Unsupported);
+    assert_eq!(
+        server.requests_to("GET", "/api/v1/kline/query").len(),
+        asked
+    );
+}
+
 /// Spot takes a start of 0 for none, and without a start it gives 100 candles.
 #[tokio::test]
 async fn spot_candles_are_read_page_by_page() {

@@ -19,6 +19,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - For authors of adapters: `close_position` is `Unsupported` where `OrderRules::reduce_only` is `false`, because a plain order could open the opposite position. The test kit checks that such an exchange sends nothing for `close_position` and for a reduce-only order. (#197)
 - `Exchange::best_prices` reads the best bid and ask of a market with one request. Market orders and entries take their price from it, so they no longer wait for the rest of a ticker that needs several requests. (#214)
 - `Candle::join` makes one candle out of several in a row. (#209)
+- `Interval` has candles of 3 minutes and of 2, 6 and 12 hours: `M3`, `H2`, `H6` and `H12`. An exchange that lacks one answers `Unsupported`: MEXC and Ourbit have none of them; Bithumb and Upbit only 3 minutes; Gemini only 6 hours; Bitfinex only 6 and 12 hours; Kraken only 12 hours, on perpetuals. 3 minutes are missing on Crypto.com and WEEX, 2 hours on Bitget spot, 6 hours on Hyperliquid and on perpetuals of KuCoin, and perpetuals of WEEX have only 12 hours. Candles of 6 and 12 hours are counted from 00:00 UTC, except on HTX and LBank spot (16:00 UTC) and Deribit (08:00 UTC). (#222)
 - Exchanges and market streams made from clones of one `ExchangeConfig` share one list of instruments. A program that trades several accounts, or trades and reads a stream, loads the list once an hour and not once for each of them. (#215)
 - `MarketStreamService::with_config` of Gate, HTX, Hyperliquid, Phemex and bitFlyer. Every stream that needs the list of instruments can now be made from an `ExchangeConfig`. (#215)
 - For authors of adapters: `Instrument::price_before` gives the price before a change, for an exchange that says only by how much a price changed in 24 hours. (#213)
@@ -79,6 +80,7 @@ Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0
 - XT: `MarketStreamService` is a `MarketDataStream` with live trades and order books. A lost update gives a `Gap` and then a new book. (#67)
 ### Changed
 - Answers over HTTP come packed with gzip where the exchange can. The list of contracts of XT is 116 KB instead of 2.9 MB. (#184)
+- A `match` over `Interval` without a `_` arm needs the four new lengths. (#222)
 - `Exchange::edit_order` returns an `EditAck` with the ids that name the order from now on. Some exchanges put a new order in the place of the old one, and then the old id no longer cancels it. (#117)
 - `ExitTrigger::trigger_by` and `OrderRequest::trigger_by` are an `Option`. `None`, the default, takes the price the exchange watches first: the last price, on Hyperliquid the mark price. A price you name and the exchange does not have is still refused. In code that sets the field, write `Some(TriggerBy::Mark)`. (#148)
 - `open_position` works on an exchange that has no setting of leverage: there the leverage is only in the size of the order. For authors of adapters: an exchange that has the setting must have `set_leverage` and its capability. (#53)

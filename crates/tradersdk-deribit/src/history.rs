@@ -399,6 +399,15 @@ mod tests {
     }
 
     #[test]
+    fn long_candles_open_when_deribit_settles() {
+        let hour = |interval| first_open_ms(interval) / 3_600_000 % 24;
+        assert_eq!(hour(Interval::H6), 8);
+        assert_eq!(hour(Interval::H12), 8);
+        assert_eq!(hour(Interval::D1), 8);
+        assert_eq!(hour(Interval::H2), 0);
+    }
+
+    #[test]
     fn a_list_is_cut_at_the_right_end() {
         let found = entries(&[3, 1, 2, 3, 4]);
         assert_eq!(cut(found.clone(), None, 2), [3, 4]);

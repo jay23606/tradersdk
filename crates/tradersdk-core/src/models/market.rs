@@ -217,4 +217,31 @@ mod tests {
         assert_eq!(Interval::H1.to_seconds(), 3600);
         assert_eq!(Interval::D1.to_seconds(), 86400);
     }
+
+    #[test]
+    fn an_interval_is_read_by_its_name() {
+        for (name, short, interval, minutes) in [
+            ("1m", "1", Interval::M1, 1),
+            ("3m", "3", Interval::M3, 3),
+            ("5m", "5", Interval::M5, 5),
+            ("15m", "15", Interval::M15, 15),
+            ("30m", "30", Interval::M30, 30),
+            ("1h", "60", Interval::H1, 60),
+            ("2h", "120", Interval::H2, 120),
+            ("4h", "240", Interval::H4, 240),
+            ("6h", "360", Interval::H6, 360),
+            ("12h", "720", Interval::H12, 720),
+            ("1d", "D", Interval::D1, 1_440),
+            ("1w", "W", Interval::W1, 10_080),
+        ] {
+            assert_eq!(name.parse::<Interval>().unwrap(), interval);
+            assert_eq!(short.parse::<Interval>().unwrap(), interval);
+            assert_eq!(interval.to_string(), short);
+            assert_eq!(interval.to_seconds(), minutes * 60);
+            let json = format!("\"{name}\"");
+            assert_eq!(serde_json::to_string(&interval).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Interval>(&json).unwrap(), interval);
+        }
+        assert!("8h".parse::<Interval>().is_err());
+    }
 }

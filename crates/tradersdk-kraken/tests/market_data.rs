@@ -269,6 +269,24 @@ async fn open_interest_from_before_its_first_day_is_found() {
 }
 
 #[tokio::test]
+async fn candles_of_twelve_hours_are_of_contracts_only() {
+    let path = "/api/charts/v1/trade/PF_XBTUSD/12h";
+    let (server, contracts) = kraken(MarketType::Swap).await;
+    server.on(
+        "GET",
+        path,
+        Answer::json(json!({"candles": [], "more_candles": false})),
+    );
+    let none = contracts.candles(PERP, Interval::H12, None, 10).await;
+    assert_eq!(none.unwrap(), []);
+    assert_eq!(server.requests_to("GET", path).len(), 1);
+
+    let (_server, spot) = kraken(MarketType::Spot).await;
+    let error = spot.candles("BTC/USD", Interval::H12, None, 10).await;
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Unsupported);
+}
+
+#[tokio::test]
 async fn spot_has_no_funding() {
     let (server, kraken) = kraken(MarketType::Spot).await;
     server.on("GET", "/0/public/Time", ok(json!({"unixtime": 1})));
