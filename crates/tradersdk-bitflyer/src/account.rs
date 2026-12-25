@@ -52,7 +52,10 @@ impl Orders {
     }
 
     pub fn remember(&self, id: &str, known: Known) {
-        let mut orders = self.lock();
+        Self::insert(&mut self.lock(), id, known);
+    }
+
+    fn insert(orders: &mut (HashMap<String, Known>, VecDeque<String>), id: &str, known: Known) {
         if orders.0.insert(id.to_owned(), known).is_none() {
             orders.1.push_back(id.to_owned());
             if orders.1.len() > REMEMBERED {
@@ -60,6 +63,15 @@ impl Orders {
                     orders.0.remove(&oldest);
                 }
             }
+        }
+    }
+
+    /// An order that was just sent. Its events can be faster than the answer to
+    /// it, and they know more.
+    pub fn placed(&self, id: &str, known: Known) {
+        let mut orders = self.lock();
+        if !orders.0.contains_key(id) {
+            Self::insert(&mut orders, id, known);
         }
     }
 

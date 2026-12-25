@@ -142,8 +142,7 @@ fn failure(reply: &Reply) -> Option<ExchangeError> {
     (failure.status < 0).then(|| refusal(failure.status, &failure.error_message))
 }
 
-/// What a code means. A code that is not listed says nothing about an order: on
-/// a request that changes something its outcome stays unknown.
+/// What a code means. bitFlyer publishes no list of its codes.
 pub(crate) fn refusal(code: i64, message: &str) -> ExchangeError {
     let lower = message.to_lowercase();
     let kind = match code {
@@ -161,11 +160,6 @@ pub(crate) fn refusal(code: i64, message: &str) -> ExchangeError {
     ExchangeError::new(kind, NAME, message).with_code(code)
 }
 
-/// Whether the code proves that nothing was done.
-fn refused_nothing_done(kind: ErrorKind) -> bool {
-    !matches!(kind, ErrorKind::Unavailable | ErrorKind::Exchange)
-}
-
 fn read<T: DeserializeOwned>(reply: &Reply) -> ExchangeResult<T> {
     match failure(reply) {
         Some(error) => Err(error),
@@ -173,26 +167,27 @@ fn read<T: DeserializeOwned>(reply: &Reply) -> ExchangeResult<T> {
     }
 }
 
-/// The answer to a request that changes something: an unlisted code, a
-/// maintenance or a busy system leave its outcome unknown.
+/// The answer to a request that changes something.
 pub(crate) fn changed<T: DeserializeOwned>(reply: &Reply) -> ExchangeResult<T> {
-    read(reply).map_err(unknown_unless_refused)
+    read(reply).map_err(|error| outcome(reply, error))
 }
 
-fn unknown_unless_refused(error: ExchangeError) -> ExchangeError {
-    let refused = error.kind() == ErrorKind::InvalidResponse
-        || error.kind() == ErrorKind::RateLimited
-        || refused_nothing_done(error.kind());
-    match refused {
-        true => error,
-        false => error.with_kind(ErrorKind::OutcomeUnknown),
+/// A maintenance or a busy system leaves the outcome of a request unknown. So
+/// does a code that is not listed, unless its HTTP status says that the request
+/// itself was refused.
+fn outcome(reply: &Reply, error: ExchangeError) -> ExchangeError {
+    let refused = (400..500).contains(&reply.status);
+    match error.kind() {
+        ErrorKind::Unavailable => error.with_kind(ErrorKind::OutcomeUnknown),
+        ErrorKind::Exchange if !refused => error.with_kind(ErrorKind::OutcomeUnknown),
+        _ => error,
     }
 }
 
 /// A cancellation is taken with an empty answer.
 fn done(reply: &Reply) -> ExchangeResult<()> {
     if let Some(error) = failure(reply) {
-        return Err(unknown_unless_refused(error));
+        return Err(outcome(reply, error));
     }
     match reply.body().iter().all(u8::is_ascii_whitespace) {
         true => Ok(()),

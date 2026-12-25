@@ -70,7 +70,8 @@ async fn what_bitflyer_cannot_do_is_not_sent_without_it() {
 async fn an_order_with_a_lost_answer_is_unknown_and_sent_once() {
     for answer in [
         refused(-208, "Order is not accepted, try later"),
-        refused(-1, "Something new"),
+        refused(-1, "Something new").with_status(200),
+        refused(-1, "Something new").with_status(500),
         Answer::text(502, "<html>"),
         Answer::json(json!({"child_order_acceptance_id": ""})),
         Answer::Drop,
@@ -81,6 +82,15 @@ async fn an_order_with_a_lost_answer_is_unknown_and_sent_once() {
         assert_eq!(error.kind(), ErrorKind::OutcomeUnknown, "{error}");
         assert_eq!(server.requests_to("POST", SEND).len(), 1);
     }
+}
+
+#[tokio::test]
+async fn a_refusal_with_an_unlisted_code_is_a_refusal() {
+    let (server, trader) = bitflyer(MarketType::Spot).await;
+    server.on("POST", SEND, refused(-1, "Something new"));
+    let error = trader.place_order(&limit(SPOT)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Exchange, "{error}");
+    assert_eq!(server.requests_to("POST", SEND).len(), 1);
 }
 
 #[tokio::test]

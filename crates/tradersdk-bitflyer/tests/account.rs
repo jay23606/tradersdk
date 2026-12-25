@@ -164,6 +164,34 @@ async fn an_order_placed_here_can_fail_later() {
     assert_eq!(failed.side, OrderSide::Sell);
 }
 
+/// The events can be here before the answer to the order.
+#[tokio::test]
+async fn an_answer_after_the_events_forgets_no_fill() {
+    let socket = MockWs::start(accept).await;
+    let (server, trader) = trader(&socket).await;
+    let mut stream = trader.account_events(16).await.unwrap();
+    let new = json!({"child_order_type": "LIMIT", "side": "BUY", "price": 7000000, "size": 0.01});
+    let part = json!({"exec_id": 5, "side": "BUY", "price": 7000000, "size": 0.004,
+        "commission": 0, "outstanding_size": 0.006});
+    socket.push(events(json!([
+        event("ORDER", "JRF-3", new),
+        event("EXECUTION", "JRF-3", part)
+    ])));
+    for _ in 0..3 {
+        next(&mut stream).await;
+    }
+
+    let accepted = json!({"child_order_acceptance_id": "JRF-3"});
+    server.on("POST", "/v1/me/sendchildorder", Answer::json(accepted));
+    let amount = Amount::Base(d("0.01"));
+    let request = OrderRequest::limit(SPOT, OrderSide::Buy, amount, d("7000000"));
+    trader.place_order(&request).await.unwrap();
+
+    socket.push(events(json!([event("CANCEL", "JRF-3", json!({}))])));
+    let cancelled = order(next(&mut stream).await);
+    assert_eq!(cancelled.filled, d("0.004"));
+}
+
 #[tokio::test]
 async fn orders_open_before_the_stream_are_known() {
     let socket = MockWs::start(accept).await;

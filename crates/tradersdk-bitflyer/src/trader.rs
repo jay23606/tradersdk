@@ -436,7 +436,7 @@ impl Exchange for BitflyerTrader {
             quantity: order.quantity().unwrap_or_default(),
             filled: Decimal::ZERO,
         };
-        self.orders.remember(&id, known);
+        self.orders.placed(&id, known);
         Ok(OrderAck::new(order, id))
     }
 
