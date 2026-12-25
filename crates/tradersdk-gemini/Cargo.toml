@@ -1,0 +1,27 @@
+[package]
+name = "tradersdk-gemini"
+version = "0.1.0"
+edition = "2021"
+description = "Gemini exchange adapter for tradersdk"
+license = "MIT"
+repository = "https://github.com/suenot/tradersdk"
+homepage = "https://tradersdk.com"
+
+[dependencies]
+tradersdk-core = { path = "../tradersdk-core" }
+anyhow = "1.0"
+async-trait = "0.1"
+base64 = "0.21"
+hex = "0.4"
+hmac = "0.12"
+rust_decimal = "1.33"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tokio = { version = "1.35", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1.6", features = ["v4"] }
+
+[dev-dependencies]
+tradersdk-testkit = { path = "../tradersdk-testkit" }
+tokio = { version = "1.35", features = ["rt-multi-thread", "signal"] }

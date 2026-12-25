@@ -68,6 +68,9 @@ pub use tradersdk_weex as weex;
 #[cfg(feature = "ourbit")]
 pub use tradersdk_ourbit as ourbit;
 
+#[cfg(feature = "gemini")]
+pub use tradersdk_gemini as gemini;
+
 use anyhow::Result;
 use std::sync::Arc;
 use tradersdk_core::exchange::{Exchange, ExchangeConfig};
@@ -181,6 +184,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "ourbit")]
         "ourbit" => Ok(Arc::new(ourbit::OurbitTrader::with_config(config)?)),
 
+        #[cfg(feature = "gemini")]
+        "gemini" => Ok(Arc::new(gemini::GeminiTrader::with_config(config)?)),
+
         #[cfg(feature = "xt")]
         "xt" => Ok(Arc::new(xt::XtTrader::with_config(config)?)),
 
@@ -196,7 +202,7 @@ fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
     match exchange {
         // Bitfinex has its test pairs on the same hosts, only those are listed then.
         "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex"
-        | "bitfinex" => true,
+        | "bitfinex" | "gemini" => true,
         "bingx" | "weex" => market_type == MarketType::Swap,
         _ => false,
     }
@@ -373,6 +379,19 @@ pub fn create_trader(
             market_type,
         ))),
 
+        #[cfg(feature = "gemini")]
+        "gemini" => {
+            let mut config = ExchangeConfig::new(market_type).testnet(credentials.testnet);
+            let (key, secret) = (&credentials.api_key, &credentials.api_secret);
+            if !key.is_empty() && !secret.is_empty() {
+                config = config.credentials(tradersdk_core::Credentials::new(
+                    key.as_str(),
+                    secret.as_str(),
+                ));
+            }
+            Ok(Arc::new(gemini::GeminiTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -435,6 +454,9 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "ourbit")]
     exchanges.push("ourbit");
+
+    #[cfg(feature = "gemini")]
+    exchanges.push("gemini");
 
     exchanges
 }
