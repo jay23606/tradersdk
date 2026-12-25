@@ -98,10 +98,16 @@ impl Message {
         let remaining = value(self.remaining_volume);
         let trade = self.state == "trade";
         let kind = order_type(&self.order_type);
-        // A market buy has no size in coins, so only `done` or `cancel` says
+        // A buy for an amount of money, placed as `price` or as `best`.
+        let by_amount = match self.order_type.as_str() {
+            "price" => true,
+            "best" => side == OrderSide::Buy,
+            _ => false,
+        };
+        // Such a buy has no size in coins, so only `done` or `cancel` says
         // that it has ended.
         let status = match self.state.as_str() {
-            "trade" if remaining.is_none() && self.order_type != "price" => OrderStatus::Filled,
+            "trade" if remaining.is_none() && !by_amount => OrderStatus::Filled,
             "trade" => OrderStatus::PartiallyFilled,
             "wait" | "prevented" if filled.is_zero() => OrderStatus::New,
             "wait" | "prevented" => OrderStatus::PartiallyFilled,
@@ -134,10 +140,10 @@ impl Message {
         order.updated_us = self.timestamp.map(|ms| ms * 1_000);
         // In a `trade` message the price and size are those of the execution.
         if trade {
-            if self.order_type != "price" {
+            if !by_amount {
                 order.quantity = Some(filled + remaining.unwrap_or_default());
             }
-        } else if self.order_type == "price" {
+        } else if by_amount {
             order.quote_quantity = value(self.price);
         } else {
             order.quantity = value(self.volume);

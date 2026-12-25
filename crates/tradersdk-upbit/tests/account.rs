@@ -119,6 +119,32 @@ async fn orders_and_fills_arrive_as_events() {
     assert_eq!(socket.connections().len(), 2);
 }
 
+/// A buy at the best price of the book names an amount of money, so nothing
+/// remains in coins although the order goes on.
+#[tokio::test]
+async fn a_buy_for_an_amount_is_not_filled_by_its_first_execution() {
+    let socket = socket().await;
+    let (_server, upbit) = trader(&socket).await;
+    let mut events = upbit.account_events(16).await.unwrap();
+    for (order_type, side, status, quantity) in [
+        ("best", "BID", OrderStatus::PartiallyFilled, None),
+        ("price", "BID", OrderStatus::PartiallyFilled, None),
+        ("best", "ASK", OrderStatus::Filled, Some(d("0.001"))),
+    ] {
+        let mut message = execution();
+        message["order_type"] = json!(order_type);
+        message["ask_bid"] = json!(side);
+        message["trade_uuid"] = json!(format!("{order_type}-{side}"));
+        message["remaining_volume"] = Value::Null;
+        socket.push_bytes("/", message.to_string().into_bytes());
+        let Some(AccountEvent::Order(order)) = events.recv().await else {
+            panic!("no order")
+        };
+        assert_eq!((order.status, order.quantity), (status, quantity));
+        assert!(matches!(events.recv().await, Some(AccountEvent::Fill(_))));
+    }
+}
+
 #[tokio::test]
 async fn a_refused_key_is_an_error() {
     let socket = MockWs::start(|frame| match frame.as_str() {
