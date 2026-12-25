@@ -88,10 +88,11 @@ struct Sides {
 impl PhemexTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
+        let cache = config.instrument_cache(NAME);
         Ok(Self {
+            listing: cache.beside(),
+            cache,
             api: Api::new(config)?,
-            cache: Arc::default(),
-            listing: Arc::default(),
             sides: Arc::default(),
         })
     }

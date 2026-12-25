@@ -3,8 +3,16 @@
 use crate::error::{ExchangeError, ExchangeResult};
 use crate::models::MarketType;
 use crate::secret::Credentials;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::InstrumentCache;
 
 /// Settings of one adapter instance.
+///
+/// Adapters and market streams made from clones of one config share the list
+/// of instruments, so it is loaded once for all of them. Every exchange, market,
+/// environment and host has a list of its own: one config serves them all.
 ///
 /// ```
 /// use tradersdk_core::exchange::ExchangeConfig;
@@ -15,6 +23,17 @@ use crate::secret::Credentials;
 ///     .credentials(Credentials::new("key", "secret"))
 ///     .testnet(true);
 /// assert!(config.testnet);
+/// ```
+///
+/// Two accounts with one list of instruments:
+///
+/// ```
+/// # use tradersdk_core::exchange::ExchangeConfig;
+/// # use tradersdk_core::models::MarketType;
+/// # use tradersdk_core::secret::Credentials;
+/// let market = ExchangeConfig::new(MarketType::Swap);
+/// let first = market.clone().credentials(Credentials::new("key", "secret"));
+/// let second = market.clone().credentials(Credentials::new("other", "secret"));
 /// ```
 #[derive(Debug, Clone)]
 pub struct ExchangeConfig {
@@ -28,6 +47,27 @@ pub struct ExchangeConfig {
     pub http_host: Option<String>,
     /// Scheme and host to use instead of the WebSocket host of the exchange.
     pub ws_host: Option<String>,
+    lists: Lists,
+}
+
+/// The lists of instruments of a config and its clones.
+#[derive(Clone, Default)]
+struct Lists(Arc<Mutex<HashMap<ListOf, Arc<InstrumentCache>>>>);
+
+/// What a list of instruments belongs to.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct ListOf {
+    exchange: &'static str,
+    market_type: MarketType,
+    testnet: bool,
+    http_host: Option<String>,
+}
+
+impl std::fmt::Debug for Lists {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let lists = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        f.debug_set().entries(lists.keys()).finish()
+    }
 }
 
 impl ExchangeConfig {
@@ -39,6 +79,7 @@ impl ExchangeConfig {
             testnet: false,
             http_host: None,
             ws_host: None,
+            lists: Lists::default(),
         }
     }
 
@@ -64,6 +105,23 @@ impl ExchangeConfig {
     pub fn ws_host(mut self, host: impl Into<String>) -> Self {
         self.ws_host = Some(host.into());
         self
+    }
+
+    /// Where an adapter of `exchange` with these settings keeps its list of
+    /// instruments: the same place for every clone of this config, and another
+    /// one for another market, environment or host.
+    pub fn instrument_cache(&self, exchange: &'static str) -> Arc<InstrumentCache> {
+        let list = ListOf {
+            exchange,
+            market_type: self.market_type,
+            testnet: self.testnet,
+            http_host: self
+                .http_host
+                .as_ref()
+                .map(|host| host.trim_end_matches('/').to_owned()),
+        };
+        let mut lists = self.lists.0.lock().unwrap_or_else(PoisonError::into_inner);
+        lists.entry(list).or_default().clone()
     }
 
     /// Choose between the live and the test value.
@@ -125,6 +183,36 @@ mod tests {
             config.ws_url("wss://ws.example.com/v5"),
             "wss://ws.example.com/v5"
         );
+    }
+
+    #[test]
+    fn clones_share_a_list_of_instruments() {
+        let config = ExchangeConfig::new(MarketType::Swap);
+        let list = config.instrument_cache("bybit");
+        let shared = |other: &ExchangeConfig, exchange: &'static str| {
+            Arc::ptr_eq(&list, &other.instrument_cache(exchange))
+        };
+        let account = config.clone().credentials(Credentials::new("a", "b"));
+        assert!(shared(&account, "bybit"));
+        assert!(shared(&config.clone().ws_host("ws://127.0.0.1:9"), "bybit"));
+
+        assert!(!shared(&config, "okx"));
+        assert!(!shared(&config.clone().testnet(true), "bybit"));
+        assert!(!shared(
+            &config.clone().http_host("http://127.0.0.1:9"),
+            "bybit"
+        ));
+        let mut spot = config.clone();
+        spot.market_type = MarketType::Spot;
+        assert!(!shared(&spot, "bybit"));
+        assert!(!shared(&ExchangeConfig::new(MarketType::Swap), "bybit"));
+
+        let host = config.clone().http_host("http://127.0.0.1:9");
+        let slash = config.http_host("http://127.0.0.1:9/");
+        assert!(Arc::ptr_eq(
+            &host.instrument_cache("bybit"),
+            &slash.instrument_cache("bybit")
+        ));
     }
 
     #[test]

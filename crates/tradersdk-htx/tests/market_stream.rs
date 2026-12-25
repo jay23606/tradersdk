@@ -307,3 +307,17 @@ async fn a_break_of_the_trades_socket_starts_the_book_anew() {
     ws.push(snapshot(101));
     assert_eq!(book(&mut events).await.kind, BookUpdateKind::Snapshot);
 }
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let server = tradersdk_testkit::MockHttp::start().await;
+    common::mount(&server, MarketType::Swap);
+    let socket = tradersdk_testkit::MockWs::start(|_| Vec::new()).await;
+    let config =
+        tradersdk_core::exchange::ExchangeConfig::new(tradersdk_core::exchange::MarketType::Swap)
+            .http_host(server.url())
+            .ws_host(socket.url());
+    let trader = tradersdk_htx::HtxTrader::with_config(config.clone()).unwrap();
+    let stream = tradersdk_htx::MarketStreamService::with_config(config);
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, SWAP).await;
+}

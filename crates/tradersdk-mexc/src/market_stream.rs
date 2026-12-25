@@ -195,19 +195,20 @@ impl Stream {
         if !self.instruments.is_empty() {
             return Ok(());
         }
-        let book = self.trader.instruments().await?;
         let mut found: Vec<Arc<Instrument>> = Vec::new();
         for symbol in &self.subscription.symbols {
             let pair = symbol.split(':').next().unwrap_or_default().trim();
             let joint = if self.spot { "" } else { "_" };
             let native = pair.replace('/', joint).to_uppercase();
-            let instrument = book
-                .all()
-                .iter()
-                .find(|instrument| instrument.native == native)
-                .ok_or_else(|| End::Refused(format!("MEXC does not know {symbol}")))?;
+            let instrument = match self.trader.instrument(&native).await {
+                Ok(instrument) => instrument,
+                Err(error) if error.kind() == ErrorKind::SymbolNotFound => {
+                    return Err(End::Refused(format!("MEXC does not know {symbol}")));
+                }
+                Err(error) => return Err(error.into()),
+            };
             if !found.iter().any(|known| known.native == instrument.native) {
-                found.push(instrument.clone());
+                found.push(instrument);
             }
         }
         self.instruments = found;

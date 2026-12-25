@@ -237,8 +237,8 @@ impl WhitebitTrader {
     /// Make a client. Credentials are needed only for private calls.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 

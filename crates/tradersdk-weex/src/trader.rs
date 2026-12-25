@@ -97,8 +97,8 @@ impl WeexTrader {
     /// no test network.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 
@@ -124,8 +124,8 @@ impl WeexTrader {
             config = config.credentials(credentials);
         }
         Self {
+            cache: config.instrument_cache(NAME),
             api: Api::unchecked(config).expect("the HTTP client starts"),
-            cache: Arc::default(),
         }
     }
 

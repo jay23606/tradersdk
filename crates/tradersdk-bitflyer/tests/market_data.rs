@@ -301,3 +301,17 @@ async fn an_unknown_symbol_is_refused_before_the_connection() {
     let testnet = MarketStreamService::new(true, MarketType::Spot);
     assert!(testnet.subscribe(subscription(SPOT), 16).await.is_err());
 }
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let server = tradersdk_testkit::MockHttp::start().await;
+    common::mount(&server);
+    let socket = tradersdk_testkit::MockWs::start(|_| Vec::new()).await;
+    let config =
+        tradersdk_core::exchange::ExchangeConfig::new(tradersdk_core::exchange::MarketType::Spot)
+            .http_host(server.url())
+            .ws_host(socket.url());
+    let trader = tradersdk_bitflyer::BitflyerTrader::with_config(config.clone()).unwrap();
+    let stream = tradersdk_bitflyer::MarketStreamService::with_config(config).unwrap();
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, SPOT).await;
+}

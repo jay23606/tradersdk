@@ -180,26 +180,21 @@ impl Stream {
     /// The Upbit names of the symbols. Upbit says nothing about a market it
     /// does not have, so they are checked against its list here.
     async fn markets(&self) -> Result<Vec<String>, End> {
-        let book = self
-            .trader
-            .instruments()
-            .await
-            .map_err(|error| match error.kind() {
-                ErrorKind::Unsupported => End::Refused(error.to_string()),
-                _ => End::Lost(error.to_string()),
-            })?;
-        self.subscription
-            .symbols
-            .iter()
-            .map(|wanted| {
-                let wanted = wanted.to_uppercase();
-                book.all()
-                    .iter()
-                    .find(|known| known.symbol == wanted || known.native == wanted)
-                    .map(|known| known.native.clone())
-                    .ok_or_else(|| End::Refused(format!("no market {wanted}")))
-            })
-            .collect()
+        let mut markets = Vec::new();
+        for wanted in &self.subscription.symbols {
+            let wanted = wanted.to_uppercase();
+            match self.trader.instrument(&wanted).await {
+                Ok(known) => markets.push(known.native.clone()),
+                Err(error) => {
+                    return Err(match error.kind() {
+                        ErrorKind::SymbolNotFound => End::Refused(format!("no market {wanted}")),
+                        ErrorKind::Unsupported => End::Refused(error.to_string()),
+                        _ => End::Lost(error.to_string()),
+                    })
+                }
+            }
+        }
+        Ok(markets)
     }
 
     async fn connect(&self) -> Result<WsConnection, End> {

@@ -104,6 +104,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         statuses_are_understood
         reads_survive_a_bad_moment
         the_best_prices_take_one_request
+        clones_of_a_config_share_the_instruments
         requests_are_signed
         a_private_call_needs_a_key
         the_test_environment_is_not_the_real_market
@@ -146,6 +147,7 @@ struct Stand<'a> {
     server: MockHttp,
     /// The order WebSocket in front of the server.
     bridge: Option<Bridge>,
+    config: ExchangeConfig,
     exchange: Arc<dyn Exchange>,
     instrument: Arc<Instrument>,
 }
@@ -193,8 +195,9 @@ impl<'a> Stand<'a> {
         let config = ExchangeConfig::new(subject.market)
             .http_host(server.url())
             .ws_host(ws_host);
+        let config = change(config);
         let exchange =
-            (subject.build)(change(config)).map_err(|error| format!("not built: {error}"))?;
+            (subject.build)(config.clone()).map_err(|error| format!("not built: {error}"))?;
         let instrument = exchange
             .instrument(subject.symbol)
             .await
@@ -203,6 +206,7 @@ impl<'a> Stand<'a> {
             subject,
             server,
             bridge,
+            config,
             exchange,
             instrument,
         })
@@ -872,6 +876,27 @@ async fn the_best_prices_take_one_request(subject: Case<'_>) -> Outcome {
         })?;
     }
     Ok(())
+}
+
+/// A trader and a market stream of one config ask for the list once.
+async fn clones_of_a_config_share_the_instruments(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    let list = |exchange: Arc<dyn Exchange>| async move {
+        let list = exchange.instruments().await;
+        list.map_err(|error| format!("no instruments: {error}"))
+    };
+    let first = list(stand.exchange.clone()).await?;
+    let before = stand.server.requests().len();
+    let second = (subject.build)(stand.config.clone())
+        .map_err(|error| format!("not built a second time: {error}"))?;
+    let shared = Arc::ptr_eq(&first, &list(second).await?);
+    let asked = stand.server.requests().len() - before;
+    ensure(shared && asked == 0, || {
+        format!(
+            "a second adapter of the same config read a list of its own ({asked} requests): \
+             take the cache from `ExchangeConfig::instrument_cache`"
+        )
+    })
 }
 
 async fn requests_are_signed(subject: Case<'_>) -> Outcome {

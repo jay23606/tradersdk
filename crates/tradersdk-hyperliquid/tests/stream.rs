@@ -129,3 +129,17 @@ async fn an_unknown_coin_is_not_subscribed() {
     assert!(stream.subscribe(asked, 16).await.is_err());
     assert!(socket.connections().is_empty());
 }
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let server = tradersdk_testkit::MockHttp::start().await;
+    common::mount(&server);
+    let socket = tradersdk_testkit::MockWs::start(|_| Vec::new()).await;
+    let config =
+        tradersdk_core::exchange::ExchangeConfig::new(tradersdk_core::exchange::MarketType::Swap)
+            .http_host(server.url())
+            .ws_host(socket.url());
+    let trader = tradersdk_hyperliquid::HyperliquidTrader::with_config(config.clone()).unwrap();
+    let stream = tradersdk_hyperliquid::MarketStreamService::with_config(config);
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, common::SWAP).await;
+}
