@@ -54,6 +54,9 @@ pub use tradersdk_providers::whitebit;
 #[cfg(feature = "bithumb")]
 pub use tradersdk_providers::bithumb;
 
+#[cfg(feature = "cryptocom")]
+pub use tradersdk_providers::cryptocom;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_providers::xt;
 

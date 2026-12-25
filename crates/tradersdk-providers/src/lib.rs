@@ -59,6 +59,9 @@ pub use tradersdk_whitebit as whitebit;
 #[cfg(feature = "bithumb")]
 pub use tradersdk_bithumb as bithumb;
 
+#[cfg(feature = "cryptocom")]
+pub use tradersdk_cryptocom as cryptocom;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_xt as xt;
 
@@ -178,6 +181,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "bithumb")]
         "bithumb" => Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?)),
 
+        #[cfg(feature = "cryptocom")]
+        "cryptocom" => Ok(Arc::new(cryptocom::CryptocomTrader::with_config(config)?)),
+
         #[cfg(feature = "kraken")]
         "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
 
@@ -214,7 +220,7 @@ fn has_test_environment(exchange: &str, market_type: MarketType) -> bool {
     match exchange {
         // Bitfinex has its test pairs on the same hosts, only those are listed then.
         "binance" | "bitget" | "bybit" | "gate" | "okx" | "deribit" | "hyperliquid" | "phemex"
-        | "bitfinex" => true,
+        | "bitfinex" | "cryptocom" => true,
         "bingx" | "weex" => market_type == MarketType::Swap,
         _ => false,
     }
@@ -423,6 +429,12 @@ pub fn create_trader(
             Ok(Arc::new(bithumb::BithumbTrader::with_config(config)?))
         }
 
+        #[cfg(feature = "cryptocom")]
+        "cryptocom" => {
+            let config = config_of(&credentials, market_type);
+            Ok(Arc::new(cryptocom::CryptocomTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -494,6 +506,9 @@ pub fn supported_exchanges() -> Vec<&'static str> {
 
     #[cfg(feature = "bithumb")]
     exchanges.push("bithumb");
+
+    #[cfg(feature = "cryptocom")]
+    exchanges.push("cryptocom");
 
     exchanges
 }
