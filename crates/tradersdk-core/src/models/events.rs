@@ -122,22 +122,6 @@ impl TradeEvent {
     }
 }
 
-/// WebSocket connection test result.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-pub struct WsTestResult {
-    /// Whether connection was successful.
-    pub connected: bool,
-    /// Connection latency in ms.
-    pub latency_ms: u64,
-    /// Number of messages received during test.
-    pub messages_received: u32,
-    /// Type of subscription tested.
-    pub subscription_type: String,
-    /// Sample of received data.
-    pub data_sample: Option<serde_json::Value>,
-}
-
 /// Order test result (dry run without real execution).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]

@@ -183,7 +183,9 @@ pub mod prelude {
 }
 
 // Re-export main types at crate root
-pub use exchanges::{create_exchange, create_trader, ExchangeCredentials, ExchangeTrader};
+pub use exchanges::{
+    create_exchange, create_market_stream, create_trader, ExchangeCredentials, ExchangeTrader,
+};
 pub use models::{
     AccountBalance, MarketType, OrderInfo, OrderResult, OrderSide, OrderStatus, OrderType,
     Orderbook, TickerInfo,

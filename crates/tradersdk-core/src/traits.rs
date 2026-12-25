@@ -5,7 +5,7 @@
 use crate::models::{
     AccountBalance, ExchangeCapabilities, FundingRateEntry, MarketDataEvent,
     MarketDataSubscription, MarketType, OpenInterestEntry, OrderInfo, OrderResult, OrderSide,
-    OrderTestResult, OrderUpdateEvent, Orderbook, TickerInfo, WsTestResult,
+    OrderTestResult, OrderUpdateEvent, Orderbook, TickerInfo,
 };
 use anyhow::Result;
 use async_trait::async_trait;
@@ -183,39 +183,6 @@ pub trait ExchangeTrader: Send + Sync {
             Some(_) => symbol,
             None => format!("{symbol}USDT"),
         }
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
-    // WEBSOCKET TESTING
-    // ═══════════════════════════════════════════════════════════════════
-
-    /// Test WebSocket orderbook subscription.
-    async fn test_ws_orderbook(
-        &self,
-        _symbol: &str,
-        _depth: u32,
-        _timeout_ms: u64,
-    ) -> Result<WsTestResult> {
-        anyhow::bail!(
-            "test_ws_orderbook not implemented for {}",
-            self.exchange_name()
-        )
-    }
-
-    /// Test WebSocket trades subscription.
-    async fn test_ws_trades(&self, _symbol: &str, _timeout_ms: u64) -> Result<WsTestResult> {
-        anyhow::bail!(
-            "test_ws_trades not implemented for {}",
-            self.exchange_name()
-        )
-    }
-
-    /// Test WebSocket ticker subscription (includes OI, Funding Rate for perpetuals).
-    async fn test_ws_ticker(&self, _symbol: &str, _timeout_ms: u64) -> Result<WsTestResult> {
-        anyhow::bail!(
-            "test_ws_ticker not implemented for {}",
-            self.exchange_name()
-        )
     }
 
     // ═══════════════════════════════════════════════════════════════════

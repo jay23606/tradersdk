@@ -57,7 +57,6 @@ fn main() {
     // Events
     export_schema::<tradersdk_core::models::OrderUpdateEvent>(output_path, "order_update_event");
     export_schema::<tradersdk_core::models::TradeEvent>(output_path, "trade_event");
-    export_schema::<tradersdk_core::models::WsTestResult>(output_path, "ws_test_result");
     export_schema::<tradersdk_core::models::OrderTestResult>(output_path, "order_test_result");
 
     // Capabilities

@@ -3,6 +3,7 @@
 //! Single import point for all exchange adapters. Provides:
 //! - `ExchangeCredentials` for API authentication
 //! - `create_exchange()`, the factory for the [`Exchange`](exchange::Exchange) interface
+//! - `create_market_stream()`, the factory for live trades and order books
 //! - `create_trader()`, the factory for the old `ExchangeTrader` interface
 //! - `supported_exchanges()` to list available exchanges
 //! - Feature-gated re-exports of individual exchange crates
@@ -90,6 +91,7 @@ use anyhow::Result;
 use std::sync::Arc;
 use tradersdk_core::exchange::{Exchange, ExchangeConfig};
 use tradersdk_core::models::MarketType;
+use tradersdk_core::MarketDataStream;
 
 /// Exchange credentials for API authentication. `Debug` hides the key, the
 /// secret and the passphrase.
@@ -220,11 +222,144 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
         #[cfg(feature = "xt")]
         "xt" => Ok(Arc::new(xt::XtTrader::with_config(config)?)),
 
-        name => {
-            let message = format!("no exchange with the name {name:?}, or its feature is off");
-            Err(ExchangeError::unsupported("tradersdk", message))
-        }
+        name => Err(not_known(name)),
     }
+}
+
+/// Live trades and order books of an exchange, by its name. No credentials are
+/// needed.
+///
+/// ```
+/// # use tradersdk_providers::{create_exchange, create_market_stream};
+/// # use tradersdk_providers::tradersdk_core::exchange::ExchangeConfig;
+/// # use tradersdk_providers::tradersdk_core::models::{MarketDataSubscription, MarketType};
+/// # async fn read() -> Result<(), Box<dyn std::error::Error>> {
+/// let config = ExchangeConfig::new(MarketType::Swap);
+/// let stream = create_market_stream("okx", config.clone())?;
+/// // A subscription takes the name of the symbol on the exchange.
+/// let bitcoin = create_exchange("okx", config)?.instrument("BTC/USDT:USDT").await?;
+/// let wanted = MarketDataSubscription::trades_and_book(&[&bitcoin.native]);
+/// let (mut events, _task) = stream.subscribe(wanted, 1024).await?;
+/// while let Some(event) = events.recv().await {
+///     println!("{event:?}");
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// [`ErrorKind::Unsupported`] for an unknown name, for an exchange whose feature
+/// is off, for a market that the exchange does not have, and for a test network
+/// where there is none.
+pub fn create_market_stream(
+    name: &str,
+    config: ExchangeConfig,
+) -> ExchangeResult<Arc<dyn MarketDataStream>> {
+    let name = known(name)?;
+    if config.testnet && !has_test_environment(name, config.market_type) {
+        let message = format!("no test environment for {}", config.market_type);
+        return Err(ExchangeError::unsupported(name, message));
+    }
+    match name {
+        #[cfg(feature = "bybit")]
+        "bybit" => Ok(Arc::new(bybit::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "htx")]
+        "htx" => Ok(Arc::new(htx::MarketStreamService::with_config(config))),
+
+        #[cfg(feature = "gate")]
+        "gate" => Ok(Arc::new(gate::MarketStreamService::with_config(config))),
+
+        #[cfg(feature = "binance")]
+        "binance" => Ok(Arc::new(binance::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "bitget")]
+        "bitget" => Ok(Arc::new(bitget::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "kucoin")]
+        "kucoin" => Ok(Arc::new(kucoin::MarketStreamService::with_config(config))),
+
+        #[cfg(feature = "okx")]
+        "okx" => Ok(Arc::new(okx::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "hyperliquid")]
+        "hyperliquid" => Ok(Arc::new(hyperliquid::MarketStreamService::with_config(
+            config,
+        ))),
+
+        #[cfg(feature = "mexc")]
+        "mexc" => Ok(Arc::new(mexc::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "phemex")]
+        "phemex" => Ok(Arc::new(phemex::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "upbit")]
+        "upbit" => Ok(Arc::new(upbit::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "whitebit")]
+        "whitebit" => Ok(Arc::new(whitebit::MarketStreamService::with_config(
+            config,
+        )?)),
+
+        #[cfg(feature = "bithumb")]
+        "bithumb" => Ok(Arc::new(bithumb::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "cryptocom")]
+        "cryptocom" => Ok(Arc::new(cryptocom::MarketStreamService::with_config(
+            config,
+        )?)),
+
+        #[cfg(feature = "gemini")]
+        "gemini" => Ok(Arc::new(gemini::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "bitflyer")]
+        "bitflyer" => Ok(Arc::new(bitflyer::MarketStreamService::with_config(
+            config,
+        )?)),
+
+        #[cfg(feature = "kraken")]
+        "kraken" => Ok(Arc::new(kraken::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "bitfinex")]
+        "bitfinex" => Ok(Arc::new(bitfinex::MarketStreamService::with_config(
+            config,
+        )?)),
+
+        #[cfg(feature = "bingx")]
+        "bingx" => Ok(Arc::new(bingx::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "deribit")]
+        "deribit" => Ok(Arc::new(deribit::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "lbank")]
+        "lbank" => Ok(Arc::new(lbank::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "weex")]
+        "weex" => Ok(Arc::new(weex::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "ourbit")]
+        "ourbit" => Ok(Arc::new(ourbit::MarketStreamService::with_config(config)?)),
+
+        #[cfg(feature = "xt")]
+        "xt" => Ok(Arc::new(xt::MarketStreamService::with_config(config)?)),
+
+        name => Err(not_known(name)),
+    }
+}
+
+/// The name as the registry has it.
+fn known(name: &str) -> ExchangeResult<&'static str> {
+    let lower = name.to_lowercase();
+    supported_exchanges()
+        .into_iter()
+        .find(|known| *known == lower)
+        .ok_or_else(|| not_known(name))
+}
+
+fn not_known(name: &str) -> ExchangeError {
+    let message = format!("no exchange with the name {name:?}, or its feature is off");
+    ExchangeError::unsupported("tradersdk", message)
 }
 
 /// Whether the adapter sends its requests to a test environment when asked to.
@@ -584,6 +719,71 @@ mod tests {
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
+    }
+
+    #[test]
+    fn market_streams_are_created_by_name() {
+        for name in supported_exchanges() {
+            for market in [MarketType::Spot, MarketType::Swap] {
+                let stream = create_market_stream(name, ExchangeConfig::new(market));
+                if !markets_of(name).contains(&market) {
+                    assert_eq!(stream.err().unwrap().kind(), ErrorKind::Unsupported);
+                    continue;
+                }
+                let stream = stream.unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(stream.exchange_name(), name);
+                assert_eq!(stream.market_type(), market, "{name}");
+            }
+        }
+        let error = create_market_stream("Nowhere", ExchangeConfig::new(MarketType::Spot));
+        let error = error.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        assert!(error.message().contains("Nowhere"), "{error}");
+    }
+
+    #[test]
+    fn a_test_stream_never_shows_the_live_market() {
+        for name in supported_exchanges() {
+            for &market in markets_of(name) {
+                let config = ExchangeConfig::new(market).testnet(true);
+                let stream = create_market_stream(name, config);
+                if !has_test_environment(name, market) {
+                    assert_eq!(stream.err().unwrap().kind(), ErrorKind::Unsupported);
+                }
+            }
+        }
+    }
+
+    /// The address comes from the config on the exchanges whose stream needs
+    /// nothing else.
+    #[cfg(feature = "full")]
+    #[test]
+    fn streams_connect_to_the_host_of_the_config() {
+        macro_rules! check {
+            ($($name:ident)*) => {$(
+                for market in [MarketType::Spot, MarketType::Swap] {
+                    let config = ExchangeConfig::new(market).ws_host("ws://127.0.0.1:9");
+                    let stream = $name::MarketStreamService::with_config(config).unwrap();
+                    let url = stream.get_ws_url();
+                    let live = $name::MarketStreamService::with_config(ExchangeConfig::new(market));
+                    let live = live.unwrap().get_ws_url().to_owned();
+                    assert!(url.starts_with("ws://127.0.0.1:9"), "{url}");
+                    assert!(live.starts_with("wss://"), "{live}");
+                    let path = |url: &str| url.splitn(4, '/').nth(3).map(str::to_owned);
+                    assert_eq!(path(url), path(&live));
+                }
+            )*};
+        }
+        check!(bybit bitget bingx bitfinex cryptocom deribit gemini kraken lbank weex whitebit);
+
+        macro_rules! refused {
+            ($($name:ident $market:ident)*) => {$(
+                let config = ExchangeConfig::new(MarketType::$market).testnet(true);
+                let stream = $name::MarketStreamService::with_config(config);
+                assert_eq!(stream.err().unwrap().kind(), ErrorKind::Unsupported);
+            )*};
+        }
+        refused!(bingx Spot kraken Swap lbank Spot weex Swap whitebit Spot);
     }
 
     #[test]
