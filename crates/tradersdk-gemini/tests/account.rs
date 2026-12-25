@@ -254,11 +254,11 @@ async fn an_order_is_followed_with_one_fill_for_each_fill() {
         assert_eq!(fill.is_maker, Some(true));
         assert_eq!(fill.client_order_id.as_deref(), Some("mine-5"));
     }
-    // `Z` of a cancel is all that was filled.
-    socket.push(update("CANCELED", json!({"z": "0.01", "Z": "0.04"})));
+    // `Z` of a cancel is all that was filled, here with a fill nobody told of.
+    socket.push(update("CANCELED", json!({"z": "0.005", "Z": "0.045"})));
     let order = next_order(&mut stream).await;
     assert_eq!(order.status, OrderStatus::Cancelled);
-    assert_eq!(order.filled, d("0.04"));
+    assert_eq!(order.filled, d("0.045"));
     socket.push(update("REJECTED", json!({})));
     assert_eq!(next_order(&mut stream).await.status, OrderStatus::Rejected);
 }
