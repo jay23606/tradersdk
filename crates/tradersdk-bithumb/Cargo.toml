@@ -1,0 +1,26 @@
+[package]
+name = "tradersdk-bithumb"
+version = "0.1.0"
+edition = "2021"
+description = "Bithumb spot adapter for tradersdk"
+license = "MIT"
+repository = "https://github.com/suenot/tradersdk"
+homepage = "https://tradersdk.com"
+
+[dependencies]
+tradersdk-core = { path = "../tradersdk-core" }
+anyhow = "1.0"
+async-trait = "0.1"
+rust_decimal = "1.33"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+# The token of a request carries the SHA-512 of its parameters.
+sha2 = "0.10"
+tokio = { version = "1.35", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1.6", features = ["v4"] }
+
+[dev-dependencies]
+anyhow = "1.0"
+tradersdk-testkit = { path = "../tradersdk-testkit" }
+tokio = { version = "1.35", features = ["rt-multi-thread", "signal"] }

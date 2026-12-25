@@ -310,7 +310,8 @@ pub trait Exchange: Send + Sync {
     /// Close the position of a symbol at the market price: both sides of a
     /// hedged account, or only `side`.
     ///
-    /// [`ErrorKind::PositionNotFound`] when there is nothing to close.
+    /// [`ErrorKind::PositionNotFound`] when there is nothing to close, and
+    /// [`ErrorKind::Unsupported`] on an exchange without reduce-only orders.
     async fn close_position(
         &self,
         symbol: &str,
@@ -458,7 +459,8 @@ async fn close_positions<E: Exchange + ?Sized>(
     symbol: &str,
     side: Option<PositionSide>,
 ) -> ExchangeResult<Vec<ClosedPosition>> {
-    if exchange.market_type() == MarketType::Spot {
+    // An order that is not reduce-only could open the opposite position.
+    if exchange.market_type() == MarketType::Spot || !exchange.order_rules().reduce_only {
         return Err(exchange.unsupported("close_position"));
     }
     let instrument = exchange.instrument(symbol).await?;

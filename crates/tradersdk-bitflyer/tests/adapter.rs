@@ -8,9 +8,7 @@ use common::{mount, refused, row, signature, CANCEL, ORDERS, SEND};
 use serde_json::json;
 use tradersdk_bitflyer::BitflyerTrader;
 use tradersdk_core::exchange::{ErrorKind, MarketType, OrderSide, OrderStatus};
-use tradersdk_testkit::{
-    check, credentials, failures, Answer, Request, Subject, WireAmount, WireOrder,
-};
+use tradersdk_testkit::{check, credentials, Answer, Request, Subject, WireAmount, WireOrder};
 
 /// Every state of the documentation, and one that bitFlyer does not have.
 const STATUSES: &[(&str, OrderStatus)] = &[
@@ -94,20 +92,12 @@ async fn spot_passes() {
 }
 
 #[tokio::test]
-async fn contracts_pass_but_cannot_only_reduce() {
+async fn contracts_pass() {
     let contracts = Subject {
         market: MarketType::Swap,
         symbol: common::SWAP,
         native: "FX_BTC_JPY",
         ..spot()
     };
-    // bitFlyer has no reduce-only orders and keeps one position for a product:
-    // the testkit has no way to say that, so its one complaint is expected.
-    assert_eq!(
-        failures(&contracts).await,
-        [
-            "reducing_orders_say_so: a swap market without reduce-only orders cannot close a \
-          position safely"
-        ]
-    );
+    check(&contracts).await;
 }
