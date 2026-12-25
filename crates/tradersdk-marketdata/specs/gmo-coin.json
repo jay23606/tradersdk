@@ -15,7 +15,7 @@
         ]
       },
       "counted_twice": true,
-      "note": "one list: BTC is spot against JPY, BTC_JPY is leverage trading. The volume is the sum of the BUY and SELL rows of the trades. Most trades have both rows; the few with one row count half here, so the volume of a small market can be up to a third too low"
+      "note": "one list: BTC is spot against JPY, BTC_JPY is leverage trading. The volume is the sum of the BUY and SELL rows of the trades. Most trades have both rows; the few with one row count half here, so the volume of a small market can be too low, by half at most"
     },
     {
       "market": "swap",
