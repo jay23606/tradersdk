@@ -1,6 +1,6 @@
 # TraderSDK
 
-Unified Rust SDK for cryptocurrency trading. One trait, 18 exchanges, spot and perpetuals.
+Unified Rust SDK for cryptocurrency trading. One trait, 23 exchanges, spot and perpetuals.
 
 ```rust
 use tradersdk::prelude::*;
@@ -34,7 +34,7 @@ Not published to crates.io yet — depend on the repository directly:
 tradersdk = { git = "https://github.com/suenot/tradersdk" }
 ```
 
-Every exchange is behind a feature flag. The default `full` feature pulls all 19; compile only what you use:
+Every exchange is behind a feature flag. The default `full` feature pulls all 23; compile only what you use:
 
 ```toml
 tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = false, features = ["bybit", "binance"] }
@@ -48,12 +48,17 @@ tradersdk = { git = "https://github.com/suenot/tradersdk", default-features = fa
 | Bitget | BingX | MEXC | KuCoin |
 | HTX | Kraken | Deribit | Hyperliquid |
 | Bitfinex | LBank | Phemex | XT |
-| WEEX | Ourbit | | |
+| WEEX | Ourbit | Upbit | WhiteBIT |
+| Bithumb | Crypto.com | Gemini | |
 
-`testnet: true` works for Binance, Bitfinex, Bitget, Bybit, Gate, OKX, Deribit, Hyperliquid and
-Phemex, and for swaps on BingX and WEEX. On Bitfinex it means the paper trading pairs, such as
-`TESTBTC:TESTUSD`, which need a paper trading sub-account. The test network of WEEX has no streams.
+`testnet: true` works for Binance, Bitfinex, Bitget, Bybit, Crypto.com, Deribit, Gate, Gemini, Hyperliquid,
+OKX and Phemex, and for swaps on BingX and WEEX. On Bitfinex it means the paper trading pairs, such as
+`TESTBTC:TESTUSD`, which need a paper trading sub-account. The test network of WEEX has no streams. On that of Crypto.com the order books were empty in December 2026.
 Elsewhere `create_trader` returns an error, so an order meant for a test never reaches the real market.
+
+Upbit has spot pairs only and is a separate exchange in each region, with its own keys. The adapter talks to Upbit Korea.
+Bithumb has spot pairs only, in KRW and BTC.
+For Singapore, Indonesia or Thailand set `http_host` and `ws_host` of `ExchangeConfig`.
 
 What only one adapter has, such as its stream types, is in its own module:
 `tradersdk::exchanges::binance`, `tradersdk::exchanges::bybit` and so on.
@@ -108,20 +113,23 @@ pub trait ExchangeTrader: Send + Sync {
 }
 ```
 
-`execute_fast_entry` sets the leverage and opens a position by a market order. Deribit has no
-setting of leverage: there it is only in the size of the order.
+`execute_fast_entry` sets the leverage and opens a position by a market order. Crypto.com, Deribit, Gemini and
+WhiteBIT have no setting of leverage per contract: there it is only in the size of the order.
 
 On BingX, Bitget, Bybit, Deribit, HTX, Hyperliquid, KuCoin, LBank, MEXC, OKX, Ourbit, Phemex, WEEX and XT
-the take profit and the stop loss go with that order. On Binance and Kraken they are two reduce-only
+the take profit and the stop loss go with that order. On Binance, Crypto.com, Kraken and WhiteBIT they are two reduce-only
 orders right after it. When one of them is refused, `error` of the result says why. They watch the last price, on Hyperliquid the mark price.
-On Gate an entry with one of them is refused, and nothing is sent. On Bitfinex the stop loss is an
+On Bithumb, Gate, Gemini and Upbit an entry with one of them is refused, and nothing is sent. On Bitfinex the stop loss is an
 order of its own right after the entry, and an entry with a take profit is refused.
+
+Gemini has no reduce-only orders, so `close_position` is refused there: such an order could open the opposite
+position. Close a position with an opposite order of its size.
 
 ## The new trait: `Exchange`
 
 `ExchangeTrader` works in `f64` and milliseconds and reports failures as text. `tradersdk::exchange::Exchange` replaces it. Every adapter implements both, so existing code keeps working.
 
-Orders and account events of these adapters are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [BingX](https://github.com/suenot/tradersdk/issues/162), [Bitfinex](https://github.com/suenot/tradersdk/issues/164), [Bitget](https://github.com/suenot/tradersdk/issues/115), [Bybit](https://github.com/suenot/tradersdk/issues/109), [Deribit](https://github.com/suenot/tradersdk/issues/160), [Gate](https://github.com/suenot/tradersdk/issues/128), [HTX](https://github.com/suenot/tradersdk/issues/153), [Hyperliquid](https://github.com/suenot/tradersdk/issues/147), [Kraken](https://github.com/suenot/tradersdk/issues/165), [KuCoin](https://github.com/suenot/tradersdk/issues/118), [LBank](https://github.com/suenot/tradersdk/issues/172), [MEXC](https://github.com/suenot/tradersdk/issues/144), [OKX](https://github.com/suenot/tradersdk/issues/130), [Ourbit](https://github.com/suenot/tradersdk/issues/177), [Phemex](https://github.com/suenot/tradersdk/issues/150), [WEEX](https://github.com/suenot/tradersdk/issues/176), [XT](https://github.com/suenot/tradersdk/issues/181)): start on the test network, then with small sizes. HTX, Kraken, KuCoin, LBank, MEXC, Ourbit and XT have no test network, and BingX and WEEX have one for perpetuals only, so start there with the smallest size. Public data and live streams are checked on the real exchanges. The Bitget adapter needs a classic account, not a unified one. The LBank adapter needs a key for the V3 API.
+Orders and account events of these adapters are written from the documentation and tested against a local server. They have not run on a real account yet ([Binance](https://github.com/suenot/tradersdk/issues/107), [BingX](https://github.com/suenot/tradersdk/issues/162), [Bitfinex](https://github.com/suenot/tradersdk/issues/164), [Bitget](https://github.com/suenot/tradersdk/issues/115), [Bithumb](https://github.com/suenot/tradersdk/issues/192), [Bybit](https://github.com/suenot/tradersdk/issues/109), [Crypto.com](https://github.com/suenot/tradersdk/issues/194), [Deribit](https://github.com/suenot/tradersdk/issues/160), [Gate](https://github.com/suenot/tradersdk/issues/128), [Gemini](https://github.com/suenot/tradersdk/issues/196), [HTX](https://github.com/suenot/tradersdk/issues/153), [Hyperliquid](https://github.com/suenot/tradersdk/issues/147), [Kraken](https://github.com/suenot/tradersdk/issues/165), [KuCoin](https://github.com/suenot/tradersdk/issues/118), [LBank](https://github.com/suenot/tradersdk/issues/172), [MEXC](https://github.com/suenot/tradersdk/issues/144), [OKX](https://github.com/suenot/tradersdk/issues/130), [Ourbit](https://github.com/suenot/tradersdk/issues/177), [Phemex](https://github.com/suenot/tradersdk/issues/150), [Upbit](https://github.com/suenot/tradersdk/issues/188), [WEEX](https://github.com/suenot/tradersdk/issues/176), [WhiteBIT](https://github.com/suenot/tradersdk/issues/190), [XT](https://github.com/suenot/tradersdk/issues/181)): start on the test network, then with small sizes. Bithumb, HTX, Kraken, KuCoin, LBank, MEXC, Ourbit, Upbit, WhiteBIT and XT have no test network, and BingX and WEEX have one for perpetuals only, so start there with the smallest size. Public data and live streams are checked on the real exchanges. The Bitget adapter needs a classic account, not a unified one. The LBank adapter needs a key for the V3 API.
 
 ```rust
 use tradersdk::exchange::{Amount, Exchange, ExchangeConfig, ExitTrigger, OrderRequest};
@@ -148,7 +156,7 @@ async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
 
 - **Sizes and prices are decimals** in coins, rounded to the rules of the instrument. An order that breaks a rule is refused before it is sent. Contracts are converted by the adapter.
 - **Every order has a client id,** yours or one that the crate makes. When the answer to an order is lost, the error is `OutcomeUnknown` and carries the id. The order is never sent twice.
-- **Orders go over a WebSocket on Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin and OKX.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, which take orders over the WebSocket only: an order is then refused and not sent. BingX, LBank, MEXC, Ourbit, Phemex, WEEX and XT take no orders over a WebSocket, so there orders go over REST. `Capability::ConnectOrders` says which is which.
+- **Orders go over a WebSocket on Binance, Bitfinex, Bitget, Bybit, Crypto.com, Deribit, Gate, Gemini, HTX, Hyperliquid, Kraken, KuCoin, OKX and WhiteBIT.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken and for market orders on Gemini, which go over the WebSocket only: such an order is then refused and not sent. BingX, Bithumb, LBank, MEXC, Ourbit, Phemex, Upbit, WEEX and XT take no orders over a WebSocket, so there orders go over REST. `Capability::ConnectOrders` says which is which.
 - **Errors are typed:** `InsufficientFunds`, `RateLimited` with the time to wait, `Authentication` and so on, with the code of the exchange.
 - **A call the exchange lacks is `Unsupported`,** and `capabilities()` says so in advance.
 - **Times are in microseconds.**
@@ -162,7 +170,7 @@ or pick individual crates to keep your build lean.
 |---|---|
 | `tradersdk-core` | The `Exchange` and `ExchangeTrader` traits, instruments and order checks, shared models, the HTTP and WebSocket clients of the adapters |
 | `tradersdk-providers` | Exchange registry and the factories `create_exchange` and `create_trader` |
-| `tradersdk-<exchange>` | One crate per exchange adapter (18 of them) |
+| `tradersdk-<exchange>` | One crate per exchange adapter (23 of them) |
 | `tradersdk-trading` | PnL calculators, position sizing, symbol formatting, exit grids |
 | `tradersdk-proxy` | Proxy rotation with cooldown, requests on a schedule |
 | `tradersdk-storage` | In-memory cache with TTL, file persistence, a record of trades with PnL |

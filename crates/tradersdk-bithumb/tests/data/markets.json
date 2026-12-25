@@ -1,0 +1,32 @@
+[
+ {
+  "market": "KRW-BTC",
+  "korean_name": "비트코인",
+  "english_name": "Bitcoin"
+ },
+ {
+  "market": "KRW-ETH",
+  "korean_name": "이더리움",
+  "english_name": "Ethereum"
+ },
+ {
+  "market": "KRW-SNT",
+  "korean_name": "스테이터스네트워크토큰",
+  "english_name": "Status Network"
+ },
+ {
+  "market": "KRW-NFT",
+  "korean_name": "에이아이앤에프티",
+  "english_name": "AINFT"
+ },
+ {
+  "market": "KRW-1INCH",
+  "korean_name": "1인치",
+  "english_name": "1inch"
+ },
+ {
+  "market": "BTC-ETH",
+  "korean_name": "이더리움",
+  "english_name": "Ethereum"
+ }
+]

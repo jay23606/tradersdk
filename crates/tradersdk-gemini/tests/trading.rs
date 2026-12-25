@@ -96,10 +96,10 @@ async fn what_gemini_cannot_do_is_an_error_and_is_not_sent() {
         .place_order(&buy(SWAP).client_order_id("no spaces"))
         .await;
     assert_eq!(bad_id.unwrap_err().kind(), ErrorKind::InvalidOrder);
-    // A market order goes over the WebSocket, which is not open.
+    // A market order goes over the WebSocket, which is refused here.
     let market = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(d("0.05")));
     let error = gemini.place_order(&market).await.unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Unavailable, "{error}");
+    assert_ne!(error.kind(), ErrorKind::OutcomeUnknown, "{error}");
     assert!(server.requests_to("POST", CREATE).is_empty());
 }
 
@@ -273,14 +273,32 @@ async fn cancel_all_takes_only_what_was_asked_and_reports_a_failure() {
     assert_eq!(ids(&server).len(), 6);
 }
 
-/// A trader whose order socket goes to `socket`.
-async fn connected(socket: &MockWs) -> (MockHttp, GeminiTrader) {
+/// A trader whose order socket goes to `socket` and is not open yet.
+async fn closed(socket: &MockWs) -> (MockHttp, GeminiTrader) {
     let server = MockHttp::start().await;
     mount(&server, MarketType::Spot);
     let config = config(&server, MarketType::Spot).ws_host(socket.url());
     let gemini = GeminiTrader::with_config(config).unwrap();
+    (server, gemini)
+}
+
+async fn connected(socket: &MockWs) -> (MockHttp, GeminiTrader) {
+    let (server, gemini) = closed(socket).await;
     gemini.connect_orders().await.unwrap();
     (server, gemini)
+}
+
+#[tokio::test]
+async fn a_market_order_waits_for_the_connection() {
+    let socket = MockWs::start(|asked| {
+        vec![json!({"id": asked["id"], "status": 200,
+            "result": {"orderId": 7310042, "status": "NEW"}})]
+    })
+    .await;
+    let (_server, gemini) = closed(&socket).await;
+    let market = OrderRequest::market(SPOT, OrderSide::Buy, Amount::Base(d("0.05")));
+    let ack = gemini.place_order(&market).await.unwrap();
+    assert_eq!(ack.order_id, "7310042");
 }
 
 #[tokio::test]

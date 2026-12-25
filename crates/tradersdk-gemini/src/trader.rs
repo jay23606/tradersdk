@@ -23,6 +23,8 @@ use crate::wire::{
 
 /// How long the answer about the time may take.
 const ANSWER: Duration = Duration::from_secs(10);
+/// How long a market order waits for the connection before it is given up.
+const CONNECT_WAIT: Duration = Duration::from_secs(5);
 
 const SPOT: Capabilities = Capabilities::of(&[
     Capability::Ticker,
@@ -56,7 +58,8 @@ const SWAP: Capabilities = SPOT.with(&[Capability::OpenInterest, Capability::Pos
 /// - Gemini has left the UK, the EU and Australia (closed on 2026-04-06).
 /// - Orders and cancellations go over a WebSocket when it is open, see
 ///   [`connect_orders`](Exchange::connect_orders). While it is not, limit and
-///   stop-limit orders go over HTTP. A market order needs the WebSocket.
+///   stop-limit orders go over HTTP. A market order needs the WebSocket: it
+///   waits up to 5 seconds for the connection and is then refused, not sent.
 /// - An order cannot be changed, limited to reducing a position, or carry a take
 ///   profit or a stop loss. So [`close_position`](Exchange::close_position) is
 ///   refused: close a position with an opposite order of its size.
@@ -231,6 +234,12 @@ fn socket_order(order: &PreparedOrder) -> Value {
         params["clientOrderId"] = json!(id);
     }
     params
+}
+
+fn not_open() -> ExchangeError {
+    let message = "the order connection is not open and Gemini takes a market order no other \
+                   way: nothing was sent";
+    ExchangeError::new(ErrorKind::WebSocket, NAME, message)
 }
 
 /// The parameters of `/v1/order/new`. `None` for a market order, which HTTP
@@ -480,6 +489,11 @@ impl Exchange for GeminiTrader {
             ));
         }
         self.api.config().require_credentials(NAME)?;
+        let over_http = http_order(order);
+        if over_http.is_none() {
+            let opened = tokio::time::timeout(CONNECT_WAIT, self.api.orders().open()).await;
+            opened.unwrap_or_else(|_| Err(not_open()))?;
+        }
         let params = socket_order(order);
         let request = |id: &str| Ok(orders::request(id, "order.place", &params));
         if let Some(answer) = self.api.orders().call(request, orders::placed).await {
@@ -488,10 +502,7 @@ impl Exchange for GeminiTrader {
             ack.status = placed.status;
             return Ok(ack);
         }
-        let params = http_order(order).ok_or_else(|| {
-            let message = "Gemini takes a market order over its WebSocket only, which is not open";
-            ExchangeError::new(ErrorKind::Unavailable, NAME, message)
-        })?;
+        let params = over_http.ok_or_else(not_open)?;
         let row: OrderRow = self
             .api
             .private(Mode::Write, "/v1/order/new", &params)
