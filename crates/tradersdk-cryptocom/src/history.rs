@@ -49,17 +49,21 @@ fn span(interval: Interval) -> i64 {
         * i64::from(CANDLES)
 }
 
-fn candle_name(interval: Interval) -> &'static str {
-    match interval {
+fn candle_name(interval: Interval) -> Option<&'static str> {
+    Some(match interval {
         Interval::M1 => "1m",
         Interval::M5 => "5m",
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1h",
+        Interval::H2 => "2h",
         Interval::H4 => "4h",
+        Interval::H6 => "6h",
+        Interval::H12 => "12h",
         Interval::D1 => "1D",
         Interval::W1 => "7D",
-    }
+        Interval::M3 => return None,
+    })
 }
 
 /// A row of a private list.
@@ -130,10 +134,11 @@ impl CryptocomTrader {
             }
             None => String::new(),
         };
+        let name = candle_name(interval)
+            .ok_or_else(|| self.unsupported(&format!("candles of {interval:?}")))?;
         let query = format!(
-            "instrument_name={}&timeframe={}&count={}{times}",
+            "instrument_name={}&timeframe={name}&count={}{times}",
             percent_encode(&instrument.native),
-            candle_name(interval),
             most.min(CANDLES)
         );
         let rows: Rows<CandleRow> = self.api().public("public/get-candlestick", &query).await?;

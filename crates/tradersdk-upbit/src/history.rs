@@ -32,9 +32,10 @@ fn newest<T>(list: &mut Vec<T>, limit: u32) {
     list.drain(..extra);
 }
 
-fn candle_path(interval: Interval) -> &'static str {
-    match interval {
+fn candle_path(interval: Interval) -> Option<&'static str> {
+    Some(match interval {
         Interval::M1 => "/v1/candles/minutes/1",
+        Interval::M3 => "/v1/candles/minutes/3",
         Interval::M5 => "/v1/candles/minutes/5",
         Interval::M15 => "/v1/candles/minutes/15",
         Interval::M30 => "/v1/candles/minutes/30",
@@ -42,7 +43,8 @@ fn candle_path(interval: Interval) -> &'static str {
         Interval::H4 => "/v1/candles/minutes/240",
         Interval::D1 => "/v1/candles/days",
         Interval::W1 => "/v1/candles/weeks",
-    }
+        Interval::H2 | Interval::H6 | Interval::H12 => return None,
+    })
 }
 
 impl UpbitTrader {
@@ -55,7 +57,8 @@ impl UpbitTrader {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<Candle>> {
-        let path = candle_path(interval);
+        let path = candle_path(interval)
+            .ok_or_else(|| self.unsupported(&format!("candles of {interval:?}")))?;
         candles_from(
             interval,
             since_us,

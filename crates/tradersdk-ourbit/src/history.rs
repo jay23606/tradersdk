@@ -63,6 +63,7 @@ fn intervals(interval: Interval, spot: bool) -> Option<(&'static str, i64)> {
         Interval::H4 => (Some("4h"), "Hour4", 240 * minute),
         Interval::D1 => (Some("1d"), "Day1", DAY),
         Interval::W1 => (None, "Week1", 7 * DAY),
+        Interval::M3 | Interval::H2 | Interval::H6 | Interval::H12 => return None,
     };
     let name = if spot { spot_name? } else { futures_name };
     Some((name, length))
@@ -76,9 +77,8 @@ pub(crate) async fn candles(
     limit: u32,
 ) -> ExchangeResult<Vec<Candle>> {
     let spot = instrument.market_type == MarketType::Spot;
-    let Some((name, length)) = intervals(interval, spot) else {
-        return Err(trader.unsupported("weekly spot candles"));
-    };
+    let (name, length) = intervals(interval, spot)
+        .ok_or_else(|| trader.unsupported(&format!("candles of {interval:?}")))?;
     let most = if spot { SPOT_CANDLES } else { FUTURES_CANDLES };
     let page = most as u32;
     candles_from(

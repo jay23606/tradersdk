@@ -170,7 +170,12 @@ async fn open_interest_is_in_coins() {
     let last = history.last().unwrap();
     assert_eq!(last.quantity, d("1556.701"));
     assert_eq!(last.ts_us, Some(1_798_124_400_000_000));
-    for (interval, period) in [(Interval::H4, "4hour"), (Interval::D1, "1day")] {
+    for (interval, period) in [
+        (Interval::H2, "2hour"),
+        (Interval::H4, "4hour"),
+        (Interval::H12, "12hour"),
+        (Interval::D1, "1day"),
+    ] {
         swap.open_interest_history(SWAP, interval, None, 2)
             .await
             .unwrap();
@@ -179,6 +184,11 @@ async fn open_interest_is_in_coins() {
         assert_eq!(last.field("period").as_deref(), Some(period));
         assert_eq!(last.field("amount_type").as_deref(), Some("2"));
     }
+    let refused = swap.open_interest_history(SWAP, Interval::H6, None, 2);
+    assert_eq!(refused.await.unwrap_err().kind(), ErrorKind::Unsupported);
+    // Coin-margined contracts have no list of two hours.
+    let refused = swap.open_interest_history(INVERSE, Interval::H2, None, 2);
+    assert_eq!(refused.await.unwrap_err().kind(), ErrorKind::Unsupported);
 }
 
 #[tokio::test]

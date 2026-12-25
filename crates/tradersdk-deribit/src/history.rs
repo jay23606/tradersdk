@@ -35,20 +35,24 @@ fn now_us() -> i64 {
 fn resolution(interval: Interval) -> Option<&'static str> {
     match interval {
         Interval::M1 => Some("1"),
+        Interval::M3 => Some("3"),
         Interval::M5 => Some("5"),
         Interval::M15 => Some("15"),
         Interval::M30 => Some("30"),
         Interval::H1 => Some("60"),
+        Interval::H2 => Some("120"),
+        Interval::H6 => Some("360"),
+        Interval::H12 => Some("720"),
         Interval::D1 => Some("1D"),
         Interval::H4 | Interval::W1 => None,
     }
 }
 
-/// The moment after which candles open on whole steps: days start at 08:00 UTC,
-/// when Deribit settles.
+/// The moment after which candles open on whole steps: those of six hours and
+/// longer are counted from 08:00 UTC, when Deribit settles.
 fn first_open_ms(interval: Interval) -> i64 {
     match interval {
-        Interval::D1 => 8 * 3_600_000,
+        Interval::H6 | Interval::H12 | Interval::D1 => 8 * 3_600_000,
         _ => 0,
     }
 }
@@ -392,6 +396,15 @@ mod tests {
     fn entries(times: &[i64]) -> Vec<(i64, String, i64)> {
         let entry = |time: &i64| (*time, time.to_string(), *time);
         times.iter().map(entry).collect()
+    }
+
+    #[test]
+    fn long_candles_open_when_deribit_settles() {
+        let hour = |interval| first_open_ms(interval) / 3_600_000 % 24;
+        assert_eq!(hour(Interval::H6), 8);
+        assert_eq!(hour(Interval::H12), 8);
+        assert_eq!(hour(Interval::D1), 8);
+        assert_eq!(hour(Interval::H2), 0);
     }
 
     #[test]

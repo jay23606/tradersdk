@@ -98,15 +98,22 @@ impl WeexTrader {
         limit: u32,
     ) -> ExchangeResult<Vec<Candle>> {
         // The names the exchange has for the intervals.
+        let spot = self.market_type() == MarketType::Spot;
         let name = match interval {
             Interval::M1 => "1m",
             Interval::M5 => "5m",
             Interval::M15 => "15m",
             Interval::M30 => "30m",
             Interval::H1 => "1h",
+            Interval::H2 if spot => "2h",
             Interval::H4 => "4h",
+            Interval::H6 if spot => "6h",
+            Interval::H12 => "12h",
             Interval::D1 => "1d",
             Interval::W1 => "1w",
+            Interval::M3 | Interval::H2 | Interval::H6 => {
+                return Err(self.unsupported(&format!("candles of {interval:?}")));
+            }
         };
         let query = format!("symbol={}&interval={name}", instrument.native);
         let length = Duration::from_secs(interval.to_seconds());
@@ -149,7 +156,14 @@ impl WeexTrader {
         weight: u32,
     ) -> ExchangeResult<Vec<Candle>> {
         let rows: Vec<Vec<Value>> = self.api().get(Access::Public, path, query, weight).await?;
-        rows.iter().map(|row| wire::candle(row)).collect()
+        let mut candles = rows
+            .iter()
+            .map(|row| wire::candle(row))
+            .collect::<ExchangeResult<Vec<_>>>()?;
+        // The history holds a few candles twice, once as they stood halfway.
+        candles.sort_by_key(|candle| (candle.open_us, std::cmp::Reverse(candle.volume)));
+        candles.dedup_by_key(|candle| candle.open_us);
+        Ok(candles)
     }
 
     pub(crate) async fn read_funding(

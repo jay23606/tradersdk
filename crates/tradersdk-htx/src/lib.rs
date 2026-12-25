@@ -1,4 +1,7 @@
 //! HTX for tradersdk: spot, USDT-margined and coin-margined perpetuals.
+//!
+//! Candles of 6 hours, 12 hours and a day are counted from 16:00 UTC, those of a
+//! week from Sunday at that hour.
 
 mod account;
 mod api;
