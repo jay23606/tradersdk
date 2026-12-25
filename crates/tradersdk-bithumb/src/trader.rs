@@ -196,6 +196,7 @@ impl Exchange for BithumbTrader {
             position_side: false,
             attached_exits: false,
             client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 36)),
+            leverage: &[],
         }
     }
 

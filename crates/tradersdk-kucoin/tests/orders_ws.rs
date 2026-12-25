@@ -6,7 +6,7 @@ use common::{credentials, mount, ok, stand, SPOT, SWAP};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tradersdk_core::exchange::{
-    Amount, ErrorKind, Exchange, ExitTrigger, MarketType, OrderId, OrderRequest, OrderSide,
+    Amount, ErrorKind, Exchange, ExitTrigger, MarketType, OrderId, OrderRequest, OrderSide, Partner,
 };
 use tradersdk_core::http::percent_encode;
 use tradersdk_core::utils::hmac_sign_base64;
@@ -92,6 +92,42 @@ async fn the_sign_in_is_in_the_address_and_the_session_is_signed() {
     // The text of the exchange, signed as it came and sent bare.
     let signed = hmac_sign_base64(secret, &greeting().to_string());
     assert_eq!(ws.frames(), [Value::String(signed)]);
+}
+
+#[tokio::test]
+async fn the_partner_is_in_the_address_and_never_in_an_error() {
+    // The exchange repeats what it was sent.
+    let ws = MockWs::greeting(greeting(), |_| vec![]).await;
+    let server = MockHttp::start().await;
+    let partner = Partner::new("good broker", "goodbrokerND", "broker-key-1");
+    let config = tradersdk_core::exchange::ExchangeConfig::new(MarketType::Swap)
+        .http_host(server.url())
+        .ws_host(ws.url())
+        .credentials(credentials())
+        .partner(partner);
+    let trader = KucoinTrader::with_config(config).unwrap();
+    let connecting = tokio::spawn(async move { trader.connect_orders().await });
+    ws.until("the signature", |ws| !ws.frames().is_empty())
+        .await;
+    let address = ws.connections().remove(0);
+    let (_, query) = address.split_once('?').unwrap();
+    let value = |name: &str| {
+        let pairs = query.split('&').filter_map(|pair| pair.split_once('='));
+        let mut found = pairs.filter(|(key, _)| *key == name);
+        found.next().unwrap().1.to_owned()
+    };
+    assert_eq!(value("partner"), "good%20broker");
+    let keys = credentials();
+    let signed = format!("{}good broker{}", value("timestamp"), keys.api_key.expose());
+    let signature = hmac_sign_base64("broker-key-1", &signed);
+    assert_eq!(value("partner_sign"), percent_encode(&signature));
+
+    let echo = json!({ "code": "400201", "msg": format!("Invalid partner sign: {signature}") });
+    ws.push(echo);
+    let error = connecting.await.unwrap().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Authentication, "{error}");
+    let text = format!("{error} {error:?}");
+    assert!(!text.contains(&signature), "{text}");
 }
 
 #[tokio::test]

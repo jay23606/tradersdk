@@ -82,6 +82,7 @@ const SPOT_RULES: OrderRules = OrderRules {
     position_side: false,
     attached_exits: false,
     client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 40)),
+    leverage: &[],
 };
 
 const SWAP_RULES: OrderRules = OrderRules {

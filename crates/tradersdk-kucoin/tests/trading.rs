@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tradersdk_core::exchange::{
     Amount, EntryRequest, ErrorKind, Exchange, ExchangeConfig, Interval, MarketType, OrderId,
-    OrderRequest, OrderSide, OrderStatus, PositionSide,
+    OrderRequest, OrderSide, OrderStatus, Partner, PositionSide,
 };
 use tradersdk_core::traits::ExchangeTrader;
 use tradersdk_kucoin::KucoinTrader;
@@ -213,6 +213,97 @@ async fn an_entry_sends_its_leverage_once() {
     let sent = orders(&server, MarketType::Swap);
     assert_eq!(sent.len(), 1);
     assert!(sent[0].json().get("leverage").is_none());
+}
+
+/// What `set_leverage` keeps is gone after a restart, so an order can bring its
+/// own.
+#[tokio::test]
+async fn an_order_on_isolated_margin_brings_its_own_leverage() {
+    let (server, trader) = swap().await;
+    common::margin_mode(&server, "ISOLATED");
+    let market = |side| OrderRequest::market(SWAP, side, Amount::Base(dec("0.01")));
+    let order = market(OrderSide::Buy).leverage(3);
+    trader.place_order(&order).await.unwrap();
+    Exchange::set_leverage(&*trader, SWAP, 10).await.unwrap();
+    trader.place_order(&order).await.unwrap();
+    trader.place_order(&market(OrderSide::Buy)).await.unwrap();
+    // An order that closes needs none.
+    let close = market(OrderSide::Sell).reduce_only(true).leverage(3);
+    trader.place_order(&close).await.unwrap();
+    let sent = orders(&server, MarketType::Swap);
+    let sent: Vec<_> = sent
+        .iter()
+        .map(|sent| sent.json()["leverage"].clone())
+        .collect();
+    assert_eq!(sent, [json!(3), json!(3), json!(10), Value::Null]);
+}
+
+#[tokio::test]
+async fn an_order_on_cross_margin_cannot_name_a_leverage() {
+    let (server, trader) = swap().await;
+    let order = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(dec("0.01")));
+    let error = trader.place_order(&order.leverage(3)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder, "{error}");
+    assert!(error.message().contains("set_leverage"), "{error}");
+    assert!(orders(&server, MarketType::Swap).is_empty());
+}
+
+/// The mode was changed elsewhere: the order is refused, read again and sent
+/// with what the other mode takes.
+#[tokio::test]
+async fn a_leverage_is_not_dropped_when_the_margin_mode_turns_out_to_be_cross() {
+    let (server, trader) = swap().await;
+    common::margin_mode(&server, "ISOLATED");
+    let order = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(dec("0.01")));
+    let order = order.leverage(3);
+    trader.place_order(&order).await.unwrap();
+    common::margin_mode(&server, "CROSS");
+    server.on(
+        "POST",
+        "/api/v1/orders",
+        refused("330005", "Margin mode mismatch"),
+    );
+    let error = trader.place_order(&order).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder, "{error}");
+    assert!(error.message().contains("set_leverage"), "{error}");
+    assert_eq!(orders(&server, MarketType::Swap).len(), 2);
+}
+
+#[tokio::test]
+async fn orders_are_counted_for_the_partner() {
+    let partner = Partner::new("goodbroker", "goodbrokerND", "broker-key-1");
+    let server = MockHttp::start().await;
+    common::mount(&server, MarketType::Spot);
+    server.on("POST", "/api/v1/hf/orders", common::created());
+    let config = ExchangeConfig::new(MarketType::Spot)
+        .http_host(server.url())
+        .credentials(common::credentials());
+    let named = config.clone().partner(partner.clone());
+    assert!(!format!("{named:?}").contains("broker-key-1"));
+    let order = OrderRequest::market(SPOT, OrderSide::Buy, Amount::Base(dec("0.01")));
+    let trader = KucoinTrader::with_config(named).unwrap();
+    trader.place_order(&order).await.unwrap();
+    let request = &orders(&server, MarketType::Spot)[0];
+    let header = |name: &str| request.header(name).unwrap_or_default().to_owned();
+    let key = common::credentials().api_key.expose().to_owned();
+    let signed = format!("{}goodbroker{key}", header("KC-API-TIMESTAMP"));
+    let signature = tradersdk_core::utils::hmac_sign_base64("broker-key-1", &signed);
+    assert_eq!(header("KC-API-PARTNER"), "goodbroker");
+    assert_eq!(header("KC-BROKER-NAME"), "goodbrokerND");
+    assert_eq!(header("KC-API-PARTNER-SIGN"), signature);
+    assert_eq!(header("KC-API-PARTNER-VERIFY"), "true");
+
+    // Public calls name nobody, and neither does a config without a partner.
+    trader.ticker(SPOT).await.unwrap();
+    let trader = KucoinTrader::with_config(config).unwrap();
+    trader.place_order(&order).await.unwrap();
+    let named = server.requests().into_iter();
+    let named = named.filter(|request| request.header("KC-API-PARTNER").is_some());
+    assert!(named
+        .into_iter()
+        .all(|request| request.header("KC-API-KEY").is_some()));
+    let last = orders(&server, MarketType::Spot).pop().unwrap();
+    assert!(last.header("KC-API-PARTNER").is_none());
 }
 
 #[tokio::test]

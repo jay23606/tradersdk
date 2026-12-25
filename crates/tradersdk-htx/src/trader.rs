@@ -90,6 +90,9 @@ struct Settings {
 ///   trader and its clones, not by HTX. It is cross until changed. Coin
 ///   margined contracts are isolated only.
 /// - Coin margined contracts are always hedged: name the side of the position.
+/// - Each order of a coin margined contract carries its leverage:
+///   [`OrderRequest::leverage`], else the one of the account. For a USDT
+///   margined contract it is a setting, and an order that names one is refused.
 /// - Fills and the order history are listed for one symbol at a time.
 /// - Spot orders cannot carry a take profit or a stop loss. On contracts both
 ///   are set off by the last price.
@@ -193,7 +196,10 @@ impl HtxTrader {
         let answer: Data<Vec<InverseAccount>> = self.api.post_read(path, &body).await?;
         let found = answer.data.into_iter().find_map(|row| row.lever_rate);
         let Some(value) = found else {
-            let message = format!("no leverage of {}: call set_leverage", instrument.symbol);
+            let message = format!(
+                "no leverage of {}: name one in the order or call set_leverage",
+                instrument.symbol
+            );
             return Err(ExchangeError::invalid_order(NAME, message));
         };
         self.keep_leverage(&instrument.native, Some(value));
@@ -520,15 +526,18 @@ impl HtxTrader {
         })?;
         let answer: ExchangeResult<Data<Value>> = match venue {
             Venue::Inverse => {
-                let leverage = self.inverse_leverage(&order.instrument).await?;
+                let leverage = match order.leverage {
+                    Some(leverage) => leverage.into(),
+                    None => self.inverse_leverage(&order.instrument).await?,
+                };
                 let volume = i64::try_from(volume).map_err(|_| {
                     ExchangeError::invalid_order(NAME, "the order has too many contracts")
                 })?;
                 let body = inverse_order(order, volume, leverage)?;
                 let path = "/swap-api/v1/swap_order";
                 let answer = self.send(venue, "create_order", path, &body).await;
-                if answer.is_err() {
-                    // The leverage may have been changed elsewhere.
+                if answer.is_err() || order.leverage.is_some() {
+                    // The leverage may have been changed, here or elsewhere.
                     self.keep_leverage(&order.instrument.native, None);
                 }
                 answer
@@ -781,6 +790,11 @@ impl Exchange for HtxTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: swap,
+            // The leverage of a USDT margined contract is a setting.
+            leverage: match swap {
+                true => &[InstrumentKind::Inverse],
+                false => &[],
+            },
             client_id: Some(match swap {
                 true => ClientIdRule::new(ClientIdFormat::Digits, 18),
                 false => ClientIdRule::new(ClientIdFormat::Dashed, 64),

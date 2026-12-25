@@ -112,6 +112,11 @@ pub struct OrderRequest {
     /// Your id of the order. Without one the crate makes it, where the exchange
     /// takes one ([`OrderRules::client_id`]).
     pub client_order_id: Option<String>,
+    /// Leverage of this order, where the exchange takes one with it
+    /// ([`OrderRules::leverage`]). `None` leaves what
+    /// [`set_leverage`](super::Exchange::set_leverage) has set.
+    #[serde(default)]
+    pub leverage: Option<u32>,
 }
 
 impl OrderRequest {
@@ -136,6 +141,7 @@ impl OrderRequest {
             take_profit: None,
             stop_loss: None,
             client_order_id: None,
+            leverage: None,
         }
     }
 
@@ -215,6 +221,12 @@ impl OrderRequest {
     /// Set your id of the order.
     pub fn client_order_id(mut self, id: impl Into<String>) -> Self {
         self.client_order_id = Some(id.into());
+        self
+    }
+
+    /// Set the leverage of this order.
+    pub fn leverage(mut self, leverage: u32) -> Self {
+        self.leverage = Some(leverage);
         self
     }
 }
@@ -381,6 +393,10 @@ pub struct OrderRules {
     /// An order that names one is then refused, and an order whose answer is
     /// lost has no id to ask for.
     pub client_id: Option<ClientIdRule>,
+    /// Contracts whose orders carry their leverage. Elsewhere it is a setting
+    /// of the contract or of the account, and an order that names one is
+    /// refused.
+    pub leverage: &'static [InstrumentKind],
 }
 
 impl OrderRules {
@@ -400,6 +416,7 @@ impl OrderRules {
         position_side: true,
         attached_exits: false,
         client_id: Some(ClientIdRule::new(ClientIdFormat::Alphanumeric, 32)),
+        leverage: &[],
     };
 
     /// Whether an order type is accepted.
@@ -448,6 +465,9 @@ pub struct PreparedOrder {
     pub stop_loss: Option<PreparedExit>,
     /// Client id to send. It is there exactly when [`OrderRules::client_id`] is.
     pub client_order_id: Option<String>,
+    /// Leverage the caller named for this order. Only where
+    /// [`OrderRules::leverage`] has the kind of the instrument.
+    pub leverage: Option<u32>,
 }
 
 impl PreparedOrder {
@@ -727,6 +747,26 @@ pub(super) fn prepare(
         )));
     }
 
+    // Leverage.
+    if let Some(leverage) = request.leverage {
+        if !is_swap {
+            return Err(invalid("a spot order has no leverage".into()));
+        }
+        if !rules.leverage.contains(&instrument.kind) {
+            return Err(unsupported(
+                "a leverage in the order, see set_leverage".into(),
+            ));
+        }
+        if leverage == 0 {
+            return Err(invalid("a leverage of 0 is not possible".into()));
+        }
+        if let Some(most) = instrument.max_leverage.filter(|most| leverage > *most) {
+            return Err(invalid(format!(
+                "a leverage of {leverage} is not possible: {symbol} takes 1 to {most}"
+            )));
+        }
+    }
+
     // Prices.
     let positive = |name: &str, price: Decimal| {
         if price > Decimal::ZERO {
@@ -923,6 +963,7 @@ pub(super) fn prepare(
         take_profit,
         stop_loss,
         client_order_id,
+        leverage: request.leverage,
         instrument,
     })
 }
@@ -945,6 +986,7 @@ pub(super) fn exit_request(
         trigger_by: Some(exit.trigger_by),
         reduce_only: true,
         position_side: entry.position_side,
+        leverage: entry.leverage,
         ..OrderRequest::new(
             &entry.instrument.symbol,
             entry.side.opposite(),

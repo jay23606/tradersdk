@@ -98,6 +98,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         a_refusal_is_reported
         a_lost_order_is_unknown_and_not_repeated
         a_given_client_id_is_sent_or_refused
+        a_leverage_that_cannot_be_is_refused
         a_rate_limit_is_reported
         cancels_name_the_order
         an_edited_order_can_be_cancelled
@@ -687,6 +688,24 @@ async fn a_given_client_id_is_sent_or_refused(subject: Case<'_>) -> Outcome {
     let id = rule.generate();
     let (wire, _) = stand.place(&order.client_order_id(&id)).await?;
     same("the client order id", wire.client_order_id, Some(id))
+}
+
+/// An order that names a leverage is refused before it is sent where orders have
+/// no field for one. Where they have it, so is a leverage that nobody takes.
+async fn a_leverage_that_cannot_be_is_refused(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    let instrument = stand.exchange.instrument(subject.symbol).await;
+    let instrument = instrument.map_err(|error| format!("no instrument: {error}"))?;
+    let taken = stand.exchange.order_rules().leverage;
+    let (leverage, kind) = match subject.market {
+        MarketType::Spot => (2, ErrorKind::InvalidOrder),
+        MarketType::Swap if taken.contains(&instrument.kind) => (0, ErrorKind::InvalidOrder),
+        MarketType::Swap => (2, ErrorKind::Unsupported),
+    };
+    let order = subject.market_order(OrderSide::Buy).leverage(leverage);
+    let error = stand.refusal(&order).await?;
+    same("the error", error.kind(), kind)?;
+    same("the number of requests", stand.orders().len(), 0)
 }
 
 /// The ids the kit asks for: that of the exchange, and that of the client.

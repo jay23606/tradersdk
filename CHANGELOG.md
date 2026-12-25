@@ -4,6 +4,17 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-25
+An order can carry its own leverage on the exchanges that take one with each order: Bitfinex, KuCoin on isolated margin and HTX on coin-margined contracts. Before, a value set with `set_leverage` on Bitfinex and KuCoin was lost when your program restarted, and the next order went out with 10x on Bitfinex and 1x on KuCoin. Orders on KuCoin can also name your broker account.
+
+Code that builds an `OrderRequest`, a `PreparedOrder` or an `OrderRules` field by field needs the new field `leverage`.
+
+New crate versions: core 0.11.0, bitfinex 0.3.0, htx 0.3.0, kucoin 0.4.0, testkit 0.3.3.
+### Added
+- `OrderRequest::leverage`. `OrderRules::leverage` lists the kinds of contracts whose orders take it. Everywhere else such an order is refused before it is sent, because there the leverage is a setting: use `set_leverage`. KuCoin on cross margin refuses it for the same reason. (#241)
+- KuCoin: `ExchangeConfig::partner` names your broker account, and KuCoin counts the orders for it. Every signed request and the order WebSocket carry it. KuCoin does not document the signature for the WebSocket, so the one of the HTTP API is sent there. This is not verified with a real broker account. (#242)
+- For authors of adapters: the test kit checks that an order with a leverage is refused where the rules do not allow one. (#241)
+
 ## [0.11.1] - 2026-12-25
 Orders on MEXC futures did not work in 0.10.0 and 0.11.0: MEXC refused every order, cancellation and change of leverage. If you trade there, update. Spot and reading an account were not affected.
 

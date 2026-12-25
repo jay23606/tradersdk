@@ -19,6 +19,16 @@ use crate::wire::{self, Currencies, Names};
 /// The most leverage that any contract takes.
 const MOST_LEVERAGE: u32 = 100;
 
+/// The leverage, if the contract takes that much.
+pub(crate) fn checked_leverage(instrument: &Instrument, leverage: u32) -> ExchangeResult<u32> {
+    let most = instrument.max_leverage.unwrap_or(MOST_LEVERAGE);
+    if leverage == 0 || leverage > most {
+        let message = format!("{} takes a leverage of 1 to {most}", instrument.symbol);
+        return Err(ExchangeError::invalid_order(NAME, message));
+    }
+    Ok(leverage)
+}
+
 /// The perpetual whose status gives the time of the exchange.
 const CLOCK: &str = "status/deriv?keys=tBTCF0:USTF0";
 
@@ -58,11 +68,11 @@ const SWAP: Capabilities = SPOT.with(&[
 ///
 /// - Orders, changes and cancellations go over a WebSocket when it is open, see
 ///   [`connect_orders`](Exchange::connect_orders).
-/// - Leverage is a field of each order, not a setting:
-///   [`set_leverage`](Exchange::set_leverage) keeps it here and every contract
-///   order of this trader and its clones carries it. It is not known after a
-///   restart: an order without it gets the 10 of Bitfinex. A changed order
-///   keeps its own.
+/// - Leverage is a field of each order, not a setting. An order that names none
+///   ([`OrderRequest::leverage`]) carries what
+///   [`set_leverage`](Exchange::set_leverage) has kept in this trader and its
+///   clones. That is not known after a restart: then the order gets the 10 of
+///   Bitfinex. A changed order keeps its own.
 /// - [`cancel_all_orders`](Exchange::cancel_all_orders) reads the open orders
 ///   of the market and cancels them by id.
 /// - Margin trading on spot pairs is not covered: its orders, fills and
@@ -204,6 +214,10 @@ impl Exchange for BitfinexTrader {
             trigger_by: &[TriggerBy::Last],
             reduce_only: self.market_type() == MarketType::Swap,
             position_side: false,
+            leverage: match self.market_type() {
+                MarketType::Spot => &[],
+                MarketType::Swap => &[InstrumentKind::Linear],
+            },
             // At most 13 digits fit into the 45 bits of a client order id.
             client_id: Some(ClientIdRule::new(ClientIdFormat::Digits, 13)),
             ..OrderRules::BASIC
@@ -361,11 +375,7 @@ impl Exchange for BitfinexTrader {
     async fn set_leverage(&self, symbol: &str, leverage: u32) -> ExchangeResult<()> {
         self.contracts_only("leverage")?;
         let instrument = self.instrument(symbol).await?;
-        let most = instrument.max_leverage.unwrap_or(MOST_LEVERAGE);
-        if leverage == 0 || leverage > most {
-            let message = format!("{} takes a leverage of 1 to {most}", instrument.symbol);
-            return Err(ExchangeError::invalid_order(NAME, message));
-        }
+        checked_leverage(&instrument, leverage)?;
         let kept = self.leverage.lock();
         let mut kept = kept.unwrap_or_else(PoisonError::into_inner);
         kept.insert(instrument.native.clone(), leverage);

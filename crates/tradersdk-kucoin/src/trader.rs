@@ -104,6 +104,7 @@ const SWAP_RULES: OrderRules = OrderRules {
     position_side: true,
     attached_exits: true,
     client_id: Some(CLIENT_ID),
+    leverage: &[InstrumentKind::Linear, InstrumentKind::Inverse],
     ..OrderRules::BASIC
 };
 
@@ -118,8 +119,14 @@ struct Margin {
 /// Spot pairs and perpetual futures of KuCoin.
 ///
 /// - There is no test environment: with `testnet` every call is refused.
-/// - On isolated margin KuCoin takes the leverage from each order. The adapter
-///   sends the one that was set through this client, and 1 when none was.
+/// - On isolated margin KuCoin takes the leverage from each order:
+///   [`OrderRequest::leverage`], else the one that was set through this client,
+///   and 1 when none was. After a restart nothing is set. On cross margin the
+///   leverage is a setting of the account, and an order that names one is
+///   refused.
+/// - With [`ExchangeConfig::partner`] every signed request and the order
+///   WebSocket carry the broker. KuCoin does not document the signature of the
+///   WebSocket, so the one of the HTTP API is sent there.
 /// - A change of a spot order makes a new order at KuCoin: its exchange id is
 ///   another one, its client id stays. Futures orders cannot be changed.
 /// - Orders and cancellations go over a WebSocket when it is open, see
@@ -387,7 +394,7 @@ impl KucoinTrader {
         // The WebSocket has no trigger orders and no attached exits.
         let plain_order = path == "/api/v1/orders" && order.trigger_price.is_none();
         loop {
-            self.set_margin_fields(&mut body, &native, mode, order.reduce_only);
+            self.set_margin_fields(&mut body, order, mode)?;
             let answer = match plain_order {
                 true => self.api.over_socket("futures.order", &body).await,
                 false => None,
@@ -407,15 +414,41 @@ impl KucoinTrader {
         }
     }
 
-    fn set_margin_fields(&self, body: &mut Value, native: &str, mode: MarginMode, closing: bool) {
+    fn set_margin_fields(
+        &self,
+        body: &mut Value,
+        order: &PreparedOrder,
+        mode: MarginMode,
+    ) -> ExchangeResult<()> {
         body["marginMode"] = json!(mode_name(mode));
         if let Some(fields) = body.as_object_mut() {
             fields.remove("leverage");
         }
-        if mode == MarginMode::Isolated && !closing {
-            let leverage = self.known_margin().leverage.get(native).copied();
-            body["leverage"] = json!(leverage.unwrap_or(1));
+        // An order that closes a position has no use for a leverage.
+        if order.reduce_only {
+            return Ok(());
         }
+        let instrument = &order.instrument;
+        match (mode, order.leverage) {
+            (MarginMode::Isolated, named) => {
+                let kept = || {
+                    self.known_margin()
+                        .leverage
+                        .get(&instrument.native)
+                        .copied()
+                };
+                body["leverage"] = json!(named.or_else(kept).unwrap_or(1));
+            }
+            (MarginMode::Cross, Some(_)) => {
+                let message = format!(
+                    "{} is on cross margin, where the leverage is a setting: call set_leverage",
+                    instrument.symbol
+                );
+                return Err(ExchangeError::invalid_order(NAME, message));
+            }
+            (MarginMode::Cross, None) => {}
+        }
+        Ok(())
     }
 
     fn spot_params(order: &PreparedOrder) -> (&'static str, Value) {

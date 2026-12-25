@@ -42,6 +42,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - Send the client order id always. Choose the `ClientIdRule` by the documentation. `client_id: None` is for an exchange whose orders have no field for an id: the core then refuses an order that names one, `order.client_order_id` is `None`, and calls with `OrderId::Client` return `Unsupported` without a request. With a rule, `order.client_id()` is the id as text.
 - A market order on spot has its unit in `order.amount`. Tell the exchange which one it is.
 - `position_side` is `Some` on a hedged account only.
+- `OrderRules::leverage` lists the kinds of contracts whose orders have a field for the leverage. Send `order.leverage` there; when it is `None`, send what `set_leverage` has kept or what the account has. Leave the list empty where the leverage is a setting only: the core then refuses an order that names one.
 - With `attached_exits: true` take profit and stop loss travel with the order. With `false` the core places them as separate reduce-only orders after a market entry, and refuses them on a limit entry.
 - `edit_order` returns an `EditAck`: the ids that name the order from now on. `EditAck::kept` is for an exchange that keeps the ids; what its answer left out is filled in with the id the order was asked for by. `EditAck::replaced` is for one that puts a new order in the place of the old one.
 
