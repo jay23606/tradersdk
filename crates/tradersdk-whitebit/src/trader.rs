@@ -745,7 +745,7 @@ impl Exchange for WhitebitTrader {
                     .into_iter()
                     .map(|(_, row)| row)
                     .filter(|row| wanted(row))
-                    .max_by_key(|row| row.ctime);
+                    .max_by_key(OrderRow::created_us);
                 if let Some(row) = found {
                     return row.order(self.names(&book), Some(&native), Listing::Done);
                 }

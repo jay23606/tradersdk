@@ -152,12 +152,17 @@ impl Rest {
     /// The time in milliseconds, and always above the one before.
     fn next_nonce(&self) -> i64 {
         let now = timestamp_ms();
-        let after = |last: i64| now.max(last + 1);
-        let last = self
-            .nonce
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |last| Some(after(last)))
-            .unwrap_or_else(|last| last);
-        after(last)
+        let mut last = self.nonce.load(Ordering::SeqCst);
+        loop {
+            let next = now.max(last + 1);
+            match self
+                .nonce
+                .compare_exchange(last, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return next,
+                Err(taken) => last = taken,
+            }
+        }
     }
 }
 
@@ -303,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_nonce_goes_up_within_one_millisecond() {
-        let api = Api::new(ExchangeConfig::new(tradersdk_core::MarketType::Spot)).unwrap();
+        let api = Api::new(ExchangeConfig::new(tradersdk_core::exchange::MarketType::Spot)).unwrap();
         let first = api.rest().next_nonce();
         let second = api.rest().next_nonce();
         assert!(second > first);

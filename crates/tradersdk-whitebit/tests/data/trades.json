@@ -1,0 +1,20 @@
+[
+ {
+  "tradeID": 25393474594,
+  "price": "49432.45",
+  "quote_volume": "3.689427",
+  "base_volume": "182377.41",
+  "trade_timestamp": 1798165452,
+  "type": "buy",
+  "rpi": false
+ },
+ {
+  "tradeID": 25393472214,
+  "price": "49448.38",
+  "quote_volume": "2.88726",
+  "base_volume": "142770.32",
+  "trade_timestamp": 1798165432,
+  "type": "buy",
+  "rpi": false
+ }
+]

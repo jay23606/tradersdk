@@ -379,13 +379,23 @@ pub(crate) struct OrderRow {
     reduce_only: bool,
     #[serde(default)]
     status: Option<String>,
-    #[serde(default, alias = "timestamp", with = "num::secs_opt")]
-    pub(crate) ctime: Option<i64>,
-    #[serde(default, alias = "ftime", with = "num::secs_opt")]
+    // Lists name the two times differently. Separate fields, so that a row
+    // with both spellings is still read.
+    #[serde(default, with = "num::secs_opt")]
+    ctime: Option<i64>,
+    #[serde(default, with = "num::secs_opt")]
+    timestamp: Option<i64>,
+    #[serde(default, with = "num::secs_opt")]
     mtime: Option<i64>,
+    #[serde(default, with = "num::secs_opt")]
+    ftime: Option<i64>,
 }
 
 impl OrderRow {
+    pub(crate) fn created_us(&self) -> Option<i64> {
+        self.ctime.or(self.timestamp)
+    }
+
     pub(crate) fn order(
         self,
         names: Names<'_>,
@@ -472,8 +482,9 @@ impl OrderRow {
             (false, false) => TimeInForce::GTC,
         });
         order.reduce_only = self.reduce_only;
-        order.created_us = self.ctime;
-        order.updated_us = self.mtime.or(self.ctime);
+        let created = self.ctime.or(self.timestamp);
+        order.created_us = created;
+        order.updated_us = self.mtime.or(self.ftime).or(created);
         Ok(order)
     }
 }
@@ -669,7 +680,7 @@ impl PositionRow {
             mark_price: None,
             liquidation_price: self
                 .liquidation_price
-                .filter(|price| price.is_sign_positive()),
+                .filter(|price| *price > Decimal::ZERO),
             leverage,
             margin_mode: Some(MarginMode::Cross),
             margin: self.margin,

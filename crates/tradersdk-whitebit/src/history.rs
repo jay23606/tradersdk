@@ -95,16 +95,24 @@ impl WhitebitTrader {
             interval,
             since_us,
             limit,
-            CANDLES,
-            CANDLES,
+            CANDLES - 1,
+            CANDLES - 1,
             |window, count| {
-                let mut path = format!("{base}&limit={}", count.clamp(1, CANDLES));
-                if let Some(window) = window {
+                // Never `limit`: with it the exchange ignores `start` and leaves
+                // out the candle that is still forming.
+                let now = timestamp_us();
+                let (start, end) = match window {
                     // An end in the future is refused.
-                    let end = window.end_us.min(timestamp_us()) / SECOND;
-                    let start = (window.start_us / SECOND).min(end);
-                    path.push_str(&format!("&start={start}&end={end}"));
-                }
+                    Some(window) => (window.start_us, window.end_us.min(now)),
+                    None => {
+                        // A few more for months longer than the nominal one.
+                        let spans = (count + count / 16 + 1).min(CANDLES - 1);
+                        let length = interval.to_seconds() as i64 * SECOND;
+                        (now - length * i64::from(spans), now)
+                    }
+                };
+                let (start, end) = (start.min(end) / SECOND, end / SECOND);
+                let path = format!("{base}&start={start}&end={end}");
                 async move {
                     let rows: Vec<KlineRow> = self.api().rest().public(&path, 10).await?;
                     // The candle that holds the start comes too.
@@ -191,17 +199,17 @@ impl WhitebitTrader {
                 let answer: Value = self.api().rest().private(Mode::Read, path, &params).await?;
                 let rows = keyed::<T>(answer)?;
                 let full = rows.len() >= ORDERS_PAGE;
-                let before = found.len();
+                // Counted before the filter: a whole page may belong to the
+                // other market type without being the last one.
+                let before = seen.len();
                 for (market, row) in rows {
                     let native = market.as_deref();
-                    if native.is_some_and(|name| !is_of(name, self.market_type())) {
-                        continue;
-                    }
-                    if seen.insert(id(&row)) {
+                    let ours = native.is_none_or(|name| is_of(name, self.market_type()));
+                    if seen.insert(id(&row)) && ours {
                         found.push((market, row));
                     }
                 }
-                if !full || found.len() == before {
+                if !full || seen.len() == before {
                     break;
                 }
                 offset += ORDERS_PAGE;
