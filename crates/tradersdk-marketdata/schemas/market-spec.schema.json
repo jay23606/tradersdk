@@ -146,6 +146,12 @@
           "type": "boolean",
           "description": "The exchange counts every trade for its buyer and for its seller. Both volumes, those of 'inverse' too, are halved."
         },
+        "volume_since_utc_hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "description": "The volumes do not cover the last 24 hours, but the time since this hour of the day in UTC. They fall to zero then."
+        },
         "except": {
           "$ref": "#/$defs/row_match",
           "description": "Rows to leave out, of those that 'only' keeps: test pairs, instruments of another market. Not counted as skipped."

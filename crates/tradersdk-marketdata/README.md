@@ -45,6 +45,7 @@ for ex in tradersdk_marketdata::builtin_specs() {
 | `base_vol`, `quote_vol` | optional paths, in coins and in the quote currency of the row. Only one given: the other is derived with `last` (`quote = base * last`, `base = quote / last`). Leave out a field in contracts, or in USD for every pair |
 | `inverse` | other volume paths for the inverse contracts of a mixed list: `{"when": {"suffix": ["_USD"]}, "base_vol": "amount24"}`. The path that is left out is derived |
 | `counted_twice` | `true` when the exchange counts every trade for its buyer and for its seller, so its volume is twice the sum of the trades. Both volumes are halved, those of `inverse` too |
+| `volume_since_utc_hour` | set when the volumes do not cover the last 24 hours but the time since this hour of the day in UTC, 0 to 23. They fall to zero then, so leave them out of a comparison with other exchanges. Deepcoin: 16 |
 | `only` | the rows to keep when the list also holds other instruments: `{"path": "contract_type", "equals": ["perpetual_futures"]}`. The rest is left out and not counted in `skipped_rows` |
 | `except` | the rows to leave out, of those that `only` keeps: test pairs, or perpetuals in a spot list, `{"suffix": ["_PERP"]}`. Not counted either |
 | `poll_s` | suggested polling period, default 30 |
@@ -56,7 +57,7 @@ Paths are dot-separated; a numeric segment indexes an array (`c.0`). Numbers may
 strings. An answer with no readable row is an error (the spec does not match the API).
 
 Adding an exchange: write `specs/<exchange>.json`, curl the URL, check the paths, run the probe.
-Check too that the volume counts a trade once: in a quiet market the trades of the last 24 hours must add up to `base_vol`. When they add up to half of it, set `counted_twice`.
+Check too that the volume counts a trade once: in a quiet market the trades of the last 24 hours must add up to `base_vol`. When they add up to half of it, set `counted_twice`. When the volume is that of the hourly candles since a fixed hour, set `volume_since_utc_hour`.
 Out of scope on purpose: endpoints that need a signature, two calls (list plus prices) or a login.
 
 
