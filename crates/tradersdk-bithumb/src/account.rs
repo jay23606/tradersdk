@@ -95,6 +95,11 @@ fn unreadable(what: impl std::fmt::Display) -> ExchangeError {
     ExchangeError::invalid_response(NAME, format!("account stream: {what}"))
 }
 
+/// How an order that has ended is remembered among the seen trades.
+fn ended_mark(order_id: &str) -> String {
+    format!("end of {order_id}")
+}
+
 /// The error for an `error` message.
 fn refused(error: &Value) -> ExchangeError {
     let error = crate::api::refusal(error, "myOrder");
@@ -142,9 +147,17 @@ impl Feed {
         let cancelled = row.state == "cancel" || row.cancel_type.is_some();
         let (status, filled) = match row.state.as_str() {
             "wait" => {
+                // Messages can arrive out of order.
+                if self.has_ended(&row.order_id) {
+                    return Ok(events);
+                }
                 let filled = known.unwrap_or_default();
                 self.remember(&row.order_id, filled);
-                (OrderStatus::New, filled)
+                let status = match filled.size.is_zero() {
+                    true => OrderStatus::New,
+                    false => OrderStatus::PartiallyFilled,
+                };
+                (status, filled)
             }
             "trade" => {
                 let trade: MyTrade = serde_json::from_str(text).map_err(unreadable)?;
@@ -167,15 +180,23 @@ impl Feed {
                     is_maker: None,
                     ts_us: trade.trade_timestamp * 1_000,
                 }));
-                let filled = Filled {
-                    size: trade.executed_quantity,
-                    amount: trade.executed_amount,
+                // A late execution must not take the order back.
+                if self.has_ended(&row.order_id) {
+                    return Ok(events);
+                }
+                let filled = match known {
+                    Some(known) if known.size > trade.executed_quantity => known,
+                    _ => Filled {
+                        size: trade.executed_quantity,
+                        amount: trade.executed_amount,
+                    },
                 };
                 self.remember(&row.order_id, filled);
                 (OrderStatus::PartiallyFilled, filled)
             }
             "done" | "cancel" => {
                 self.open.remove(&row.order_id);
+                self.repeated(ended_mark(&row.order_id));
                 // A new order whose trades would all have come here.
                 let new = row.order_timestamp > self.since_ms.saturating_add(SKEW_MS);
                 let filled = match (known, quantity) {
@@ -228,6 +249,10 @@ impl Feed {
         order.updated_us = Some(row.timestamp * 1_000);
         events.push(AccountEvent::Order(order));
         Ok(events)
+    }
+
+    fn has_ended(&self, order_id: &str) -> bool {
+        self.seen.contains(&ended_mark(order_id))
     }
 
     fn remember(&mut self, order_id: &str, filled: Filled) {

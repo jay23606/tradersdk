@@ -128,6 +128,29 @@ async fn what_was_filled_before_a_cancellation_is_kept() {
 }
 
 #[tokio::test]
+async fn late_messages_do_not_take_an_order_back() {
+    let (_server, socket, mut events) = connect().await;
+    socket.push(trade("A1", "t2", 0.03, 0.05));
+    socket.push(trade("A1", "t1", 0.02, 0.02));
+    socket.push(message("A1", "wait", json!({})));
+    for _ in 0..2 {
+        next(&mut events).await;
+        assert_eq!(order(&mut events).await.filled, d("0.05"));
+    }
+    let resting = order(&mut events).await;
+    assert_eq!(resting.status, OrderStatus::PartiallyFilled);
+    socket.push(message("A1", "done", json!({})));
+    assert_eq!(order(&mut events).await.status, OrderStatus::Filled);
+
+    // After the end only the execution itself is told.
+    socket.push(message("A1", "wait", json!({})));
+    socket.push(trade("A1", "t3", 0.01, 0.01));
+    socket.push(message("A2", "wait", json!({})));
+    assert!(matches!(next(&mut events).await, AccountEvent::Fill(_)));
+    assert_eq!(order(&mut events).await.order_id, "A2");
+}
+
+#[tokio::test]
 async fn an_unknown_fill_is_not_reported_as_zero() {
     let (_server, socket, mut events) = connect().await;
     // An order from before the connection: what it filled is not known.

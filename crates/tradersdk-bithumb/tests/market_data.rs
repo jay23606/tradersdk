@@ -320,8 +320,12 @@ async fn books_and_trades_arrive_and_start_again_after_a_break() {
     ));
     // A whole book again, and the trade that was seen is not repeated.
     assert_eq!(book(&mut events).await.kind, BookUpdateKind::Snapshot);
+    // A book older than the last one is dropped.
+    let mut late = book_message();
+    late["timestamp"] = 1_798_164_000_000_000_i64.into();
+    socket.push(late);
     socket.push(book_message());
-    assert_eq!(book(&mut events).await.symbol, NATIVE);
+    assert_eq!(book(&mut events).await.ts_exchange_ms, 1_798_165_000_123);
 }
 
 #[tokio::test]

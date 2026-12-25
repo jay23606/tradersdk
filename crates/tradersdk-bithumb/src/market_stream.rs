@@ -5,7 +5,7 @@
 //! the reader gets [`MarketDataEvent::Reconnected`] and a [`MarketDataEvent::Gap`]
 //! for every symbol, then whole books again.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
@@ -109,6 +109,7 @@ impl MarketDataStream for MarketStreamService {
             seen: HashSet::new(),
             order_of_seen: VecDeque::new(),
             connected_before: false,
+            book_times: HashMap::new(),
         };
         let task = tokio::spawn(async move {
             tokio::select! {
@@ -152,6 +153,8 @@ struct Stream {
     seen: HashSet<(String, String)>,
     order_of_seen: VecDeque<(String, String)>,
     connected_before: bool,
+    /// Time of the last book of each market on this connection.
+    book_times: HashMap<String, i64>,
 }
 
 impl Stream {
@@ -198,6 +201,7 @@ impl Stream {
             .idle_timeout(SILENCE);
         let mut socket = WsConnection::connect(settings).await?;
         socket.send(self.request()).await?;
+        self.book_times.clear();
         if self.connected_before {
             self.send(MarketDataEvent::Reconnected {
                 exchange: NAME.into(),
@@ -259,7 +263,14 @@ impl Stream {
         Ok(true)
     }
 
-    async fn book(&self, code: String, book: &BookRow) -> Result<(), End> {
+    async fn book(&mut self, code: String, book: &BookRow) -> Result<(), End> {
+        // Messages can arrive out of order, and an older book must not replace
+        // a newer one.
+        let last = self.book_times.entry(code.clone()).or_default();
+        if book.timestamp < *last {
+            return Ok(());
+        }
+        *last = book.timestamp;
         let (bids, asks) = book.sides();
         let depth = self
             .subscription
