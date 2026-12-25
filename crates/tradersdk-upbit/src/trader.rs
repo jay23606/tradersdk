@@ -16,6 +16,7 @@ use crate::config::{HTTP, NAME};
 use crate::wire::*;
 
 const CAPABILITIES: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

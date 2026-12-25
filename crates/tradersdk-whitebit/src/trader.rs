@@ -25,6 +25,7 @@ use crate::wire::{
 const OPEN_PAGE: usize = 100;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

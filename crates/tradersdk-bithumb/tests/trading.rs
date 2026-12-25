@@ -9,6 +9,7 @@ use tradersdk_core::exchange::{
     Amount, ErrorKind, Exchange, ExchangeConfig, MarketType, OrderId, OrderRequest, OrderSide,
     OrderStatus, TimeInForce,
 };
+use tradersdk_core::ExchangeTrader;
 use tradersdk_testkit::{Answer, MockHttp};
 
 const ORDERS: &str = "/v2/orders";
@@ -400,6 +401,22 @@ async fn fills_are_read_from_the_orders_that_have_them() {
     let since = fills[1].ts_us;
     let after = bithumb.fills(Some(SYMBOL), Some(since), 10).await.unwrap();
     assert_eq!(after.len(), 1);
+}
+
+#[tokio::test]
+async fn the_connection_test_works_without_a_server_time() {
+    let (server, bithumb) = bithumb().await;
+    assert!(bithumb.test_connection().await.unwrap());
+    assert_eq!(server.requests_to("GET", "/v1/accounts").len(), 1);
+
+    let public = ExchangeConfig::new(MarketType::Spot).http_host(server.url());
+    let public = BithumbTrader::with_config(public).unwrap();
+    assert!(public.test_connection().await.unwrap());
+    assert_eq!(public.ping().await.unwrap(), None);
+    assert_eq!(server.requests_to("GET", "/v1/accounts").len(), 1);
+
+    server.on("GET", "/v1/accounts", refused("invalid_access_key"));
+    assert!(bithumb.test_connection().await.is_err());
 }
 
 #[test]

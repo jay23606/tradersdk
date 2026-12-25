@@ -17,6 +17,7 @@ use crate::wire::*;
 use crate::{account, history};
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

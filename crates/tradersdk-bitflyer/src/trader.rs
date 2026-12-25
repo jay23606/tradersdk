@@ -18,6 +18,7 @@ use crate::time;
 use crate::wire::*;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::PublicTrades,

@@ -25,6 +25,7 @@ const CANCELLED_AT_ONCE: usize = 20;
 const ALGOS_CANCELLED_AT_ONCE: usize = 10;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

@@ -366,6 +366,8 @@ pub enum AccountEvent {
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum Capability {
+    /// `server_time_us`
+    ServerTime,
     /// `ticker`
     Ticker,
     /// `order_book`
@@ -416,7 +418,8 @@ pub enum Capability {
 
 impl Capability {
     /// Every capability.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
+        Self::ServerTime,
         Self::Ticker,
         Self::OrderBook,
         Self::Candles,
@@ -501,7 +504,7 @@ mod tests {
             assert_eq!(capability as usize, index);
             assert_eq!(Capabilities::of(&[capability]).iter().count(), 1);
         }
-        assert_eq!(Capabilities::of(&Capability::ALL).iter().count(), 23);
+        assert_eq!(Capabilities::of(&Capability::ALL).iter().count(), 24);
     }
 
     #[test]

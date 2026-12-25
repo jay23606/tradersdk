@@ -33,6 +33,7 @@ const SPOT_ORDER: &str = "/openApi/spot/v1/trade/order";
 const BOOK_SIZES: [u32; 7] = [5, 10, 20, 50, 100, 500, 1000];
 
 const SPOT: &[Capability] = &[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

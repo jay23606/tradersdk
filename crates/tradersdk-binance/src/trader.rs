@@ -35,6 +35,7 @@ const MARGIN_MODE_IS_SET: &str = "-4046";
 const POSITION_MODE_IS_SET: &str = "-4059";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

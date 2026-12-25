@@ -23,6 +23,7 @@ use crate::wire::{
 const SETTLED_IN: &str = "USDT";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

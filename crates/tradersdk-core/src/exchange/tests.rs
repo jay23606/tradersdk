@@ -30,9 +30,13 @@ struct Fake {
     mode: Option<PositionMode>,
     /// Whether the exchange has a setting of leverage.
     sets_leverage: bool,
+    /// Whether the exchange tells its time.
+    clock: bool,
     answers: Mutex<Vec<Answer>>,
     sent: Mutex<Vec<PreparedOrder>>,
     calls: Mutex<Vec<String>>,
+    /// How often the list of instruments was read.
+    loads: Mutex<usize>,
 }
 
 impl Fake {
@@ -59,9 +63,11 @@ impl Fake {
             balances: Ok(Balances::default()),
             mode: None,
             sets_leverage: true,
+            clock: true,
             answers: Mutex::default(),
             sent: Mutex::default(),
             calls: Mutex::default(),
+            loads: Mutex::default(),
         }
     }
 
@@ -125,16 +131,18 @@ impl Exchange for Fake {
     }
 
     fn capabilities(&self) -> Capabilities {
-        const SPOT: Capabilities = Capabilities::of(&[
+        const TIMELESS: Capabilities = Capabilities::of(&[
             Capability::Ticker,
             Capability::Balances,
             Capability::PlaceOrder,
             Capability::CancelOrder,
             Capability::AccountEvents,
         ]);
+        const SPOT: Capabilities = TIMELESS.with(&[Capability::ServerTime]);
         const FIXED: Capabilities = SPOT.with(&[Capability::Positions, Capability::FundingRate]);
         const SWAP: Capabilities = FIXED.with(&[Capability::SetLeverage]);
         match self.market {
+            MarketType::Spot if !self.clock => TIMELESS,
             MarketType::Spot => SPOT,
             MarketType::Swap if !self.sets_leverage => FIXED,
             MarketType::Swap if self.mode.is_some() => SWAP.with(&[Capability::PositionMode]),
@@ -151,6 +159,7 @@ impl Exchange for Fake {
     }
 
     async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>> {
+        *self.loads.lock().unwrap() += 1;
         let mut instrument = match self.market {
             MarketType::Spot => Instrument::spot("BTCUSDT", "BTC", "USDT")
                 .with_sizes(d("0.1"), Some(d("0.1")), None)
@@ -165,7 +174,10 @@ impl Exchange for Fake {
     }
 
     async fn server_time_us(&self) -> ExchangeResult<i64> {
-        Ok(1_700_000_000_123_456)
+        match self.clock {
+            true => Ok(1_700_000_000_123_456),
+            false => Err(self.unsupported("server_time_us")),
+        }
     }
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
@@ -735,6 +747,32 @@ async fn the_older_connection_test_tries_the_key() {
         let mut fake = Fake::swap();
         fake.balances = balances;
         assert_eq!(old(fake).test_connection().await.is_ok(), works);
+    }
+}
+
+#[tokio::test]
+async fn an_exchange_without_a_clock_is_reached_all_the_same() {
+    let mut fake = Fake::spot();
+    assert_eq!(fake.ping().await.unwrap(), Some(1_700_000_000_123_456));
+    assert_eq!(*fake.loads.lock().unwrap(), 0);
+
+    fake.clock = false;
+    for _ in 0..2 {
+        assert_eq!(fake.ping().await.unwrap(), None);
+    }
+    // A list from memory would say nothing about the connection.
+    assert_eq!(*fake.loads.lock().unwrap(), 2);
+
+    let refused = ExchangeError::new(ErrorKind::Authentication, "fake", "no such key");
+    for (balances, works) in [(Ok(Balances::default()), true), (Err(refused), false)] {
+        let mut fake = Fake::spot();
+        (fake.clock, fake.balances) = (false, balances);
+        let trader = old(fake);
+        assert_eq!(trader.test_connection().await.is_ok(), works);
+        assert!(trader.get_server_time().await.is_err());
+        let calls = trader.capabilities();
+        assert_eq!(calls.get_server_time, CapabilityStatus::NotSupported);
+        assert_eq!(calls.test_connection, CapabilityStatus::Supported);
     }
 }
 

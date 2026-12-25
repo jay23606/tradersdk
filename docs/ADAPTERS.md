@@ -67,7 +67,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 - `OrderNotFound` when an order to cancel is not open, `SymbolNotFound`, `InsufficientFunds`, `Authentication`, `PermissionDenied`: callers act on them.
 - A setting that has the wanted value already (leverage, margin mode, position mode) is a success, also when the exchange calls it an error.
 
-**Capabilities.** `capabilities()` lists exactly the calls that work on this market. All others return `Unsupported`, before a request is sent. Implement every call that the exchange has. When the exchange gives a list for one symbol only (`order_history`, `fills`), the call works, and without a symbol it is `Unsupported` with that reason.
+**Capabilities.** `capabilities()` lists exactly the calls that work on this market. All others return `Unsupported`, before a request is sent. Implement every call that the exchange has. `ServerTime` is one of them: leave it out where the exchange tells no time, and `ping` then reads the list of instruments. Where the time comes over a WebSocket, override `ping` with a small HTTP request. When the exchange gives a list for one symbol only (`order_history`, `fills`), the call works, and without a symbol it is `Unsupported` with that reason.
 
 **Lists.**
 

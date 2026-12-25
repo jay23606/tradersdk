@@ -29,6 +29,7 @@ const REMEMBERED: usize = 2_000;
 const ONE_SYMBOL: &str = "Phemex lists them for one symbol only";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

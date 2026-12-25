@@ -32,6 +32,7 @@ const PAGE: usize = 1_000;
 const STOP_PAGE: usize = 500;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -51,6 +52,7 @@ const SPOT: Capabilities = Capabilities::of(&[
 
 // Futures orders cannot be changed, so no `EditOrder`.
 const SWAP: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

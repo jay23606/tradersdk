@@ -29,6 +29,7 @@ const HOUR_US: i64 = 3_600_000_000;
 const CLOCK: &str = "PF_XBTUSD";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -48,6 +49,7 @@ const SPOT: Capabilities = Capabilities::of(&[
 
 /// The contract API that takes an ordinary key has no history of orders.
 const SWAP: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

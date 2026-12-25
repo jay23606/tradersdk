@@ -23,6 +23,7 @@ const MOST_LEVERAGE: u32 = 100;
 const CLOCK: &str = "status/deriv?keys=tBTCF0:USTF0";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

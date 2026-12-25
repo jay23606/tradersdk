@@ -29,6 +29,7 @@ const BOOK_DEPTH: u32 = 20;
 const HOUR_US: i64 = 3_600_000_000;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,

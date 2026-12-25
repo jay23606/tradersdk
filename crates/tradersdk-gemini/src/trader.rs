@@ -27,6 +27,7 @@ const ANSWER: Duration = Duration::from_secs(10);
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -325,6 +326,13 @@ impl Exchange for GeminiTrader {
             }
         }
         Ok(instruments)
+    }
+
+    /// Without the time: it comes over a WebSocket, and a ping has to keep the
+    /// HTTP connection open.
+    async fn ping(&self) -> ExchangeResult<Option<i64>> {
+        let _names: Vec<String> = self.api.get("/v1/symbols").await?;
+        Ok(None)
     }
 
     /// Asked over a WebSocket: Gemini has no HTTP request for the time.
