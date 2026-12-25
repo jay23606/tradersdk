@@ -369,20 +369,25 @@ fn requests_and_answers_print_no_secrets() {
 }
 
 #[test]
-fn the_bucket_refills_with_time() {
+fn the_window_frees_with_time() {
     let mut host = HostState::default();
     let limit = Some(RateLimit::per_second(10));
     let start = Instant::now();
     let later = start + Duration::from_millis(501);
+    let full = start + Duration::from_secs(1);
     let read = Mode::Read;
     assert_eq!(host.take(start, read, limit, 8), None);
     assert_eq!(host.take(start, read, limit, 2), None);
+    // The requests of the period are still counted until a second after they
+    // were sent, so the wait is the whole second, not a refill.
     let wait = host.take(start, read, limit, 5).unwrap();
-    assert!((wait.as_secs_f64() - 0.5).abs() < 1e-6);
-    assert_eq!(host.take(later, read, limit, 5), None);
-    // A request heavier than the whole limit waits for a full bucket, not forever.
-    let wait = host.take(later, read, limit, 50).unwrap();
-    assert!(wait <= Duration::from_secs(1));
+    assert!((wait.as_secs_f64() - 1.0).abs() < 1e-6);
+    let wait = host.take(later, read, limit, 5).unwrap();
+    assert!((wait.as_secs_f64() - 0.499).abs() < 1e-6);
+    assert_eq!(host.take(full, read, limit, 5), None);
+    // A request heavier than the whole limit waits for an empty window, not forever.
+    let wait = host.take(full, read, limit, 50).unwrap();
+    assert_eq!(wait, Duration::from_secs(1));
     assert_eq!(host.take(start, read, None, 1), None);
 }
 
@@ -393,14 +398,47 @@ fn a_write_goes_ahead_of_the_reads() {
     let start = Instant::now();
     assert_eq!(host.take(start, Mode::Read, limit, 10), None);
     assert!(host.take(start, Mode::Read, limit, 1).is_some());
-    // It borrows one more budget, and the next read waits until it is repaid.
+    // It borrows one more budget: ten writes fit next to the ten reads.
     for _ in 0..10 {
         assert_eq!(host.take(start, Mode::Write, limit, 1), None);
     }
+    // Everything counted was sent at the start, so it all leaves at one second.
     let wait = host.take(start, Mode::Write, limit, 1).unwrap();
-    assert!((wait.as_secs_f64() - 0.1).abs() < 1e-6);
+    assert!((wait.as_secs_f64() - 1.0).abs() < 1e-6);
     let wait = host.take(start, Mode::Read, limit, 1).unwrap();
-    assert!((wait.as_secs_f64() - 1.1).abs() < 1e-6);
+    assert!((wait.as_secs_f64() - 1.0).abs() < 1e-6);
+    // A write borrowed the budget, so after half a second the reads still wait.
+    let half = start + Duration::from_millis(500);
+    let wait = host.take(half, Mode::Read, limit, 1).unwrap();
+    assert!((wait.as_secs_f64() - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn a_read_keeps_each_minute_within_the_limit() {
+    // 90 requests a minute, each of weight 3: 30 reads in any minute.
+    let mut host = HostState::default();
+    let limit = Some(RateLimit::per_minute(90));
+    let start = Instant::now();
+    let end = start + Duration::from_secs(5 * 60);
+    let minute = Duration::from_secs(60);
+    let mut now = start;
+    let mut sent = Vec::new();
+    // Reads are sent as soon as the limiter lets them through.
+    while now < end {
+        match host.take(now, Mode::Read, limit, 3) {
+            None => sent.push(now),
+            Some(wait) => now += wait,
+        }
+    }
+    for &first in &sent {
+        let in_minute = sent
+            .iter()
+            .filter(|&&at| at >= first && at < first + minute)
+            .count();
+        assert!(in_minute * 3 <= 90, "{in_minute} reads from {first:?}");
+    }
+    // Thirty at the start, then thirty each minute as the first ones leave.
+    assert_eq!(sent.len(), 150);
 }
 
 #[test]

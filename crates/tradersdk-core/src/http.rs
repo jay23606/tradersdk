@@ -17,7 +17,7 @@
 use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
 use crate::secret::Credentials;
 use serde::de::DeserializeOwned;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -270,20 +270,18 @@ impl Blocks {
 #[derive(Debug, Default)]
 struct HostState {
     blocks: Blocks,
-    bucket: Option<Bucket>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Bucket {
-    tokens: f64,
-    counted_at: Instant,
+    /// The requests sent in the last period: when each was sent and its weight,
+    /// oldest first. A request counts until one period after it was sent.
+    window: VecDeque<(Instant, u64)>,
 }
 
 impl HostState {
     /// Take `weight` from the budget, or say how long to wait.
     ///
-    /// A write does not wait for what reads have used up. It borrows up to one
-    /// more budget, and the reads after it wait longer.
+    /// Within any period the weights of the requests add up to at most the
+    /// limit, as the exchanges count them. A write does not wait for what reads
+    /// have used up. It borrows up to one more budget, and the reads after it
+    /// wait longer.
     fn take(
         &mut self,
         now: Instant,
@@ -295,26 +293,29 @@ impl HostState {
             return Some(wait);
         }
         let limit = limit?;
-        let capacity = f64::from(limit.requests);
-        let rate = capacity / limit.period.as_secs_f64();
-        let weight = f64::from(weight).min(capacity);
-        let bucket = self.bucket.get_or_insert(Bucket {
-            tokens: capacity,
-            counted_at: now,
-        });
-        let passed = now.saturating_duration_since(bucket.counted_at);
-        bucket.tokens = (bucket.tokens + passed.as_secs_f64() * rate).min(capacity);
-        bucket.counted_at = now;
-        let borrowed = match mode {
-            Mode::Read => 0.0,
-            Mode::Write => capacity,
+        let capacity = u64::from(limit.requests);
+        self.window
+            .retain(|(sent, _)| now.saturating_duration_since(*sent) < limit.period);
+        let budget = match mode {
+            Mode::Read => capacity,
+            Mode::Write => 2 * capacity,
         };
-        let missing = weight - bucket.tokens - borrowed;
-        if missing <= 0.0 {
-            bucket.tokens -= weight;
+        let weight = u64::from(weight).min(capacity);
+        let used: u64 = self.window.iter().map(|(_, weight)| weight).sum();
+        if used + weight <= budget {
+            self.window.push_back((now, weight));
             return None;
         }
-        Some(Duration::from_secs_f64(missing / rate))
+        // Wait until the oldest requests have left the window, enough of them to
+        // make room. Each one leaves one period after it was sent.
+        let mut to_free = used + weight - budget;
+        for (sent, weight) in &self.window {
+            if to_free <= *weight {
+                return Some((*sent + limit.period).saturating_duration_since(now));
+            }
+            to_free -= *weight;
+        }
+        Some(limit.period)
     }
 }
 

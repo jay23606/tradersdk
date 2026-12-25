@@ -13,6 +13,8 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `tradersdk-api`: the time of a test is `duration_us`, in microseconds, instead of `duration_ms`. (#230)
 ### Removed
 - `ExchangeTrader::test_ws_orderbook`, `test_ws_trades` and `test_ws_ticker`, the model `WsTestResult` with its JSON schema, and the test `test_ws_ticker` of `tradersdk-api`. They worked on no exchange. Use `create_market_stream`. (#230)
+### Fixed
+- The request limit of an exchange holds in every period, as the exchange counts it. After a pause, reads were allowed to send almost twice the limit within a minute, and Bitfinex then blocked the address. (#235)
 
 ## [0.10.0] - 2026-12-25
 Every exchange has the `Exchange` interface now, 24 in all. Six are new: Upbit, WhiteBIT, Bithumb, Crypto.com, Gemini and bitFlyer. BitMart is gone, because the exchange has closed. Where an exchange takes orders over a WebSocket, they go over it, on a connection that is opened before the first order.
