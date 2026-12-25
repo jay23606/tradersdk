@@ -181,6 +181,10 @@ pub struct MarketSpec {
     /// are halved, so that a trade counts once, as on the other exchanges.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub counted_twice: bool,
+    /// The volumes do not cover the last 24 hours, but the time since this hour of the day in UTC (0 to 23).
+    /// They fall to zero then and grow until the next day, so they do not compare with those of other exchanges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_since_utc_hour: Option<u8>,
     /// Rows to keep, when the answer also holds other instruments. The rest is left out and not counted as skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only: Option<RowMatch>,
@@ -222,6 +226,7 @@ pub struct Ticker {
     pub symbol: String,
     pub last: f64,
     /// 24h volume in base currency. `None`: the answer has no volume, or a zero price leaves it unknown.
+    /// Where [`MarketSpec::volume_since_utc_hour`] is set, both volumes cover only the time since that hour.
     pub base_vol: Option<f64>,
     /// 24h volume in quote currency. `None`: the answer has no volume.
     pub quote_vol: Option<f64>,
@@ -312,6 +317,12 @@ pub fn parse_spec_text(text: &str) -> Result<ExchangeSpec> {
                     spec.exchange, m.market
                 )));
             }
+        }
+        if m.volume_since_utc_hour.is_some_and(|hour| hour > 23) {
+            return Err(Error::Spec(format!(
+                "{} {}: volume_since_utc_hour must be 0 to 23",
+                spec.exchange, m.market
+            )));
         }
         if let Some(method) = &m.method {
             if !matches!(method.to_ascii_uppercase().as_str(), "GET" | "POST") {
@@ -1215,6 +1226,23 @@ mod tests {
             "no volume path"
         );
         assert!(with(r#""inverse":{"when":{},"base_vol":"v"}"#).is_err());
+        assert!(with(r#""volume_since_utc_hour":23"#).is_ok());
+        assert!(with(r#""volume_since_utc_hour":24"#).is_err());
+    }
+
+    /// Deepcoin counts its volume from 16:00 UTC, which no field of the answer says.
+    #[test]
+    fn a_spec_tells_a_volume_that_is_not_of_24_hours() {
+        let specs = builtin_specs();
+        let hours = |exchange: &str| -> Vec<Option<u8>> {
+            let spec = specs.iter().find(|s| s.exchange == exchange).unwrap();
+            spec.markets
+                .iter()
+                .map(|m| m.volume_since_utc_hour)
+                .collect()
+        };
+        assert_eq!(hours("deepcoin"), [Some(16), Some(16)]);
+        assert!(hours("okx").iter().all(Option::is_none));
     }
 
     #[test]

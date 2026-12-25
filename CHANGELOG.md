@@ -7,6 +7,7 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 - `create_market_stream` makes the stream of live trades and order books of any exchange by its name, as `create_exchange` does for the exchange itself. (#230)
 - `MarketStreamService::with_config` of Bybit, BingX, Bitfinex, Bitget, Crypto.com, Deribit, Gemini, Kraken, LBank, WEEX and WhiteBIT. The stream of every exchange can now be made from an `ExchangeConfig`. (#230)
 - For authors of adapters: a check that reads the first book of every stream from the real exchanges, `cargo test -p tradersdk-providers --features full --test live_streams -- --ignored --nocapture`. (#230)
+- `tradersdk-marketdata`: a spec says with `volume_since_utc_hour` that the volumes of an exchange do not cover the last 24 hours but the time since a fixed hour. Deepcoin counts from 16:00 UTC, so leave its volume out of a comparison with other exchanges. (#220)
 ### Changed
 - `tradersdk-api`: `test_ws_orderbook` and `test_ws_trades` read the first book and the first trade of the live stream. Before, they failed on every exchange. (#230)
 - `tradersdk-api`: the time of a test is `duration_us`, in microseconds, instead of `duration_ms`. (#230)
