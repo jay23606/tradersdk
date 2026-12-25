@@ -45,6 +45,12 @@ pub use tradersdk_providers::deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_providers::phemex;
 
+#[cfg(feature = "upbit")]
+pub use tradersdk_providers::upbit;
+
+#[cfg(feature = "whitebit")]
+pub use tradersdk_providers::whitebit;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_providers::xt;
 
@@ -62,6 +68,3 @@ pub use tradersdk_providers::weex;
 
 #[cfg(feature = "ourbit")]
 pub use tradersdk_providers::ourbit;
-
-#[cfg(feature = "whitebit")]
-pub use tradersdk_providers::whitebit;
