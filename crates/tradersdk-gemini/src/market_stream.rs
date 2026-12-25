@@ -96,7 +96,8 @@ impl MarketStreamService {
         let reader = output.clone();
         let url = match subscription.book {
             // Every new book subscription then begins with the whole book.
-            true => format!("{}?snapshot=-1", self.url),
+            // The slash is needed: without it the request line has no path.
+            true => format!("{}/?snapshot=-1", self.url.trim_end_matches('/')),
             false => self.url.clone(),
         };
         let stream = Stream {

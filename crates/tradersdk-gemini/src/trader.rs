@@ -479,6 +479,7 @@ impl Exchange for GeminiTrader {
                 "a stop-limit order of Gemini rests until it is cancelled",
             ));
         }
+        self.api.config().require_credentials(NAME)?;
         let params = socket_order(order);
         let request = |id: &str| Ok(orders::request(id, "order.place", &params));
         if let Some(answer) = self.api.orders().call(request, orders::placed).await {

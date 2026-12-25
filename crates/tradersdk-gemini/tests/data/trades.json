@@ -1,0 +1,47 @@
+[
+ {
+  "timestamp": 1798165260,
+  "timestampms": 1798165260484,
+  "tid": 2840141041397638,
+  "price": "49387.24",
+  "amount": "0.00010117",
+  "exchange": "gemini",
+  "type": "buy"
+ },
+ {
+  "timestamp": 1798165249,
+  "timestampms": 1798165249588,
+  "tid": 2840141041397628,
+  "price": "49420.46",
+  "amount": "0.00010017",
+  "exchange": "gemini",
+  "type": "buy"
+ },
+ {
+  "timestamp": 1798165239,
+  "timestampms": 1798165239360,
+  "tid": 2840141041397624,
+  "price": "49419.65",
+  "amount": "0.00299546",
+  "exchange": "gemini",
+  "type": "buy"
+ },
+ {
+  "timestamp": 1798165219,
+  "timestampms": 1798165219436,
+  "tid": 2840141041397622,
+  "price": "49439.81",
+  "amount": "0.00010112",
+  "exchange": "gemini",
+  "type": "buy"
+ },
+ {
+  "timestamp": 1798165216,
+  "timestampms": 1798165216247,
+  "tid": 2840141041397618,
+  "price": "49443.76",
+  "amount": "0.00039468",
+  "exchange": "gemini",
+  "type": "buy"
+ }
+]
