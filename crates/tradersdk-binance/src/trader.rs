@@ -243,6 +243,13 @@ impl BinanceTrader {
         Ok(listed.copied().unwrap_or(FUNDING_HOURS) * HOUR_US)
     }
 
+    /// The best bid and ask of a contract.
+    async fn top_row(&self, instrument: &Instrument) -> ExchangeResult<TopRow> {
+        let params = Params::of(&instrument.native);
+        let path = "/fapi/v1/ticker/bookTicker";
+        self.api.get(Access::Public, path, 2, &params).await
+    }
+
     async fn mark_row(&self, instrument: &Instrument) -> ExchangeResult<MarkRow> {
         let params = Params::of(&instrument.native);
         let path = "/fapi/v1/premiumIndex";
@@ -410,13 +417,22 @@ impl Exchange for BinanceTrader {
         let (day, contract) = match self.market_type() {
             MarketType::Spot => (day.await?, None),
             MarketType::Swap => {
-                let path = "/fapi/v1/ticker/bookTicker";
-                let top = self.api.get::<TopRow>(Access::Public, path, 2, &params);
+                let top = self.top_row(&instrument);
                 let (day, top, mark) = tokio::try_join!(day, top, self.mark_row(&instrument))?;
                 (day, Some((top, mark)))
             }
         };
         Ok(day.ticker(instrument.symbol.clone(), contract))
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        // The day of a spot pair has them.
+        if self.market_type() == MarketType::Spot {
+            return self.ticker(symbol).await;
+        }
+        let instrument = self.instrument(symbol).await?;
+        let top = self.top_row(&instrument).await?;
+        Ok(top.ticker(instrument.symbol.clone()))
     }
 
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {

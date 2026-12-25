@@ -75,6 +75,21 @@ where
 }
 
 impl WeexTrader {
+    /// The 24 hours before a moment as one candle, exact to five minutes.
+    pub(crate) async fn day_of_candles(
+        &self,
+        instrument: &Instrument,
+        end_us: i64,
+    ) -> ExchangeResult<Option<Candle>> {
+        // A day, and the five minutes that are still running.
+        let mut candles = self
+            .read_candles(instrument, Interval::M5, None, 289)
+            .await?;
+        let length = Interval::M5.to_seconds() as i64 * 1_000_000;
+        candles.retain(|candle| candle.open_us + length > end_us - DAY_US);
+        Ok(Candle::join(&candles))
+    }
+
     pub(crate) async fn read_candles(
         &self,
         instrument: &Instrument,

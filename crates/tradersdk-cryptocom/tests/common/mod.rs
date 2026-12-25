@@ -58,6 +58,18 @@ pub fn sent(server: &MockHttp, method: &str) -> Vec<Value> {
     requests.iter().map(params).collect()
 }
 
+/// The mark price of the contract and the index of its coin.
+fn valuation(request: &Request) -> Answer {
+    let field = |name| request.field(name).unwrap_or_default();
+    let (name, kind) = (field("instrument_name"), field("valuation_type"));
+    let value = match (name.as_str(), kind.as_str()) {
+        ("BTCUSD-PERP", "mark_price") => "49572.4",
+        ("BTCUSD-INDEX", "index_price") => "49601.7",
+        _ => return refused(40_004, "Bad request"),
+    };
+    list(json!([{"v": value, "t": 1_798_164_511_000_i64}]))
+}
+
 /// What an adapter reads before an order.
 pub fn mount(server: &MockHttp, market: MarketType) {
     let name = match market {
@@ -68,6 +80,7 @@ pub fn mount(server: &MockHttp, market: MarketType) {
     server.on("GET", &path("public/get-instruments"), instruments);
     let ticker = Answer::json(recorded(&format!("ticker_{name}")));
     server.on("GET", &path("public/get-tickers"), ticker);
+    server.on_fn("GET", &path("public/get-valuations"), valuation);
     private(server, "private/get-positions", list(json!([])));
     private(server, "private/get-open-orders", list(json!([])));
     private(server, "private/advanced/get-open-orders", list(json!([])));

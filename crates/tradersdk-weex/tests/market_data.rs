@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{answer, d, refused, weex, SPOT, SWAP};
+use common::{answer, d, recorded, refused, weex, SPOT, SWAP};
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tradersdk_core::exchange::*;
@@ -63,7 +63,10 @@ async fn a_ticker_is_read() {
     assert_eq!(ticker.volume_24h, Some(d("60002.3097")));
     assert_eq!(ticker.turnover_24h, Some(d("2911457458.69673")));
 
-    let (_server, spot) = weex(MarketType::Spot).await;
+    let (server, spot) = weex(MarketType::Spot).await;
+    let mut day = recorded("ticker_spot");
+    day["openTime"] = json!(1_798_143_300_000_i64 - DAY_MS);
+    server.on("GET", "/api/v3/market/ticker/24hr", Answer::json(day));
     let ticker = spot.ticker(SPOT).await.unwrap();
     assert_eq!(ticker.symbol, SPOT);
     assert_eq!(
@@ -75,6 +78,55 @@ async fn a_ticker_is_read() {
         )
     );
     assert_eq!(ticker.mark, None);
+    assert_eq!(ticker.volume_24h, Some(d("14261.830151")));
+    let candles = server.requests_to("GET", "/api/v3/market/klines");
+    assert!(candles.is_empty(), "the day is right as it is");
+}
+
+/// The recorded day of BTC/USDT is 31 hours and 45 minutes long.
+#[tokio::test]
+async fn a_day_of_another_length_is_read_from_candles() {
+    const END_MS: i64 = 1_798_143_300_000;
+    const FIVE_MS: i64 = 5 * MINUTE_MS;
+    let (server, spot) = weex(MarketType::Spot).await;
+    let row = |n: i64| {
+        let open = END_MS - n * FIVE_MS;
+        let (start, high, low) = match n {
+            // This one ended when the day began.
+            289 => ("1", "99999", "1"),
+            288 => ("47000", "48000", "46900"),
+            100 => ("48100", "49961.09", "48000"),
+            50 => ("48100", "48200", "46800.5"),
+            _ => ("48100", "48200", "48000"),
+        };
+        json!([
+            open,
+            start,
+            high,
+            low,
+            "48150",
+            "2",
+            open + FIVE_MS,
+            "96000",
+            7,
+            "1",
+            "48000"
+        ])
+    };
+    let rows: Vec<Value> = (1..=289).map(row).collect();
+    server.on("GET", "/api/v3/market/klines", Answer::json(json!(rows)));
+    let ticker = spot.ticker(SPOT).await.unwrap();
+    assert_eq!(
+        (ticker.open_24h, ticker.high_24h, ticker.low_24h),
+        (Some(d("47000")), Some(d("49961.09")), Some(d("46800.5")))
+    );
+    assert_eq!(
+        (ticker.volume_24h, ticker.turnover_24h),
+        (Some(d("576")), Some(d("27648000")))
+    );
+    assert_eq!(ticker.last, Some(d("48344.14")));
+    let asked = &server.requests_to("GET", "/api/v3/market/klines")[0];
+    assert_eq!(asked.field("interval").as_deref(), Some("5m"));
 }
 
 #[tokio::test]

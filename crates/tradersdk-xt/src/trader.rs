@@ -575,6 +575,24 @@ impl Exchange for XtTrader {
         Ok(ticker)
     }
 
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        if !self.is_spot() {
+            return self.ticker(symbol).await;
+        }
+        let instrument = self.instrument(symbol).await?;
+        let query = [("symbol", instrument.native.clone())];
+        let best: Vec<SpotBest> = self.public("/v4/public/ticker/book", &query).await?;
+        let mut ticker = Ticker {
+            symbol: instrument.symbol.clone(),
+            ..Ticker::default()
+        };
+        best.into_iter()
+            .next()
+            .ok_or_else(|| ExchangeError::symbol_not_found(NAME, symbol))?
+            .add_to(&mut ticker);
+        Ok(ticker)
+    }
+
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
         let instrument = self.instrument(symbol).await?;
         self.depth(&instrument, depth).await

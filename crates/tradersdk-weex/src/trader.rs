@@ -153,6 +153,30 @@ impl WeexTrader {
         }
     }
 
+    /// The last prices of an instrument and what was traded in a day.
+    async fn day_row(&self, instrument: &Instrument) -> ExchangeResult<TickerRow> {
+        let query = format!("symbol={}", instrument.native);
+        let path = self.market_path("ticker/24hr");
+        let rows = if self.swap() {
+            let rows: Vec<Value> = self.api.get(Access::Public, &path, &query, 40).await?;
+            wire::rows::<TickerRow>(rows, &path)?
+        } else {
+            vec![self.api.get(Access::Public, &path, &query, 2).await?]
+        };
+        rows.into_iter()
+            .find(|row| row.symbol == instrument.native)
+            .ok_or_else(|| ExchangeError::symbol_not_found(NAME, &instrument.symbol))
+    }
+
+    /// The best bid and ask of a perpetual.
+    async fn best_row(&self, instrument: &Instrument) -> ExchangeResult<Option<BookTickerRow>> {
+        let query = format!("symbol={}", instrument.native);
+        let path = self.market_path("ticker/bookTicker");
+        let rows: Vec<Value> = self.api.get(Access::Public, &path, &query, 1).await?;
+        let rows = wire::rows::<BookTickerRow>(rows, &path)?;
+        Ok(rows.into_iter().find(|row| row.symbol == instrument.native))
+    }
+
     /// Refuse a call that only contracts have.
     fn contracts_only(&self, call: &str) -> ExchangeResult<()> {
         match self.swap() {
@@ -578,48 +602,42 @@ impl Exchange for WeexTrader {
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
-        let query = format!("symbol={}", instrument.native);
-        let missing = || ExchangeError::symbol_not_found(NAME, &instrument.symbol);
-        let path = self.market_path("ticker/24hr");
-        let row = if self.swap() {
+        let mut row = if self.swap() {
             // The day has no best prices, they come from a second request.
-            let rows: Vec<Value> = self.api.get(Access::Public, &path, &query, 40).await?;
-            let rows = wire::rows::<TickerRow>(rows, &path)?;
-            let mut row = rows
-                .into_iter()
-                .find(|row| row.symbol == instrument.native)
-                .ok_or_else(missing)?;
-            let path = self.market_path("ticker/bookTicker");
-            let best: Vec<Value> = self.api.get(Access::Public, &path, &query, 1).await?;
-            let best = wire::rows::<BookTickerRow>(best, &path)?;
-            if let Some(best) = best
-                .into_iter()
-                .find(|best| best.symbol == instrument.native)
-            {
+            let (mut row, best) =
+                tokio::try_join!(self.day_row(&instrument), self.best_row(&instrument))?;
+            if let Some(best) = best {
                 row.bid_price = best.bid_price;
                 row.ask_price = best.ask_price;
             }
             row
         } else {
-            let row: TickerRow = self.api.get(Access::Public, &path, &query, 2).await?;
-            if row.symbol != instrument.native {
-                return Err(missing());
-            }
-            row
+            self.day_row(&instrument).await?
         };
+        if let Some(end_us) = row.wrong_day() {
+            let day = self.day_of_candles(&instrument, end_us).await?;
+            row.open_price = day.map(|day| day.open);
+            row.high_price = day.map(|day| day.high);
+            row.low_price = day.map(|day| day.low);
+            row.volume = day.map(|day| day.volume);
+            row.quote_volume = day.and_then(|day| day.turnover);
+        }
+        Ok(row.ticker(instrument.symbol.clone()))
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let symbol = instrument.symbol.clone();
+        if !self.swap() {
+            return Ok(self.day_row(&instrument).await?.ticker(symbol));
+        }
+        let best = self.best_row(&instrument).await?;
+        let best = best.ok_or_else(|| ExchangeError::symbol_not_found(NAME, &symbol))?;
         Ok(Ticker {
-            symbol: instrument.symbol.clone(),
-            last: row.last_price,
-            bid: row.bid_price,
-            ask: row.ask_price,
-            mark: row.mark_price,
-            index: row.index_price,
-            high_24h: row.high_price,
-            low_24h: row.low_price,
-            open_24h: row.open_price,
-            volume_24h: row.volume,
-            turnover_24h: row.quote_volume,
-            ts_us: row.close_time,
+            symbol,
+            bid: best.bid_price,
+            ask: best.ask_price,
+            ..Ticker::default()
         })
     }
 

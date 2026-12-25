@@ -380,6 +380,20 @@ impl Exchange for GeminiTrader {
         })
     }
 
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let path = format!("/v1/pubticker/{}", instrument.native.to_lowercase());
+        let now: PubTicker = self.api.get(&path).await?;
+        Ok(Ticker {
+            symbol: instrument.symbol.clone(),
+            last: now.last,
+            bid: now.bid,
+            ask: now.ask,
+            ts_us: now.time_us(),
+            ..Ticker::default()
+        })
+    }
+
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
         let instrument = self.instrument(symbol).await?;
         // Zero asks Gemini for the whole book.

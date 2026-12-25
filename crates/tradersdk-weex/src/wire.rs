@@ -11,7 +11,7 @@ use serde_json::Value;
 use tradersdk_core::exchange::{
     AssetBalance, Candle, ErrorKind, ExchangeError, ExchangeResult, Fee, Fill, FundingRate,
     Instrument, InstrumentBook, MarginMode, MarketType, Order, OrderSide, OrderStatus, OrderType,
-    Position, PositionSide, TimeInForce,
+    Position, PositionSide, Ticker, TimeInForce,
 };
 use tradersdk_core::num;
 
@@ -255,8 +255,39 @@ pub(crate) struct TickerRow {
     pub volume: Option<Decimal>,
     #[serde(with = "num::dec_opt")]
     pub quote_volume: Option<Decimal>,
+    /// Start of the time the row covers. For some spot pairs this is more than
+    /// 24 hours ago.
+    #[serde(with = "num::ms_opt")]
+    pub open_time: Option<i64>,
     #[serde(with = "num::ms_opt")]
     pub close_time: Option<i64>,
+}
+
+impl TickerRow {
+    /// The end of the row when it covers more or less than 24 hours.
+    pub fn wrong_day(&self) -> Option<i64> {
+        const DAY_US: i64 = 86_400_000_000;
+        const CLOSE_ENOUGH_US: i64 = 300_000_000;
+        let (start, end) = self.open_time.zip(self.close_time)?;
+        ((end - start - DAY_US).abs() > CLOSE_ENOUGH_US).then_some(end)
+    }
+
+    pub fn ticker(self, symbol: String) -> Ticker {
+        Ticker {
+            symbol,
+            last: self.last_price,
+            bid: self.bid_price,
+            ask: self.ask_price,
+            mark: self.mark_price,
+            index: self.index_price,
+            high_24h: self.high_price,
+            low_24h: self.low_price,
+            open_24h: self.open_price,
+            volume_24h: self.volume,
+            turnover_24h: self.quote_volume,
+            ts_us: self.close_time,
+        }
+    }
 }
 
 /// The best prices of a perpetual.

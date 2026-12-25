@@ -72,6 +72,18 @@ pub fn mount(server: &MockHttp, market: MarketType) {
         let path = format!("/api/v5/{path}");
         server.on("GET", &path, Answer::json(recorded(&file)));
     }
+    if market == MarketType::Swap {
+        let mark = json!([{
+            "instType": "SWAP", "instId": "BTC-USDT-SWAP", "markPx": "48250.1",
+            "ts": "1798106480000",
+        }]);
+        server.on("GET", "/api/v5/public/mark-price", ok(mark));
+        let index = json!([{
+            "instId": "BTC-USDT", "idxPx": "48271.6", "high24h": "48400", "low24h": "46100",
+            "open24h": "47000", "sodUtc0": "47500", "sodUtc8": "47600", "ts": "1798106480000",
+        }]);
+        server.on("GET", "/api/v5/market/index-tickers", ok(index));
+    }
     server.on(
         "GET",
         "/api/v5/account/config",

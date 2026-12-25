@@ -75,6 +75,15 @@ pub trait Exchange: Send + Sync {
         Err(self.unsupported("ticker"))
     }
 
+    /// The best bid and ask, without waiting for anything else.
+    ///
+    /// The library asks for them before a market order that needs a price. The
+    /// answer is a [`Ticker`] with whatever else the same request brings. An
+    /// adapter whose ticker takes more than one request has its own version.
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        self.ticker(symbol).await
+    }
+
     /// Best `depth` levels of the book.
     async fn order_book(&self, _symbol: &str, _depth: u32) -> ExchangeResult<OrderBook> {
         Err(self.unsupported("order_book"))
@@ -282,8 +291,8 @@ pub trait Exchange: Send + Sync {
         let instrument = self.instrument(&request.symbol).await?;
         let rules = self.order_rules();
         let price = if order::needs_market_price(request, &instrument, &rules) {
-            let ticker = self.ticker(&instrument.symbol).await?;
-            ticker.price_for(request.side)
+            let prices = self.best_prices(&instrument.symbol).await?;
+            prices.price_for(request.side)
         } else {
             None
         };
@@ -521,7 +530,10 @@ async fn open_position<E: Exchange + ?Sized>(
     };
     let price = match entry.reference_price {
         Some(price) => Some(price),
-        None => exchange.ticker(&instrument.symbol).await?.price_for(side),
+        None => {
+            let prices = exchange.best_prices(&instrument.symbol).await?;
+            prices.price_for(side)
+        }
     };
     let price = price
         .filter(|price| *price > Decimal::ZERO)

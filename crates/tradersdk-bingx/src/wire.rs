@@ -395,6 +395,8 @@ pub(crate) struct Premium {
     #[serde(default, with = "num::dec_opt")]
     pub mark_price: Option<Decimal>,
     #[serde(default, with = "num::dec_opt")]
+    pub index_price: Option<Decimal>,
+    #[serde(default, with = "num::dec_opt")]
     last_funding_rate: Option<Decimal>,
     #[serde(default, with = "num::ms_opt")]
     next_funding_time: Option<i64>,

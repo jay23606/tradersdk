@@ -181,6 +181,16 @@ impl Exchange for Fake {
         })
     }
 
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        self.calls.lock().unwrap().push(format!("best {symbol}"));
+        Ok(Ticker {
+            symbol: symbol.into(),
+            bid: Some(d("99.5")),
+            ask: Some(d("100")),
+            ..Ticker::default()
+        })
+    }
+
     async fn funding_rate(&self, symbol: &str) -> ExchangeResult<FundingRate> {
         Ok(FundingRate {
             symbol: symbol.into(),
@@ -347,7 +357,7 @@ async fn an_entry_sets_the_leverage_first_and_carries_its_exits() {
         .unwrap();
     assert_eq!(
         fake.calls(),
-        ["ticker BTC/USDT:USDT", "leverage BTC/USDT:USDT 5", "order"]
+        ["best BTC/USDT:USDT", "leverage BTC/USDT:USDT 5", "order"]
     );
     let sent = fake.sent();
     assert_eq!(sent.len(), 1);
@@ -459,7 +469,7 @@ async fn an_entry_works_without_a_setting_of_leverage() {
     fake.open_position(&entry(PositionSide::Short))
         .await
         .unwrap();
-    assert_eq!(fake.calls(), ["ticker BTC/USDT:USDT", "order"]);
+    assert_eq!(fake.calls(), ["best BTC/USDT:USDT", "order"]);
     assert_eq!(fake.sent()[0].quantity(), Some(d("1")));
     let old = old(fake).capabilities();
     assert_eq!(old.execute_fast_entry, CapabilityStatus::Supported);
@@ -482,7 +492,7 @@ async fn a_bad_entry_does_not_change_the_leverage() {
     }
     let calls = fake.calls();
     assert!(
-        calls.iter().all(|call| call.starts_with("ticker")),
+        calls.iter().all(|call| call.starts_with("best")),
         "{calls:?}"
     );
 }

@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
+use rust_decimal::Decimal;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,9 +19,9 @@ use crate::config::NAME;
 use crate::history::List;
 use crate::orders::Venue;
 use crate::wire::{
-    ContractOrder, ContractRow, Data, DepthRow, FundingRow, InverseAccount, InversePosition,
-    LinearAccount, LinearPosition, Names, OpenInterestRow, SpotAccount, SpotOrder, SpotSymbol,
-    SpotWallet, Tick, TickerRow, TradeBatch,
+    ContractOrder, ContractRow, Data, DepthRow, FundingRow, IndexRow, InverseAccount,
+    InversePosition, LinearAccount, LinearPosition, MarkRow, Names, OpenInterestRow, SpotAccount,
+    SpotOrder, SpotSymbol, SpotWallet, Tick, TickerRow, TradeBatch,
 };
 
 /// The margin account of a coin does not exist until it is opened on the site.
@@ -236,6 +237,31 @@ impl HtxTrader {
         let params = [(field, instrument.native.clone())];
         let answer: Tick<TickerRow> = self.api.get(Access::Public, path, &params).await?;
         Ok((answer.tick, answer.ts))
+    }
+
+    /// The mark price of a contract, which HTX has as candles only.
+    async fn mark_price(&self, instrument: &Instrument) -> ExchangeResult<Option<Decimal>> {
+        let path = match Venue::of(instrument) {
+            Venue::Inverse => "/index/market/history/swap_mark_price_kline",
+            _ => "/index/market/history/linear_swap_mark_price_kline",
+        };
+        let params = [
+            ("contract_code", instrument.native.clone()),
+            ("period", "1min".to_owned()),
+            ("size", "1".to_owned()),
+        ];
+        let answer: Data<Vec<MarkRow>> = self.api.get(Access::Public, path, &params).await?;
+        Ok(answer.data.last().map(|row| row.close))
+    }
+
+    async fn index_price(&self, instrument: &Instrument) -> ExchangeResult<Option<Decimal>> {
+        let path = match Venue::of(instrument) {
+            Venue::Inverse => "/swap-api/v1/swap_index",
+            _ => "/linear-swap-api/v1/swap_index",
+        };
+        let params = [("contract_code", instrument.native.clone())];
+        let answer: Data<Vec<IndexRow>> = self.api.get(Access::Public, path, &params).await?;
+        Ok(answer.data.first().map(|row| row.index_price))
     }
 
     async fn linear_position_mode(&self) -> ExchangeResult<PositionMode> {
@@ -818,6 +844,27 @@ impl Exchange for HtxTrader {
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
+        if Venue::of(&instrument) == Venue::Spot {
+            return self.best_prices(symbol).await;
+        }
+        let ((row, ts_us), mark, index, day) = tokio::try_join!(
+            self.ticker_row(&instrument),
+            self.mark_price(&instrument),
+            self.index_price(&instrument),
+            self.last_day(&instrument),
+        )?;
+        Ok(Ticker {
+            mark,
+            index,
+            high_24h: day.map(|day| day.high),
+            low_24h: day.map(|day| day.low),
+            open_24h: day.map(|day| day.open),
+            ..row.ticker(&instrument, ts_us)
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
         let (row, ts_us) = self.ticker_row(&instrument).await?;
         Ok(row.ticker(&instrument, ts_us))
     }
@@ -871,7 +918,9 @@ impl Exchange for HtxTrader {
         let answer: Data<Vec<TradeBatch>> = self.api.get(Access::Public, path, &params).await?;
         let mut trades = Vec::new();
         for row in answer.data.iter().flat_map(|batch| &batch.data) {
-            trades.push(row.trade(&instrument)?);
+            if !row.has_no_side() {
+                trades.push(row.trade(&instrument)?);
+            }
         }
         // The newest come first.
         trades.reverse();

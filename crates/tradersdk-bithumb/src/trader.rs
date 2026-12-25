@@ -249,6 +249,19 @@ impl Exchange for BithumbTrader {
         })
     }
 
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let book: BookRow = self.one("/v1/orderbook", &instrument).await?;
+        let (bids, asks) = book.sides();
+        Ok(Ticker {
+            symbol: instrument.symbol.clone(),
+            bid: bids.first().map(|level| level.price),
+            ask: asks.first().map(|level| level.price),
+            ts_us: Some(book.timestamp * 1_000),
+            ..Ticker::default()
+        })
+    }
+
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
         let instrument = self.instrument(symbol).await?;
         let row: BookRow = self.one("/v1/orderbook", &instrument).await?;

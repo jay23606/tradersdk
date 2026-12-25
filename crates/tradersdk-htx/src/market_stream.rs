@@ -722,8 +722,11 @@ impl Stream {
             return self.output.observe(rejected(), local_ns).await;
         };
         for row in rows {
-            let trade = serde_json::from_value::<TradeRow>(row)
-                .ok()
+            let row = serde_json::from_value::<TradeRow>(row).ok();
+            if row.as_ref().is_some_and(TradeRow::has_no_side) {
+                continue;
+            }
+            let trade = row
                 .and_then(|row| row.trade(instrument).ok())
                 .and_then(|trade| {
                     Some(PublicTrade {

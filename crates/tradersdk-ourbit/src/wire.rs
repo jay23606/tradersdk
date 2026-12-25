@@ -212,6 +212,9 @@ impl SpotTicker {
 }
 
 #[derive(Deserialize)]
+struct Share(#[serde(with = "num::dec_opt")] Option<Decimal>);
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FuturesTicker {
     #[serde(default, with = "num::dec_opt")]
@@ -228,6 +231,9 @@ pub(crate) struct FuturesTicker {
     high_24h: Option<Decimal>,
     #[serde(default, rename = "lower24Price", with = "num::dec_opt")]
     low_24h: Option<Decimal>,
+    /// Changes since three moments, as shares. The first one is 24 hours ago.
+    #[serde(default)]
+    rise_fall_rates_of_timezone: Option<Vec<Share>>,
     #[serde(default, rename = "volume24", with = "num::dec_opt")]
     volume: Option<Decimal>,
     #[serde(default, rename = "amount24", with = "num::dec_opt")]
@@ -241,16 +247,21 @@ pub(crate) struct FuturesTicker {
 impl FuturesTicker {
     pub fn ticker(self, instrument: &Instrument) -> Ticker {
         let volume = self.volume.map(|vol| instrument.from_contracts(vol));
+        let last = positive(self.last_price);
+        let changes = self.rise_fall_rates_of_timezone.unwrap_or_default();
+        let open = last
+            .zip(changes.first().and_then(|change| change.0))
+            .and_then(|(last, change)| instrument.price_before(last, change));
         Ticker {
             symbol: instrument.symbol.clone(),
-            last: positive(self.last_price),
+            last,
             bid: positive(self.bid1),
             ask: positive(self.ask1),
             mark: positive(self.fair_price),
             index: positive(self.index_price),
             high_24h: positive(self.high_24h),
             low_24h: positive(self.low_24h),
-            open_24h: None,
+            open_24h: open,
             volume_24h: volume,
             // An inverse contract is counted in the quote currency already,
             // and `amount24` is in the base coin there.

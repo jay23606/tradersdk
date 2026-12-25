@@ -74,6 +74,15 @@ async fn a_coin_ticker_states_its_value_in_dollars() {
     // 174298 contracts of 100 dollars.
     assert_eq!(ticker.volume_24h, Some(d("17429800")));
     assert_eq!(ticker.turnover_24h, ticker.volume_24h);
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("48392.7")), Some(d("48413.9")))
+    );
+    let ticker = bingx.ticker(SWAP).await.unwrap();
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("48464.4")), Some(d("48488.1")))
+    );
 }
 
 /// Issue 57: the spot book gives the asks highest first.
