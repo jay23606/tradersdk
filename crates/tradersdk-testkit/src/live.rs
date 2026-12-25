@@ -547,8 +547,9 @@ impl Report {
             let edge = |one: Decimal, other: Decimal| {
                 near(one, other, 1_000) || opens.contains(&one) || opens.contains(&other)
             };
+            // XT leaves up to 1.5 percent of an hour out of its minutes.
             self.expect(
-                near(joined.volume, candle.volume, 100)
+                near(joined.volume, candle.volume, 50)
                     && near(joined.close, candle.close, 1_000)
                     && edge(joined.high, candle.high)
                     && edge(joined.low, candle.low),
