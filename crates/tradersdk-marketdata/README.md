@@ -44,6 +44,7 @@ for ex in tradersdk_marketdata::builtin_specs() {
 | `symbol`, `last` | paths; a row without a readable value is skipped and counted (`skipped_rows`) |
 | `base_vol`, `quote_vol` | optional paths, in coins and in the quote currency of the row. Only one given: the other is derived with `last` (`quote = base * last`, `base = quote / last`). Leave out a field in contracts, or in USD for every pair |
 | `inverse` | other volume paths for the inverse contracts of a mixed list: `{"when": {"suffix": ["_USD"]}, "base_vol": "amount24"}`. The path that is left out is derived |
+| `counted_twice` | `true` when the exchange counts every trade for its buyer and for its seller, so its volume is twice the sum of the trades. Both volumes are halved, those of `inverse` too |
 | `only` | the rows to keep when the list also holds other instruments: `{"path": "contract_type", "equals": ["perpetual_futures"]}`. The rest is left out and not counted in `skipped_rows` |
 | `except` | the rows to leave out, of those that `only` keeps: test pairs, or perpetuals in a spot list, `{"suffix": ["_PERP"]}`. Not counted either |
 | `poll_s` | suggested polling period, default 30 |
@@ -55,6 +56,7 @@ Paths are dot-separated; a numeric segment indexes an array (`c.0`). Numbers may
 strings. An answer with no readable row is an error (the spec does not match the API).
 
 Adding an exchange: write `specs/<exchange>.json`, curl the URL, check the paths, run the probe.
+Check too that the volume counts a trade once: in a quiet market the trades of the last 24 hours must add up to `base_vol`. When they add up to half of it, set `counted_twice`.
 Out of scope on purpose: endpoints that need a signature, two calls (list plus prices) or a login.
 
 
@@ -123,6 +125,7 @@ Meaning of the output, the same for every exchange:
 | `ts_unit` | `s`, `ms`, `us`, `ns`, `iso` (default `ms`); `iso` takes T or a space, up to 9 fraction digits, Z or an offset, or no zone (then `ts_utc_offset_s`, for example 28800) |
 | `size_unit`, `contract_size`, `size_rules` | see Size above; the same three fields exist in `book`. A rule has `equals`, `prefix` or `suffix` lists for the ticker symbol, a `size_unit` and an optional `contract_size`; the first match wins: `{"suffix": ["-USD-SWAP"], "size_unit": "quote", "contract_size": 10}` |
 | `side`, `side_map`, `buyer_maker_bool`, `side_from_size_sign`, `both_sides` | see Side above; a map key matches numbers and bools as text ("1", "true"). `both_sides` needs either `id` or a side |
+| `trades.counted_twice` | `true` when the size of a row counts the buyer and the seller. The size is halved |
 | `trades.only` | the rows to read when the answer also holds others: `{"path": "event_type", "equals": ["fulfill_taker"]}`. The `path` is required |
 | `book.root`, `bids`, `asks` | the side arrays |
 | `book.level_shape` | `arrays` ([price, size, ...]; `price`, `size` are indexes, default "0" and "1"), `objects` (keys), `flat` ([p1, s1, p2, s2, ...]) |
@@ -150,4 +153,4 @@ exchange market symbol trades=N newest_age_s=.. price_vs_last_bps=.. unit=.. med
 `OK` needs non-empty trades, the newest trade price within 5% of the ticker last price, and a non-empty, uncrossed book. A venue with one spec ends in
 `OK_TRADES_ONLY` or `OK_BOOK_ONLY`; anything else ends in `FAIL(reasons)`. `unit=contracts` (trades) and `book_unit=contracts` mark sizes in contracts without a known contract size.
 `med_notional` is the median value of a trade and `top_notional` the value of the best bid, in the quote currency: a check of the unit.
-`--symbol` replaces the top-volume symbol for a venue (a dead or illiquid top pair, for example `--symbol latoken=ETH/USDT`); the symbol must be in the ticker list.
+`--symbol` replaces the top-volume symbol for a venue (a dead or illiquid top pair, for example `--symbol btcturk=ETH_USDT`); the symbol must be in the ticker list.

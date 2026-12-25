@@ -10,7 +10,9 @@
       "symbol": "symbol",
       "last": "last",
       "base_vol": "vol",
-      "quote_vol": "volValue"
+      "quote_vol": "volValue",
+      "counted_twice": true,
+      "note": "volumes count the buyer and the seller of every trade: twice the sum of the trades and of the candles"
     },
     {
       "market": "swap",
@@ -31,6 +33,7 @@
         "base_vol": "turnoverOf24h",
         "quote_vol": "volumeOf24h"
       },
+      "counted_twice": true,
       "note": "inverse contracts (XBTUSDM) count volume in USD and turnover in coins"
     }
   ]

@@ -9,7 +9,9 @@
       "shape": "objects",
       "symbol": "pair",
       "last": "lastPrice",
-      "base_vol": "volume24hr"
+      "base_vol": "volume24hr",
+      "counted_twice": true,
+      "note": "the volume counts the buyer and the seller of every trade: twice the sum of the trades and of the candles"
     }
   ]
 }
