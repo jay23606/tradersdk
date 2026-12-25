@@ -50,6 +50,9 @@ pub use tradersdk_deribit as deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_phemex as phemex;
 
+#[cfg(feature = "upbit")]
+pub use tradersdk_upbit as upbit;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_xt as xt;
 
@@ -159,6 +162,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "phemex")]
         "phemex" => Ok(Arc::new(phemex::PhemexTrader::with_config(config)?)),
+
+        #[cfg(feature = "upbit")]
+        "upbit" => Ok(Arc::new(upbit::UpbitTrader::with_config(config)?)),
 
         #[cfg(feature = "kraken")]
         "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
@@ -373,6 +379,18 @@ pub fn create_trader(
             market_type,
         ))),
 
+        #[cfg(feature = "upbit")]
+        "upbit" => {
+            let mut config = exchange::ExchangeConfig::new(market_type);
+            if !credentials.api_key.is_empty() && !credentials.api_secret.is_empty() {
+                config = config.credentials(Credentials::new(
+                    credentials.api_key.as_str(),
+                    credentials.api_secret.as_str(),
+                ));
+            }
+            Ok(Arc::new(upbit::UpbitTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -436,6 +454,9 @@ pub fn supported_exchanges() -> Vec<&'static str> {
     #[cfg(feature = "ourbit")]
     exchanges.push("ourbit");
 
+    #[cfg(feature = "upbit")]
+    exchanges.push("upbit");
+
     exchanges
 }
 
@@ -455,15 +476,28 @@ mod tests {
         }
     }
 
+    fn markets_of(name: &str) -> &'static [MarketType] {
+        match name {
+            "upbit" => &[MarketType::Spot],
+            _ => &[MarketType::Spot, MarketType::Swap],
+        }
+    }
+
     #[test]
     fn exchanges_are_created_by_name() {
         let create = |name: &str| create_exchange(name, ExchangeConfig::new(MarketType::Swap));
         for name in supported_exchanges() {
-            let exchange = create(name).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let exchange = create_exchange(name, ExchangeConfig::new(markets_of(name)[0]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(exchange.name(), name);
         }
         #[cfg(feature = "bybit")]
         assert!(create("Bybit").is_ok());
+        #[cfg(feature = "upbit")]
+        assert_eq!(
+            create("upbit").err().unwrap().kind(),
+            ErrorKind::Unsupported
+        );
         let error = create("nowhere").err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         assert!(error.message().contains("nowhere"), "{error}");
@@ -474,7 +508,7 @@ mod tests {
         use tradersdk_core::ErrorKind;
         let mut refused = Vec::new();
         for name in supported_exchanges() {
-            for market in [MarketType::Spot, MarketType::Swap] {
+            for &market in markets_of(name) {
                 let credentials = ExchangeCredentials::new("key", "secret").with_passphrase("p");
                 assert!(create_trader(name, credentials.clone(), market).is_ok());
                 let Err(error) = create_trader(name, credentials.with_testnet(true), market) else {
@@ -485,6 +519,8 @@ mod tests {
                 refused.push((name, market));
             }
         }
+        #[cfg(feature = "upbit")]
+        assert!(refused.contains(&("upbit", MarketType::Spot)));
         for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit"] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
