@@ -3,6 +3,15 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+
+## [0.11.0] - 2026-12-25
+One call, `create_market_stream`, now gives the live trades and order books of any exchange by its name. The client keeps to the rate limit of an exchange after a pause too. Before, it could go over the limit, and Bitfinex blocked the address for it. Faults in the market data of Gate, HTX and WEEX are fixed.
+
+Before this release every exchange was compared with itself on live public data: the clock, the volume and the range of the day, candles of every interval and trades. Orders and account events are still tested against a local server only.
+
+Code that calls `test_ws_orderbook`, `test_ws_trades` or `test_ws_ticker`, or that builds a `MarketSpec` of `tradersdk-marketdata` by hand, needs a change.
+
+New crate versions: core 0.10.0, bingx 0.2.1, bitfinex 0.2.1, bitget 0.3.1, bybit 0.3.1, cryptocom 0.1.1, deribit 0.2.1, gate 0.3.1, gemini 0.1.1, htx 0.2.1, kraken 0.2.1, lbank 0.2.1, weex 0.2.1, whitebit 0.1.1, marketdata 0.4.0, providers 0.4.1, testkit 0.3.1.
 ### Added
 - `create_market_stream` makes the stream of live trades and order books of any exchange by its name, as `create_exchange` does for the exchange itself. (#230)
 - `MarketStreamService::with_config` of Bybit, BingX, Bitfinex, Bitget, Crypto.com, Deribit, Gemini, Kraken, LBank, WEEX and WhiteBIT. The stream of every exchange can now be made from an `ExchangeConfig`. (#230)
