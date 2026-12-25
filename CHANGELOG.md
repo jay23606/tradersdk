@@ -3,7 +3,15 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
-Crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bitflyer 0.1.0, bithumb 0.1.0, bybit 0.3.0, cryptocom 0.1.0, deribit 0.2.0, gate 0.3.0, gemini 0.1.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, whitebit 0.1.0, xt 0.2.0, marketdata 0.3.0, warming 0.3.0.
+
+## [0.10.0] - 2026-12-25
+Every exchange has the `Exchange` interface now, 24 in all. Six are new: Upbit, WhiteBIT, Bithumb, Crypto.com, Gemini and bitFlyer. BitMart is gone, because the exchange has closed. Where an exchange takes orders over a WebSocket, they go over it, on a connection that is opened before the first order.
+
+If you trade on LBank, update before January 1, 2027: on that day it switches off the API that older versions use. Orders on USDT perpetuals of HTX already need this version.
+
+Orders and account events are tested against a local server and have not run on a real account yet, so begin on a test network or with the smallest size. Public data and live streams are checked on the real exchanges. Code that uses `create_trader` keeps working, with the changes under Changed and Removed.
+
+New crate versions: core 0.9.0, binance 0.3.0, bingx 0.2.0, bitfinex 0.2.0, bitget 0.3.0, bitflyer 0.1.0, bithumb 0.1.0, bybit 0.3.0, cryptocom 0.1.0, deribit 0.2.0, gate 0.3.0, gemini 0.1.0, htx 0.2.0, hyperliquid 0.2.0, kraken 0.2.0, kucoin 0.3.0, lbank 0.2.0, mexc 0.2.0, okx 0.3.0, ourbit 0.2.0, phemex 0.2.0, upbit 0.1.0, weex 0.2.0, whitebit 0.1.0, xt 0.2.0, marketdata 0.3.0, providers 0.4.0, testkit 0.3.0, trading 0.4.0, warming 0.3.0.
 ### Added
 - Binance, Bitfinex, Bitget, Bybit, Crypto.com, Deribit, Gate, Gemini, HTX, Hyperliquid, Kraken, KuCoin, OKX and WhiteBIT: orders, changes and cancellations go over the WebSocket of the exchange. `Exchange::connect_orders` opens the connection in advance; it stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken and for market orders on Gemini, where they are refused. An order whose answer is lost is `OutcomeUnknown` and is never sent again. (#38, #46, #47, #50, #53, #75, #79, #82, #113, #114, #119, #127, #129)
 - `Warmer` has the adapters open their order connections. (#113)
