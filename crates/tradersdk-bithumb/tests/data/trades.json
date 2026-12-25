@@ -1,0 +1,50 @@
+[
+ {
+  "market": "KRW-BTC",
+  "trade_date_utc": "2026-12-25",
+  "trade_time_utc": "02:22:35",
+  "timestamp": 1798165355370,
+  "trade_price": 66688000,
+  "trade_volume": 0.12965937,
+  "prev_closing_price": 66000000,
+  "change_price": 688000,
+  "ask_bid": "ASK",
+  "sequential_id": 1798165355370717
+ },
+ {
+  "market": "KRW-BTC",
+  "trade_date_utc": "2026-12-25",
+  "trade_time_utc": "02:22:31",
+  "timestamp": 1798165351516,
+  "trade_price": 66673000,
+  "trade_volume": 0.00010976,
+  "prev_closing_price": 66000000,
+  "change_price": 673000,
+  "ask_bid": "ASK",
+  "sequential_id": 1798165351516441
+ },
+ {
+  "market": "KRW-BTC",
+  "trade_date_utc": "2026-12-25",
+  "trade_time_utc": "02:22:19",
+  "timestamp": 1798165339938,
+  "trade_price": 66666000,
+  "trade_volume": 0.00555737,
+  "prev_closing_price": 66000000,
+  "change_price": 666000,
+  "ask_bid": "ASK",
+  "sequential_id": 1798165339938616
+ },
+ {
+  "market": "KRW-BTC",
+  "trade_date_utc": "2026-12-25",
+  "trade_time_utc": "02:22:15",
+  "timestamp": 1798165335832,
+  "trade_price": 66696000,
+  "trade_volume": 0.00005662,
+  "prev_closing_price": 66000000,
+  "change_price": 696000,
+  "ask_bid": "ASK",
+  "sequential_id": 1798165335832268
+ }
+]

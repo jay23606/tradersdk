@@ -1,0 +1,27 @@
+[package]
+name = "tradersdk-upbit"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/suenot/tradersdk"
+homepage = "https://tradersdk.com"
+description = "Upbit adapter for tradersdk: spot markets"
+
+[dependencies]
+tradersdk-core = { path = "../tradersdk-core" }
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.21"
+hex = "0.4"
+hmac = "0.12"
+rust_decimal = "1.33"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tradersdk-testkit = { path = "../tradersdk-testkit" }
+tokio = { version = "1", features = ["rt-multi-thread", "signal"] }
