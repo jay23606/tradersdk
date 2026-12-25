@@ -201,6 +201,9 @@ where
             return Ok(Vec::new());
         };
         until = newest;
+        // Up to the next opening time: an exchange may refuse every start before
+        // its first candle, and a start inside that candle would miss it.
+        since = since.saturating_add(until.saturating_sub(since).rem_euclid(length.max(1)));
         let step = Duration::from_micros(length.unsigned_abs());
         let filled = |start| {
             let found = fetch(Some(window(start, until)), 1);
@@ -334,6 +337,16 @@ mod tests {
     /// candles, 50 without a window. Returns the opening times and the number
     /// of requests.
     async fn minutes(first: i64, since: Option<i64>, limit: u32) -> (Vec<i64>, usize) {
+        minutes_since(first, i64::MIN, since, limit).await
+    }
+
+    /// The same of an exchange with no answer to a start before `earliest`.
+    async fn minutes_since(
+        first: i64,
+        earliest: i64,
+        since: Option<i64>,
+        limit: u32,
+    ) -> (Vec<i64>, usize) {
         let asked = Mutex::new(0);
         let now = timestamp_us();
         let candle = |open_us| Candle {
@@ -356,9 +369,11 @@ mod tests {
             let start = start.max(first).div_euclid(MINUTE)
                 + i64::from(start.max(first).rem_euclid(MINUTE) > 0);
             let end = end.min(now).div_euclid(MINUTE);
+            let refused = window.is_some_and(|window| window.start_us < earliest);
             // Newest first, as many exchanges answer.
             let candles = (start..=end)
                 .rev()
+                .filter(|_| !refused)
                 .take(most as usize)
                 .map(|minute| candle(minute * MINUTE))
                 .collect();
@@ -402,6 +417,18 @@ mod tests {
         assert!(minutes(last + year, Some(first), 5).await.0.is_empty());
         assert_eq!(minutes(first, Some(last + year), 5).await, (vec![], 0));
         assert_eq!(minutes(first, None, 0).await, (vec![], 0));
+    }
+
+    /// The archive of BingX refuses a request that starts before its first candle.
+    #[tokio::test]
+    async fn the_first_candle_is_found_when_earlier_starts_are_refused() {
+        let year = 365 * 24 * 60 * MINUTE;
+        let first = timestamp_us().div_euclid(MINUTE) * MINUTE - year;
+        for since in [first - year, first - year - 1, first - year + 17, first - 1] {
+            let (found, _) = minutes_since(first, first, Some(since), 3).await;
+            let expected = [first, first + MINUTE, first + 2 * MINUTE];
+            assert_eq!(found, expected, "{}", first - since);
+        }
     }
 
     #[test]
