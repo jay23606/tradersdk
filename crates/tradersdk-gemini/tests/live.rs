@@ -16,11 +16,11 @@ async fn check(market: MarketType, symbols: &[&str]) {
 #[tokio::test]
 #[ignore = "asks the real exchange"]
 async fn spot() {
-    check(MarketType::Spot, &["BTC/USD", "PEPE/USD"]).await;
+    check(MarketType::Spot, &["BTC/USD", "SOL/USD"]).await;
 }
 
 #[tokio::test]
 #[ignore = "asks the real exchange"]
 async fn contracts() {
-    check(MarketType::Swap, &["BTC/GUSD:GUSD", "SOL/GUSD:GUSD"]).await;
+    check(MarketType::Swap, &["BTC/GUSD:GUSD", "ETH/GUSD:GUSD"]).await;
 }
