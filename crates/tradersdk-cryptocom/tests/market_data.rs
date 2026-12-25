@@ -71,6 +71,12 @@ async fn the_ticker_is_read_in_coins_and_quote() {
     );
     assert_eq!(ticker.ts_us, Some(1_798_164_511_702_000));
 
+    // The value of the trades is in dollars, not in the quote coin of a pair.
+    let (_server, spot) = common::cryptocom(MarketType::Spot).await;
+    let pair = spot.ticker(SPOT).await.unwrap();
+    assert_eq!(pair.volume_24h, Some(d("1069.2516")));
+    assert_eq!(pair.turnover_24h, None);
+
     let interest = cryptocom.open_interest(SWAP).await.unwrap();
     assert_eq!(interest.quantity, d("6109.7180"));
     assert_eq!(

@@ -166,9 +166,11 @@ pub(crate) struct TickerRow {
 }
 
 impl TickerRow {
-    pub fn ticker(self, symbol: String) -> Ticker {
+    /// The exchange gives the traded value in US dollars whatever the quote
+    /// currency is, so other pairs have none.
+    pub fn ticker(self, instrument: &Instrument) -> Ticker {
         Ticker {
-            symbol,
+            symbol: instrument.symbol.clone(),
             last: self.last,
             bid: self.bid,
             ask: self.ask,
@@ -178,7 +180,7 @@ impl TickerRow {
             low_24h: self.low,
             open_24h: None,
             volume_24h: self.volume,
-            turnover_24h: self.turnover,
+            turnover_24h: self.turnover.filter(|_| instrument.quote == "USD"),
             ts_us: self.ts_us,
         }
     }

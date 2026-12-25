@@ -196,6 +196,48 @@ async fn cancel_all_names_the_instrument_and_takes_both_kinds() {
     );
 }
 
+/// The call for all orders with a trigger is described for linked ones only.
+#[tokio::test]
+async fn cancel_all_takes_the_orders_with_a_trigger_one_by_one() {
+    let (server, cryptocom) = cryptocom(MarketType::Swap).await;
+    private(&server, CANCEL_ALL, ok(Value::Null));
+    private(&server, ADVANCED_CANCEL_ALL, ok(Value::Null));
+    let stops = list(json!([order("s-1", "ACTIVE"), order("s-2", "ACTIVE")]));
+    private(&server, "private/advanced/get-open-orders", stops);
+    private(&server, ADVANCED_CANCEL, ok(created("s-1")));
+    cryptocom.cancel_all_orders(Some(SWAP)).await.unwrap();
+    assert_eq!(
+        sent(&server, ADVANCED_CANCEL),
+        [json!({"order_id": "s-1"}), json!({"order_id": "s-2"})]
+    );
+    // One that has ended in the meantime is no error.
+    private(&server, ADVANCED_CANCEL, refused(40_401, "NOT_FOUND"));
+    cryptocom.cancel_all_orders(Some(SWAP)).await.unwrap();
+}
+
+/// Otherwise the stops would stay because of a refusal that has nothing to do
+/// with them.
+#[tokio::test]
+async fn cancel_all_goes_on_past_a_refusal_and_reports_it() {
+    let (server, cryptocom) = cryptocom(MarketType::Swap).await;
+    let mut other = order("o-2", "ACTIVE");
+    other["instrument_name"] = json!("ETHUSD-PERP");
+    private(
+        &server,
+        "private/get-open-orders",
+        list(json!([order("o-1", "ACTIVE"), other])),
+    );
+    private(&server, CANCEL_ALL, refused(40_101, "UNAUTHORIZED"));
+    private(&server, ADVANCED_CANCEL_ALL, ok(Value::Null));
+    let error = cryptocom.cancel_all_orders(None).await.unwrap_err();
+    assert_eq!(error.code(), Some("40101"));
+    let tried: Vec<Value> = sent(&server, ADVANCED_CANCEL_ALL)
+        .into_iter()
+        .map(|params| params["instrument_name"].clone())
+        .collect();
+    assert_eq!(tried, ["BTCUSD-PERP", "ETHUSD-PERP"]);
+}
+
 /// The call of the exchange for everything would cancel the spot orders too.
 #[tokio::test]
 async fn cancel_all_without_a_symbol_leaves_the_other_market_alone() {

@@ -232,17 +232,41 @@ impl CryptocomTrader {
         Ok(())
     }
 
-    /// Cancel all orders of one instrument, or of the account.
+    /// Cancel all orders of one instrument. A refused step does not stop the
+    /// ones after it, and the first refusal is returned.
     async fn cancel_of(&self, instrument: &str) -> ExchangeResult<()> {
         let params = json!({ "instrument_name": instrument, "type": "ALL" });
-        self.api
+        let ordinary = self
+            .api
             .command::<Received>("private/cancel-all-orders", &params)
-            .await?;
+            .await;
         let params = json!({ "instrument_name": instrument });
-        self.api
+        let linked = self
+            .api
             .command::<Received>("private/advanced/cancel-all-orders", &params)
+            .await;
+        let triggers = self.cancel_triggers(&params).await;
+        ordinary.map(drop).and(linked.map(drop)).and(triggers)
+    }
+
+    /// Cancel the orders with a trigger one by one. The exchange describes its
+    /// call for all of them for linked orders only, so a single stop could
+    /// outlive it.
+    async fn cancel_triggers(&self, params: &Value) -> ExchangeResult<()> {
+        let left: Rows<OrderRow> = self
+            .api
+            .read("private/advanced/get-open-orders", params)
             .await?;
-        Ok(())
+        let mut outcome = Ok(());
+        for row in left.data {
+            let id = OrderId::Exchange(row.order_id);
+            let done = match self.cancel_with("private/advanced/cancel-order", &id).await {
+                Err(error) if error.kind() == ErrorKind::OrderNotFound => Ok(()),
+                answer => answer,
+            };
+            outcome = outcome.and(done);
+        }
+        outcome
     }
 }
 
@@ -407,7 +431,7 @@ impl Exchange for CryptocomTrader {
     }
 
     /// The exchange has no call for its clock. This is the time of the ticker
-    /// of its busiest contract.
+    /// of its busiest contract, which can be some seconds old.
     async fn server_time_us(&self) -> ExchangeResult<i64> {
         let row = self.ticker_row("BTCUSD-PERP").await?;
         row.ts_us
@@ -417,7 +441,7 @@ impl Exchange for CryptocomTrader {
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let row = self.ticker_row(&instrument.native).await?;
-        Ok(row.ticker(instrument.symbol.clone()))
+        Ok(row.ticker(&instrument))
     }
 
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {
@@ -660,10 +684,12 @@ impl Exchange for CryptocomTrader {
             .collect();
         instruments.sort();
         instruments.dedup();
+        let mut outcome = Ok(());
         for instrument in instruments {
-            self.cancel_of(&instrument).await?;
+            let done = self.cancel_of(&instrument).await;
+            outcome = outcome.and(done);
         }
-        Ok(())
+        outcome
     }
 
     async fn order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<Order> {
