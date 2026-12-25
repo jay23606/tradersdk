@@ -294,6 +294,7 @@ const NEED_A_REST_ORDER: &[&str] = &[
     "reducing_orders_say_so",
     "a_refusal_is_reported",
     "a_lost_order_is_unknown_and_not_repeated",
+    "a_given_client_id_is_sent_or_refused",
     "a_rate_limit_is_reported",
     "cancels_name_the_order",
     "an_edited_order_can_be_cancelled",

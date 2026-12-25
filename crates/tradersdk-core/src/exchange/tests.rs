@@ -306,8 +306,36 @@ async fn an_order_with_an_unknown_outcome_names_its_client_id() {
     assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
     assert_eq!(
         error.client_order_id(),
-        Some(fake.sent()[0].client_order_id.as_str())
+        fake.sent()[0].client_order_id.as_deref()
     );
+}
+
+#[tokio::test]
+async fn an_exchange_without_client_ids_gets_none() {
+    let nameless = || {
+        let mut fake = Fake::swap();
+        fake.rules.client_id = None;
+        fake
+    };
+    let order = OrderRequest::market("BTCUSDT", OrderSide::Buy, Amount::Base(d("1")));
+
+    let fake = nameless();
+    let ack = fake.place_order(&order).await.unwrap();
+    assert_eq!(ack.client_order_id, None);
+    assert_eq!(fake.sent()[0].client_order_id, None);
+
+    // An id that cannot be sent is an error, it is not left out.
+    let fake = nameless();
+    let named = order.clone().client_order_id("mine1");
+    let error = fake.place_order(&named).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert!(fake.sent().is_empty());
+
+    let fake = nameless().answering(vec![Answer::Fails(ErrorKind::OutcomeUnknown)]);
+    let error = fake.place_order(&order).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+    assert_eq!(error.client_order_id(), None);
+    assert_eq!(fake.sent().len(), 1);
 }
 
 #[tokio::test]

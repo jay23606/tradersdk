@@ -51,7 +51,7 @@ const SPOT_RULES: OrderRules = OrderRules {
     spot_market_buy: MarketUnit::Quote,
     reduce_only: false,
     position_side: false,
-    client_id: CLIENT_ID,
+    client_id: Some(CLIENT_ID),
     ..OrderRules::BASIC
 };
 
@@ -61,7 +61,7 @@ const SPOT_RULES: OrderRules = OrderRules {
 const SWAP_RULES: OrderRules = OrderRules {
     trigger_by: &[TriggerBy::Last],
     attached_exits: true,
-    client_id: CLIENT_ID,
+    client_id: Some(CLIENT_ID),
     ..OrderRules::BASIC
 };
 
@@ -308,7 +308,7 @@ impl XtTrader {
                 Params::body(&body),
             )
             .await
-            .map_err(|error| error.with_client_order_id(&order.client_order_id))?;
+            .map_err(|error| error.with_client_order_id(order.client_id()))?;
         Ok(OrderAck::new(order, created.order_id))
     }
 
@@ -375,7 +375,7 @@ impl XtTrader {
                 &Value::Object(body),
             )
             .await
-            .map_err(|error| error.with_client_order_id(&order.client_order_id))?;
+            .map_err(|error| error.with_client_order_id(order.client_id()))?;
         match id_of(&created) {
             Some(id) => Ok(OrderAck::new(order, id)),
             // The order was taken, but nothing names it.
@@ -384,7 +384,7 @@ impl XtTrader {
                 NAME,
                 "the order was accepted without an id",
             )
-            .with_client_order_id(&order.client_order_id)),
+            .with_client_order_id(order.client_id())),
         }
     }
 
@@ -758,7 +758,7 @@ impl Exchange for XtTrader {
     }
 
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
-        if order.client_order_id.len() < CLIENT_ID_MIN {
+        if order.client_id().len() < CLIENT_ID_MIN {
             return Err(ExchangeError::invalid_order(
                 NAME,
                 "a client order id has at least 4 characters",

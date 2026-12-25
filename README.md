@@ -147,7 +147,7 @@ async fn buy(exchange: &dyn Exchange) -> ExchangeResult<()> {
 ```
 
 - **Sizes and prices are decimals** in coins, rounded to the rules of the instrument. An order that breaks a rule is refused before it is sent. Contracts are converted by the adapter.
-- **Every order has a client id.** When the answer to an order is lost, the error is `OutcomeUnknown` and carries the id. The order is never sent twice.
+- **Every order has a client id,** yours or one that the crate makes. When the answer to an order is lost, the error is `OutcomeUnknown` and carries the id. The order is never sent twice.
 - **Orders go over a WebSocket on Binance, Bitfinex, Bitget, Bybit, Deribit, Gate, HTX, Hyperliquid, Kraken, KuCoin and OKX.** Call `connect_orders()` at the start: it opens the connection, which then stays open and comes back by itself. While it is closed, orders go over REST, except on perpetuals of Kraken, which take orders over the WebSocket only: an order is then refused and not sent. BingX, LBank, MEXC, Ourbit, Phemex, WEEX and XT take no orders over a WebSocket, so there orders go over REST. `Capability::ConnectOrders` says which is which.
 - **Errors are typed:** `InsufficientFunds`, `RateLimited` with the time to wait, `Authentication` and so on, with the code of the exchange.
 - **A call the exchange lacks is `Unsupported`,** and `capabilities()` says so in advance.

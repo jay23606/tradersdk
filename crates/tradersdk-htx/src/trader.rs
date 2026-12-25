@@ -661,7 +661,7 @@ fn inverse_order(order: &PreparedOrder, volume: i64, leverage: i64) -> ExchangeR
         (Some(_), TimeInForce::FOK) => "fok",
         (Some(_), TimeInForce::GTX | TimeInForce::PostOnly) => "post_only",
     };
-    let id: i64 = order.client_order_id.parse().map_err(|_| {
+    let id: i64 = order.client_id().parse().map_err(|_| {
         ExchangeError::invalid_order(NAME, "the client order id of a contract is a number")
     })?;
     let mut body = json!({
@@ -754,10 +754,10 @@ impl Exchange for HtxTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: swap,
-            client_id: match swap {
+            client_id: Some(match swap {
                 true => ClientIdRule::new(ClientIdFormat::Digits, 18),
                 false => ClientIdRule::new(ClientIdFormat::Dashed, 64),
-            },
+            }),
             ..OrderRules::BASIC
         }
     }

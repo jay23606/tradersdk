@@ -550,10 +550,10 @@ impl Exchange for KrakenTrader {
             reduce_only: swap,
             position_side: false,
             attached_exits: false,
-            client_id: match swap {
+            client_id: Some(match swap {
                 true => ClientIdRule::new(ClientIdFormat::Uuid, 36),
                 false => ClientIdRule::new(ClientIdFormat::Dashed, 36),
-            },
+            }),
         }
     }
 
@@ -806,7 +806,7 @@ impl Exchange for KrakenTrader {
 
     async fn submit_order(&self, order: &PreparedOrder) -> ExchangeResult<OrderAck> {
         let ack = self.sender().submit(order).await?;
-        self.remember(ack.client_order_id.clone(), Some(ack.order_id.clone()));
+        self.remember(order.client_id().to_owned(), Some(ack.order_id.clone()));
         Ok(ack)
     }
 

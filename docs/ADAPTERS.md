@@ -30,7 +30,7 @@ The type has `with_config(ExchangeConfig) -> ExchangeResult<Self>` and keeps its
 **Orders.**
 
 - `order_rules()` says what the exchange takes. The core checks an order against it, rounds it and refuses what does not fit; `submit_order` gets a `PreparedOrder` and sends all of it. A field that you cannot send is an error, never left out.
-- Send the client order id always. Choose the `ClientIdRule` by the documentation.
+- Send the client order id always. Choose the `ClientIdRule` by the documentation. `client_id: None` is for an exchange whose orders have no field for an id: the core then refuses an order that names one, `order.client_order_id` is `None`, and calls with `OrderId::Client` return `Unsupported` without a request. With a rule, `order.client_id()` is the id as text.
 - A market order on spot has its unit in `order.amount`. Tell the exchange which one it is.
 - `position_side` is `Some` on a hedged account only.
 - With `attached_exits: true` take profit and stop loss travel with the order. With `false` the core places them as separate reduce-only orders after a market entry, and refuses them on a limit entry.

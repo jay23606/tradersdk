@@ -527,7 +527,7 @@ impl Exchange for WeexTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: true,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 36),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 36)),
             ..OrderRules::BASIC
         }
     }

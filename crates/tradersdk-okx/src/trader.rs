@@ -579,7 +579,7 @@ impl Exchange for OkxTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: true,
-            client_id: ClientIdRule::new(ClientIdFormat::Alphanumeric, 32),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Alphanumeric, 32)),
             ..OrderRules::BASIC
         }
     }

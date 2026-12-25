@@ -728,7 +728,7 @@ impl Exchange for BitgetTrader {
             attached_exits: true,
             // Bitget names no shape, only that 50 characters are too many for
             // some endpoints.
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 36),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 36)),
             ..OrderRules::BASIC
         }
     }

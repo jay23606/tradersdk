@@ -450,7 +450,7 @@ async fn submit<E: Exchange + ?Sized>(
         .submit_order(order)
         .await
         .and_then(|ack| order::check_ack(exchange.name(), ack))
-        .map_err(|error| order::name_order(error, &order.client_order_id))
+        .map_err(|error| order::name_order(error, order))
 }
 
 async fn close_positions<E: Exchange + ?Sized>(
