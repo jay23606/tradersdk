@@ -569,6 +569,20 @@ async fn closing_covers_both_sides_and_the_largest_order() {
 }
 
 #[tokio::test]
+async fn without_reduce_only_orders_nothing_is_sent_to_close_or_protect_a_position() {
+    let mut fake = Fake::without_attached_exits().position(PositionSide::Long, "2", false);
+    fake.rules.reduce_only = false;
+    let error = Exchange::close_position(&fake, "BTCUSDT", None).await;
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Unsupported);
+    // The entry has exits, which would be reduce-only orders after it.
+    let error = fake.open_position(&entry(PositionSide::Long)).await;
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Unsupported);
+    assert!(fake.sent().is_empty());
+    let capabilities = old(fake).capabilities();
+    assert_eq!(capabilities.close_position, CapabilityStatus::NotSupported);
+}
+
+#[tokio::test]
 async fn a_contract_before_its_delisting_can_only_be_closed() {
     for hedged in [false, true] {
         let mut fake = Fake::swap().position(PositionSide::Long, "2", hedged);

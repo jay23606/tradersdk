@@ -58,8 +58,8 @@ const SWAP: Capabilities = SPOT.with(&[Capability::OpenInterest, Capability::Pos
 ///   [`connect_orders`](Exchange::connect_orders). While it is not, limit and
 ///   stop-limit orders go over HTTP. A market order needs the WebSocket.
 /// - An order cannot be changed, limited to reducing a position, or carry a take
-///   profit or a stop loss, so [`close_positions`](Exchange::positions) orders
-///   are refused: close a position with a plain opposite order.
+///   profit or a stop loss. So [`close_position`](Exchange::close_position) is
+///   refused: close a position with an opposite order of its size.
 /// - A spot market order is sized in base coins.
 /// - Cancelling all orders cancels them one by one: the request of Gemini that
 ///   does it covers spot and contracts together.
@@ -539,13 +539,15 @@ impl Exchange for GeminiTrader {
             {
                 continue;
             }
-            let order_id = number(&row.order_id)
-                .ok_or_else(|| wire::invalid(format!("order id {}", row.order_id)))?;
-            match self.cancel_number(&instrument, order_id).await {
-                Err(error) if error.kind() != ErrorKind::OrderNotFound => {
+            let cancelled = match number(&row.order_id) {
+                Some(order_id) => self.cancel_number(&instrument, order_id).await,
+                None => Err(wire::invalid(format!("order id {}", row.order_id))),
+            };
+            // One order that stays does not keep the others.
+            if let Err(error) = cancelled {
+                if error.kind() != ErrorKind::OrderNotFound {
                     failed.get_or_insert(error);
                 }
-                _ => {}
             }
         }
         failed.map_or(Ok(()), Err)

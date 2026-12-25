@@ -262,6 +262,15 @@ async fn cancel_all_takes_only_what_was_asked_and_reports_a_failure() {
     let error = gemini.cancel_all_orders(None).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     assert_eq!(ids(&server).len(), 5, "the second order is still tried");
+
+    let mut unreadable = order(1, "btcusd");
+    unreadable["order_id"] = json!("?");
+    let rows = json!([unreadable, order(2, "ethbtc")]);
+    server.on("POST", OPEN, Answer::json(rows));
+    server.on_fn("POST", CANCEL, cancelled);
+    gemini.cancel_all_orders(None).await.unwrap_err();
+    assert_eq!(ids(&server).last(), Some(&2));
+    assert_eq!(ids(&server).len(), 6);
 }
 
 /// A trader whose order socket goes to `socket`.
