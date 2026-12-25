@@ -62,6 +62,8 @@ async fn a_ticker_is_read() {
     );
     assert_eq!(ticker.volume_24h, Some(d("60002.3097")));
     assert_eq!(ticker.turnover_24h, Some(d("2911457458.69673")));
+    // The end of the day is up to 15 minutes old, the prices are not.
+    assert_eq!(ticker.ts_us, None);
 
     let (server, spot) = weex(MarketType::Spot).await;
     let mut day = recorded("ticker_spot");

@@ -4,23 +4,29 @@
 
 use tradersdk_core::exchange::{ExchangeConfig, MarketType};
 use tradersdk_gemini::GeminiTrader;
-use tradersdk_testkit::live::check_public;
+use tradersdk_testkit::live::{check_public_within, Limits};
 
-async fn check(market: MarketType, symbols: &[&str]) {
+async fn check(market: MarketType, symbols: &[&str], limits: Limits) {
     let trader = GeminiTrader::with_config(ExchangeConfig::new(market)).unwrap();
     for symbol in symbols {
-        println!("{}\n", check_public(&trader, symbol).await);
+        println!("{}\n", check_public_within(&trader, symbol, &limits).await);
     }
 }
 
 #[tokio::test]
 #[ignore = "asks the real exchange"]
 async fn spot() {
-    check(MarketType::Spot, &["BTC/USD", "SOL/USD"]).await;
+    check(MarketType::Spot, &["BTC/USD", "SOL/USD"], Limits::default()).await;
 }
 
 #[tokio::test]
 #[ignore = "asks the real exchange"]
 async fn contracts() {
-    check(MarketType::Swap, &["BTC/GUSD:GUSD", "ETH/GUSD:GUSD"]).await;
+    // Hours can go by without a trade.
+    check(
+        MarketType::Swap,
+        &["BTC/GUSD:GUSD", "ETH/GUSD:GUSD"],
+        Limits::quiet(),
+    )
+    .await;
 }

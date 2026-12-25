@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-cryptocom"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Crypto.com exchange adapter for tradersdk"
 license = "MIT"

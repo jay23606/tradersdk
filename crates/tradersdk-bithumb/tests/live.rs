@@ -11,7 +11,7 @@ use tradersdk_bithumb::{BithumbTrader, MarketStreamService};
 use tradersdk_core::exchange::{Exchange, ExchangeConfig, MarketType, OrderBook};
 use tradersdk_core::models::{LocalBook, MarketDataEvent, MarketDataSubscription, OrderbookLevel};
 use tradersdk_core::MarketDataStream;
-use tradersdk_testkit::live::check_public;
+use tradersdk_testkit::live::{check_public, check_public_within, Limits};
 
 fn trader() -> BithumbTrader {
     BithumbTrader::with_config(ExchangeConfig::new(MarketType::Spot)).unwrap()
@@ -20,27 +20,11 @@ fn trader() -> BithumbTrader {
 #[tokio::test]
 #[ignore = "asks the real exchange"]
 async fn public_data_is_readable() {
-    for symbol in ["BTC/KRW", "ORBS/KRW", "ETH/BTC"] {
-        let checked = tokio::spawn(async move { check_public(&trader(), symbol).await }).await;
-        match checked {
-            Ok(report) => println!("{report}\n"),
-            Err(failed) => {
-                let panic = failed.into_panic();
-                let text = panic.downcast_ref::<String>().unwrap();
-                println!("{text}\n");
-                let problems = text.split("\n\n").next().unwrap();
-                for problem in problems.lines().skip(1) {
-                    assert!(expected(symbol, problem), "{symbol}: {problem}");
-                }
-            }
-        }
+    println!("{}\n", check_public(&trader(), "BTC/KRW").await);
+    for symbol in ["ORBS/KRW", "ETH/BTC"] {
+        let report = check_public_within(&trader(), symbol, &Limits::quiet()).await;
+        println!("{report}\n");
     }
-}
-
-/// What the check counts as a problem and Bithumb just does: a quiet market has
-/// no candle for an hour without trades.
-fn expected(symbol: &str, problem: &str) -> bool {
-    symbol != "BTC/KRW" && problem.ends_with("not hourly and ascending")
 }
 
 /// The bands of price steps are Bithumb's own: every price in the books of the

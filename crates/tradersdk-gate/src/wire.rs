@@ -139,8 +139,10 @@ impl TickerRow {
             MarketType::Spot => (self.base_volume, self.quote_volume),
             // An inverse contract is sized in dollars. Its value in the quote
             // currency is the same number, and Gate sends none: coins are not it.
+            // Of these contracts alone Gate counts the buyer and the seller.
             MarketType::Swap if is_inverse(instrument) => {
-                (self.volume_24h.map(|v| instrument.from_contracts(v)), None)
+                let volume = self.volume_24h.map(|v| instrument.from_contracts(v));
+                (volume.map(one_side), None)
             }
             MarketType::Swap => (self.volume_24h_base, self.volume_24h_quote),
         };

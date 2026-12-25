@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-providers"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 authors = ["suenot"]
 description = "Exchange provider registry for tradersdk — feature-gated re-exports of all exchange crates"

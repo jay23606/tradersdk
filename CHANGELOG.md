@@ -3,16 +3,31 @@
 All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/), single source `Cargo.toml` of the `tradersdk` package.
 
 ## [Unreleased]
+
+## [0.11.0] - 2026-12-25
+One call, `create_market_stream`, now gives the live trades and order books of any exchange by its name. The client keeps to the rate limit of an exchange after a pause too. Before, it could go over the limit, and Bitfinex blocked the address for it. Faults in the market data of Gate, HTX and WEEX are fixed.
+
+Before this release every exchange was compared with itself on live public data: the clock, the volume and the range of the day, candles of every interval and trades. Orders and account events are still tested against a local server only.
+
+Code that calls `test_ws_orderbook`, `test_ws_trades` or `test_ws_ticker`, or that builds a `MarketSpec` of `tradersdk-marketdata` by hand, needs a change.
+
+New crate versions: core 0.10.0, bingx 0.2.1, bitfinex 0.2.1, bitget 0.3.1, bybit 0.3.1, cryptocom 0.1.1, deribit 0.2.1, gate 0.3.1, gemini 0.1.1, htx 0.2.1, kraken 0.2.1, lbank 0.2.1, weex 0.2.1, whitebit 0.1.1, marketdata 0.4.0, providers 0.4.1, testkit 0.3.1.
 ### Added
 - `create_market_stream` makes the stream of live trades and order books of any exchange by its name, as `create_exchange` does for the exchange itself. (#230)
 - `MarketStreamService::with_config` of Bybit, BingX, Bitfinex, Bitget, Crypto.com, Deribit, Gemini, Kraken, LBank, WEEX and WhiteBIT. The stream of every exchange can now be made from an `ExchangeConfig`. (#230)
-- For authors of adapters: a check that reads the first book of every stream from the real exchanges, `cargo test -p tradersdk-providers --features full --test live_streams -- --ignored --nocapture`. (#230)
 - `tradersdk-marketdata`: a spec says with `volume_since_utc_hour` that the volumes of an exchange do not cover the last 24 hours but the time since a fixed hour. Deepcoin counts from 16:00 UTC, so leave its volume out of a comparison with other exchanges. (#220)
+- For authors of adapters: a check that reads the first book of every stream from the real exchanges, `cargo test -p tradersdk-providers --features full --test live_streams -- --ignored --nocapture`. (#230)
+- For authors of adapters: `live::check_public` of the test kit also checks the clock, the volume and the range of the day against the candles, the pages of candles and trades, and every interval of candles. `check_public_within` takes the `Limits` for a quiet market. (#229)
 ### Changed
 - `tradersdk-api`: `test_ws_orderbook` and `test_ws_trades` read the first book and the first trade of the live stream. Before, they failed on every exchange. (#230)
 - `tradersdk-api`: the time of a test is `duration_us`, in microseconds, instead of `duration_ms`. (#230)
 ### Removed
 - `ExchangeTrader::test_ws_orderbook`, `test_ws_trades` and `test_ws_ticker`, the model `WsTestResult` with its JSON schema, and the test `test_ws_ticker` of `tradersdk-api`. They worked on no exchange. Use `create_market_stream`. (#230)
+### Fixed
+- After a pause, reads could send almost twice the rate limit of an exchange within one period. Bitfinex then blocked the address for minutes. Now no period has more reads than the limit, and a read waits for its turn up to 10 seconds instead of 2. If it would take longer, the error is `RateLimited` with the time to wait. (#235)
+- Gate: the volume of coin-margined perpetuals in a ticker was twice too high. (#233)
+- HTX: candles of perpetuals since a moment long before the listing took hundreds of requests and could end in a rate limit. (#232)
+- WEEX: a ticker had a time up to 15 minutes old. It has none now, because WEEX does not send the time of a ticker. (#234)
 
 ## [0.10.0] - 2026-12-25
 Every exchange has the `Exchange` interface now, 24 in all. Six are new: Upbit, WhiteBIT, Bithumb, Crypto.com, Gemini and bitFlyer. BitMart is gone, because the exchange has closed. Where an exchange takes orders over a WebSocket, they go over it, on a connection that is opened before the first order.
