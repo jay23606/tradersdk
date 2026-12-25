@@ -35,6 +35,7 @@ pub enum Exchange {
     Bithumb,
     Cryptocom,
     Gemini,
+    Bitflyer,
 }
 
 /// Why a pair has no name on an exchange.
@@ -60,7 +61,7 @@ pub enum FormatError {
 
 impl Exchange {
     /// Every exchange.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Bybit,
         Self::Binance,
         Self::BingX,
@@ -84,6 +85,7 @@ impl Exchange {
         Self::Bithumb,
         Self::Cryptocom,
         Self::Gemini,
+        Self::Bitflyer,
     ];
 
     /// The name used in `create_exchange` and in configuration files.
@@ -112,6 +114,7 @@ impl Exchange {
             Exchange::Bithumb => "bithumb",
             Exchange::Cryptocom => "cryptocom",
             Exchange::Gemini => "gemini",
+            Exchange::Bitflyer => "bitflyer",
         }
     }
 
@@ -155,7 +158,7 @@ impl Exchange {
             | Self::Gemini => format!("{base}{quote}"),
             Self::OKX | Self::Kucoin | Self::BingX => format!("{base}-{quote}"),
             Self::Upbit | Self::Bithumb => format!("{quote}-{base}"),
-            Self::Gate | Self::Deribit | Self::Whitebit | Self::Cryptocom => {
+            Self::Gate | Self::Deribit | Self::Whitebit | Self::Cryptocom | Self::Bitflyer => {
                 format!("{base}_{quote}")
             }
             Self::HTX => format!("{base}{quote}").to_lowercase(),
@@ -206,6 +209,8 @@ impl Exchange {
             Self::Whitebit => return Err("its perpetuals are quoted in USDT"),
             Self::Gemini if quote == "GUSD" => format!("{base}GUSDPERP"),
             Self::Gemini => return Err("its perpetuals are quoted in GUSD"),
+            Self::Bitflyer if (base, quote) == ("BTC", "JPY") => "FX_BTC_JPY".to_string(),
+            Self::Bitflyer => return Err("its only perpetual is BTC/JPY"),
             Self::Upbit | Self::Bithumb => return Err("it has spot pairs only"),
         })
     }
@@ -229,7 +234,8 @@ impl Exchange {
             | Self::Weex
             | Self::Whitebit
             | Self::Cryptocom
-            | Self::Gemini => return Err("no perpetual that settles in its coin"),
+            | Self::Gemini
+            | Self::Bitflyer => return Err("no perpetual that settles in its coin"),
             Self::Upbit | Self::Bithumb => return Err("it has spot pairs only"),
         })
     }
@@ -415,6 +421,7 @@ mod tests {
             ("bithumb", ["USDT-BTC", "USDC-BTC", NONE, NONE, NONE]),
             ("cryptocom", ["BTC_USDT", "BTC_USDC", NONE, NONE, NONE]),
             ("gemini", ["BTCUSDT", "BTCUSDC", NONE, NONE, NONE]),
+            ("bitflyer", ["BTC_USDT", "BTC_USDC", NONE, NONE, NONE]),
         ] {
             let exchange: Exchange = exchange.parse().unwrap();
             let names = [
@@ -438,6 +445,9 @@ mod tests {
         assert_eq!(name(Exchange::Bitfinex, "BTC/USD"), "tBTCUSD");
         assert_eq!(name(Exchange::Bitfinex, "DOGE/USDT"), "tDOGE:UST");
         assert_eq!(name(Exchange::Upbit, "BTC/KRW"), "KRW-BTC");
+        assert_eq!(name(Exchange::Bitflyer, "BTC/JPY"), "BTC_JPY");
+        assert_eq!(name(Exchange::Bitflyer, "BTC/JPY:JPY"), "FX_BTC_JPY");
+        assert_eq!(name(Exchange::Bitflyer, "ETH/JPY:JPY"), NONE);
         assert_eq!(name(Exchange::Gemini, "BTC/USD"), "BTCUSD");
         assert_eq!(name(Exchange::Gemini, "BTC/GUSD:GUSD"), "BTCGUSDPERP");
         assert_eq!(name(Exchange::Cryptocom, "BTC/USD:USD"), "BTCUSD-PERP");

@@ -60,6 +60,9 @@ pub use tradersdk_providers::cryptocom;
 #[cfg(feature = "gemini")]
 pub use tradersdk_providers::gemini;
 
+#[cfg(feature = "bitflyer")]
+pub use tradersdk_providers::bitflyer;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_providers::xt;
 

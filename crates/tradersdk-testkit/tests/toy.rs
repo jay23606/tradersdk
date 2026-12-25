@@ -32,6 +32,9 @@ enum Bug {
     NoClientIds,
     /// Such an exchange, with an adapter that asks for orders by a client id.
     ClientIdsAssumed,
+    /// Not a bug: an exchange with one position per contract and no reduce-only
+    /// orders.
+    NoReduceOnly,
     /// An id of the crate is sent instead of that of the caller.
     ClientIdReplaced,
     QuoteSentAsCoins,
@@ -342,15 +345,15 @@ impl Exchange for Toy {
     }
 
     fn order_rules(&self) -> OrderRules {
-        let swap = self.market_type() == MarketType::Swap;
+        let reduces = self.market_type() == MarketType::Swap && self.bug != Bug::NoReduceOnly;
         OrderRules {
             order_types: &[OrderType::Market, OrderType::Limit],
             spot_market_buy: match self.bug {
                 Bug::BuysByCoins => MarketUnit::Base,
                 _ => MarketUnit::Either,
             },
-            reduce_only: swap,
-            position_side: swap,
+            reduce_only: reduces,
+            position_side: reduces,
             client_id: match self.bug {
                 Bug::NoClientIds | Bug::ClientIdsAssumed => None,
                 _ => OrderRules::BASIC.client_id,
@@ -711,6 +714,11 @@ async fn a_correct_adapter_passes() {
     check(&spot(|config| Toy::build(config, Bug::None))).await;
     check(&spot(|config| Toy::build(config, Bug::BuysByCoins))).await;
     check(&subject(|config| Toy::build(config, Bug::NoClientIds))).await;
+    check(&Subject {
+        hedged: None,
+        ..subject(|config| Toy::build(config, Bug::NoReduceOnly))
+    })
+    .await;
 }
 
 #[tokio::test]

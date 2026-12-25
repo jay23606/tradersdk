@@ -1,0 +1,17 @@
+{
+  "product_code": "FX_BTC_JPY",
+  "state": "RUNNING",
+  "timestamp": "2026-12-24T19:27:30.083",
+  "tick_id": 40279093,
+  "best_bid": 7838290,
+  "best_ask": 7840038,
+  "best_bid_size": 0.1599687,
+  "best_ask_size": 0.01,
+  "total_bid_depth": 72.66737855,
+  "total_ask_depth": 49.11069822,
+  "market_bid_size": 0,
+  "market_ask_size": 0,
+  "ltp": 7839263,
+  "volume": 1950.30139411,
+  "volume_by_product": 1950.30139411
+}

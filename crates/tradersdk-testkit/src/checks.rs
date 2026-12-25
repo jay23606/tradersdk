@@ -540,12 +540,19 @@ async fn too_small_an_order_is_not_sent(subject: Case<'_>) -> Outcome {
 
 async fn reducing_orders_say_so(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
-    if !stand.exchange.order_rules().reduce_only {
-        return ensure(subject.market == MarketType::Spot, || {
-            "a swap market without reduce-only orders cannot close a position safely".into()
-        });
-    }
     let request = subject.market_order(OrderSide::Sell).reduce_only(true);
+    if !stand.exchange.order_rules().reduce_only {
+        if subject.market == MarketType::Spot {
+            return Ok(());
+        }
+        // A plain order in its place could open the opposite position.
+        let error = stand.refusal(&request).await?;
+        same("the error", error.kind(), ErrorKind::Unsupported)?;
+        let closed = stand.exchange.close_position(subject.symbol, None).await;
+        let kind = closed.err().map(|error| error.kind());
+        same("close_position", kind, Some(ErrorKind::Unsupported))?;
+        return same("the number of requests", stand.orders().len(), 0);
+    }
     let (wire, _) = stand.place(&request).await?;
     same("the side", wire.side, OrderSide::Sell)?;
     same("the position", wire.position, None)?;

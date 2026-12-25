@@ -196,7 +196,6 @@ fn payload_of(request: &Request) -> Value {
 /// checks that place one have nothing to look at (`trading.rs` does their work
 /// with limit orders), and the parameters of a signed request travel in a header,
 /// where the check of a cancellation does not look (`trading.rs` reads them).
-/// Both ways: Gemini has no reduce-only order.
 fn expected(market: MarketType) -> Vec<&'static str> {
     let mut names = vec![
         "market_orders_arrive_as_asked",
@@ -209,9 +208,6 @@ fn expected(market: MarketType) -> Vec<&'static str> {
     ];
     if market == MarketType::Spot {
         names.insert(1, "a_spot_buy_can_be_sized_in_quote");
-    } else {
-        names.insert(1, "reducing_orders_say_so");
-        names.push("reducing_orders_say_so over WebSocket");
     }
     names
 }

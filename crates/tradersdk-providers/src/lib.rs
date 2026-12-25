@@ -65,6 +65,9 @@ pub use tradersdk_cryptocom as cryptocom;
 #[cfg(feature = "gemini")]
 pub use tradersdk_gemini as gemini;
 
+#[cfg(feature = "bitflyer")]
+pub use tradersdk_bitflyer as bitflyer;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_xt as xt;
 
@@ -189,6 +192,9 @@ pub fn create_exchange(name: &str, config: ExchangeConfig) -> ExchangeResult<Arc
 
         #[cfg(feature = "gemini")]
         "gemini" => Ok(Arc::new(gemini::GeminiTrader::with_config(config)?)),
+
+        #[cfg(feature = "bitflyer")]
+        "bitflyer" => Ok(Arc::new(bitflyer::BitflyerTrader::with_config(config)?)),
 
         #[cfg(feature = "kraken")]
         "kraken" => Ok(Arc::new(kraken::KrakenTrader::with_config(config)?)),
@@ -447,6 +453,12 @@ pub fn create_trader(
             Ok(Arc::new(gemini::GeminiTrader::with_config(config)?))
         }
 
+        #[cfg(feature = "bitflyer")]
+        "bitflyer" => {
+            let config = config_of(&credentials, market_type);
+            Ok(Arc::new(bitflyer::BitflyerTrader::with_config(config)?))
+        }
+
         _ => Err(anyhow::anyhow!("Unsupported exchange: {}", exchange)),
     }
 }
@@ -525,6 +537,9 @@ pub fn supported_exchanges() -> Vec<&'static str> {
     #[cfg(feature = "gemini")]
     exchanges.push("gemini");
 
+    #[cfg(feature = "bitflyer")]
+    exchanges.push("bitflyer");
+
     exchanges
 }
 
@@ -589,7 +604,9 @@ mod tests {
         }
         #[cfg(feature = "upbit")]
         assert!(refused.contains(&("upbit", MarketType::Spot)));
-        for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit", "whitebit"] {
+        for name in [
+            "kucoin", "mexc", "htx", "lbank", "xt", "ourbit", "whitebit", "bitflyer",
+        ] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
             }

@@ -1,0 +1,17 @@
+[
+  {
+    "calculation_date": "2026-12-24T21:00:00",
+    "settlement_date": "2026-12-25T05:00:00",
+    "rate": 0.0001
+  },
+  {
+    "calculation_date": "2026-12-24T13:00:00",
+    "settlement_date": "2026-12-24T21:00:00",
+    "rate": 0.0001
+  },
+  {
+    "calculation_date": "2026-12-24T05:00:00",
+    "settlement_date": "2026-12-24T13:00:00",
+    "rate": 0.0001
+  }
+]
