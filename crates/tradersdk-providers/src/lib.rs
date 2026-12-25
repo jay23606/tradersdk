@@ -507,7 +507,7 @@ mod tests {
                 refused.push((name, market));
             }
         }
-        for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit"] {
+        for name in ["kucoin", "mexc", "htx", "lbank", "xt", "ourbit", "whitebit"] {
             if supported_exchanges().contains(&name) {
                 assert!(refused.contains(&(name, MarketType::Swap)), "{name}");
             }

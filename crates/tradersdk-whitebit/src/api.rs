@@ -308,7 +308,10 @@ mod tests {
 
     #[test]
     fn a_nonce_goes_up_within_one_millisecond() {
-        let api = Api::new(ExchangeConfig::new(tradersdk_core::exchange::MarketType::Spot)).unwrap();
+        let api = Api::new(ExchangeConfig::new(
+            tradersdk_core::exchange::MarketType::Spot,
+        ))
+        .unwrap();
         let first = api.rest().next_nonce();
         let second = api.rest().next_nonce();
         assert!(second > first);

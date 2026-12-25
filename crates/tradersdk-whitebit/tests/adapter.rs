@@ -33,10 +33,22 @@ const STATUSES: &[(&str, OrderStatus)] = &[
 
 /// The methods of the order connection and the REST paths that do the same.
 const METHODS: &[(&str, &str)] = &[
-    ("collateral_order_limit_place", "/api/v4/order/collateral/limit"),
-    ("collateral_order_market_place", "/api/v4/order/collateral/market"),
-    ("collateral_order_stop_limit_place", "/api/v4/order/collateral/stop-limit"),
-    ("collateral_order_stop_market_place", "/api/v4/order/collateral/trigger-market"),
+    (
+        "collateral_order_limit_place",
+        "/api/v4/order/collateral/limit",
+    ),
+    (
+        "collateral_order_market_place",
+        "/api/v4/order/collateral/market",
+    ),
+    (
+        "collateral_order_stop_limit_place",
+        "/api/v4/order/collateral/stop-limit",
+    ),
+    (
+        "collateral_order_stop_market_place",
+        "/api/v4/order/collateral/trigger-market",
+    ),
     ("order_limit_place", "/api/v4/order/new"),
     ("order_stop_limit_place", "/api/v4/order/stop_limit"),
     ("order_market_stock_place", "/api/v4/order/stock_market"),

@@ -38,7 +38,11 @@ pub fn refused(status: u16, code: i64, message: &str) -> Answer {
 
 /// What an adapter reads before an order, and empty lists for the rest.
 pub fn mount(server: &MockHttp) {
-    for (path, file) in [("markets", "markets"), ("time", "time"), ("futures", "futures")] {
+    for (path, file) in [
+        ("markets", "markets"),
+        ("time", "time"),
+        ("futures", "futures"),
+    ] {
         let path = format!("/api/v4/public/{path}");
         server.on("GET", &path, Answer::json(recorded(file)));
     }
@@ -50,7 +54,11 @@ pub fn mount(server: &MockHttp) {
         Answer::json(recorded(file))
     });
     let token = json!({"websocket_token": TOKEN});
-    server.on("POST", "/api/v4/profile/websocket_token", Answer::json(token));
+    server.on(
+        "POST",
+        "/api/v4/profile/websocket_token",
+        Answer::json(token),
+    );
     for (path, empty) in [
         (OPEN, json!([])),
         (HISTORY, json!({})),

@@ -31,9 +31,17 @@ async fn borrowed_money_is_not_counted_as_available() {
         "asset": "USDT", "balance": "100", "borrow": "0",
         "availableWithoutBorrow": "60", "availableWithBorrow": "600",
     }]);
-    server.on("POST", "/api/v4/collateral-account/balance-summary", Answer::json(rows));
+    server.on(
+        "POST",
+        "/api/v4/collateral-account/balance-summary",
+        Answer::json(rows),
+    );
     let summary = json!({"equity": "110", "freeMargin": "55", "leverage": 5});
-    server.on("POST", "/api/v4/collateral-account/summary", Answer::json(summary));
+    server.on(
+        "POST",
+        "/api/v4/collateral-account/summary",
+        Answer::json(summary),
+    );
     let balances = whitebit.balances().await.unwrap();
     assert_eq!(balances.assets[0].available, d("60"));
     assert_eq!(balances.equity, Some(d("110")));
@@ -51,12 +59,22 @@ async fn positions_have_a_side_and_the_leverage_of_the_account() {
         })
     };
     let rows = json!([row("-0.01", "BOTH"), row("0.02", "SHORT"), row("0", "BOTH")]);
-    server.on("POST", "/api/v4/collateral-account/positions/open", Answer::json(rows));
+    server.on(
+        "POST",
+        "/api/v4/collateral-account/positions/open",
+        Answer::json(rows),
+    );
     let found = whitebit.positions(Some(SWAP)).await.unwrap();
     assert_eq!(found.len(), 2);
-    assert_eq!((found[0].side, found[0].hedged), (PositionSide::Short, false));
+    assert_eq!(
+        (found[0].side, found[0].hedged),
+        (PositionSide::Short, false)
+    );
     assert_eq!(found[0].quantity, d("0.01"));
-    assert_eq!((found[1].side, found[1].hedged), (PositionSide::Short, true));
+    assert_eq!(
+        (found[1].side, found[1].hedged),
+        (PositionSide::Short, true)
+    );
     assert_eq!(found[0].leverage, Some(d("10")));
     assert_eq!(found[0].liquidation_price, None);
     assert_eq!(found[0].unrealized_pnl, Some(d("-1.5")));
@@ -125,7 +143,10 @@ async fn a_page_of_the_other_market_type_does_not_end_the_list() {
         }
     };
     deals(&server, market, times);
-    let found = whitebit.fills(None, Some(start * 1_000_000), 100).await.unwrap();
+    let found = whitebit
+        .fills(None, Some(start * 1_000_000), 100)
+        .await
+        .unwrap();
     assert_eq!(found.len(), 3);
 }
 
@@ -140,7 +161,10 @@ async fn finished_orders_come_with_their_end() {
     let found = whitebit.order_history(Some(SPOT), None, 10).await.unwrap();
     assert_eq!(found[0].status, OrderStatus::Filled);
     assert_eq!(found[0].updated_us, Some(1_798_165_100_000_000));
-    assert_eq!((found[0].filled, found[0].avg_price), (d("0.05"), Some(d("47000"))));
+    assert_eq!(
+        (found[0].filled, found[0].avg_price),
+        (d("0.05"), Some(d("47000")))
+    );
 }
 
 fn pushed(event: u64, status: &str, filled: &str) -> Value {
@@ -188,12 +212,25 @@ async fn the_stream_signs_in_and_reports_orders_and_fills() {
     ws.push(pushed(1, "OPEN", "0"));
     ws.push(pushed(3, "OPEN", "0.01"));
     let deal = json!([
-        77, 1_798_165_001.5, "BTC_USDT", 41, "47000", "0.01", "0.47", "c-1", 2, 2, "USDT"
+        77,
+        1_798_165_001.5,
+        "BTC_USDT",
+        41,
+        "47000",
+        "0.01",
+        "0.47",
+        "c-1",
+        2,
+        2,
+        "USDT"
     ]);
     ws.push(json!({"id": null, "method": "deals_update", "params": deal}));
     match next(&mut stream).await {
         AccountEvent::Order(order) => {
-            assert_eq!((order.status, order.side), (OrderStatus::New, OrderSide::Buy));
+            assert_eq!(
+                (order.status, order.side),
+                (OrderStatus::New, OrderSide::Buy)
+            );
             assert_eq!(order.client_order_id.as_deref(), Some("c-1"));
         }
         other => panic!("{other:?}"),
@@ -205,7 +242,10 @@ async fn the_stream_signs_in_and_reports_orders_and_fills() {
     }
     match next(&mut stream).await {
         AccountEvent::Fill(fill) => {
-            assert_eq!((fill.fill_id.as_str(), fill.order_id.as_str()), ("77", "41"));
+            assert_eq!(
+                (fill.fill_id.as_str(), fill.order_id.as_str()),
+                ("77", "41")
+            );
             assert_eq!((fill.side, fill.quantity), (OrderSide::Buy, d("0.01")));
             assert_eq!(fill.is_maker, Some(false));
         }
@@ -218,7 +258,10 @@ async fn a_broken_row_is_reported_and_the_stream_goes_on() {
     let (_server, ws, whitebit) = private().await;
     let mut stream = whitebit.account_events(16).await.unwrap();
     ws.push(json!({"id": null, "method": "deals_update", "params": [1]}));
-    assert!(matches!(next(&mut stream).await, AccountEvent::Unreadable(_)));
+    assert!(matches!(
+        next(&mut stream).await,
+        AccountEvent::Unreadable(_)
+    ));
     ws.push(pushed(1, "OPEN", "0"));
     assert!(matches!(next(&mut stream).await, AccountEvent::Order(_)));
 }

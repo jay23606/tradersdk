@@ -38,7 +38,10 @@ async fn markets_keep_their_sizes_and_a_delisted_one_stays() {
 async fn a_perpetual_has_its_own_name() {
     let (_server, whitebit) = whitebit(MarketType::Swap).await;
     let btc = whitebit.instrument(SWAP).await.unwrap();
-    assert_eq!((btc.native.as_str(), btc.min_notional), ("BTC_PERP", Some(d("5"))));
+    assert_eq!(
+        (btc.native.as_str(), btc.min_notional),
+        ("BTC_PERP", Some(d("5")))
+    );
 }
 
 #[tokio::test]
@@ -49,7 +52,10 @@ async fn prices_and_contract_figures() {
         (ticker.bid, ticker.ask, ticker.last),
         (Some(d("49419.5")), Some(d("49419.6")), Some(d("49427")))
     );
-    assert_eq!((ticker.mark, ticker.index), (Some(d("49427")), Some(d("49430.6"))));
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("49427")), Some(d("49430.6")))
+    );
     let funding = whitebit.funding_rate(SWAP).await.unwrap();
     assert_eq!(funding.rate, d("0.00003276"));
     assert_eq!(funding.funding_us, 1_798_185_600_000_000);
@@ -90,7 +96,11 @@ async fn candles_are_read_in_pages() {
         let number = |name: &str| request.field(name).map(|text| text.parse::<i64>().unwrap());
         let (start, end) = (number("start").unwrap(), number("end").unwrap());
         assert!(number("limit").is_none(), "{}", request.query);
-        assert!(end <= now + 60 && end - start < 1_440 * HOUR, "{}", request.query);
+        assert!(
+            end <= now + 60 && end - start < 1_440 * HOUR,
+            "{}",
+            request.query
+        );
         let first = (start.div_euclid(HOUR)) * HOUR;
         let rows: Vec<Value> = (0..)
             .map(|n| first + n * HOUR)
@@ -107,7 +117,9 @@ async fn candles_are_read_in_pages() {
     assert_eq!(found.len(), 2_000);
     let first = found[0].open_us / 1_000_000;
     assert!(first >= since && first < since + HOUR);
-    let gaps = found.windows(2).filter(|pair| pair[1].open_us - pair[0].open_us != HOUR * 1_000_000);
+    let gaps = found
+        .windows(2)
+        .filter(|pair| pair[1].open_us - pair[0].open_us != HOUR * 1_000_000);
     assert_eq!(gaps.count(), 0);
     assert_eq!((found[0].open, found[0].close), (d("1"), d("2")));
     assert_eq!((found[0].high, found[0].low), (d("3"), d("0.5")));
@@ -139,7 +151,10 @@ async fn funding_history_is_read_in_pages() {
     assert_eq!(newest[149].funding_us, (now - 1) * 1_000_000);
     // From a start, the first ones after it, which the exchange lists last.
     let since = (now - 220 * 8 * HOUR) * 1_000_000;
-    let first = whitebit.funding_history(SWAP, Some(since), 10).await.unwrap();
+    let first = whitebit
+        .funding_history(SWAP, Some(since), 10)
+        .await
+        .unwrap();
     assert_eq!(first.len(), 10);
     assert_eq!(first[0].funding_us, (now - 1 - 219 * 8 * HOUR) * 1_000_000);
     assert_eq!(first[0].rate, d("0.0001"));
@@ -223,7 +238,13 @@ async fn a_book_is_cut_to_its_depth() {
     held.apply(&next_book(&mut events).await).unwrap();
     assert_eq!(best(&held), (1, 1));
     // A better bid pushes the old one below the depth.
-    server.push(push(false, Some(10), 11, json!([["100.5", "3"]]), Value::Null));
+    server.push(push(
+        false,
+        Some(10),
+        11,
+        json!([["100.5", "3"]]),
+        Value::Null,
+    ));
     held.apply(&next_book(&mut events).await).unwrap();
     assert_eq!(best(&held), (1, 1));
     assert_eq!(held.best_bid(), Some(100.5));
@@ -237,7 +258,13 @@ async fn a_lost_update_brings_a_new_snapshot() {
     let server = exchange().await;
     let mut events = follow(&server, books("BTC/USDT", 50)).await;
     next_book(&mut events).await;
-    server.push(push(false, Some(12), 13, json!([["100", "4"]]), Value::Null));
+    server.push(push(
+        false,
+        Some(12),
+        13,
+        json!([["100", "4"]]),
+        Value::Null,
+    ));
     match next(&mut events).await {
         MarketDataEvent::Gap { expected, got, .. } => {
             assert_eq!((expected, got), (Some(10), Some(12)));
@@ -250,7 +277,10 @@ async fn a_lost_update_brings_a_new_snapshot() {
         .iter()
         .map(|frame| frame["method"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(methods, ["depth_subscribe", "depth_unsubscribe", "depth_subscribe"]);
+    assert_eq!(
+        methods,
+        ["depth_subscribe", "depth_unsubscribe", "depth_subscribe"]
+    );
 }
 
 #[tokio::test]
@@ -270,9 +300,21 @@ async fn a_refused_repair_opens_the_connection_again() {
     .await;
     let mut events = follow(&server, books("BTC/USDT", 50)).await;
     next_book(&mut events).await;
-    server.push(push(false, Some(12), 13, json!([["100", "4"]]), Value::Null));
-    assert!(matches!(next(&mut events).await, MarketDataEvent::Gap { .. }));
-    assert!(matches!(next(&mut events).await, MarketDataEvent::Reconnected { .. }));
+    server.push(push(
+        false,
+        Some(12),
+        13,
+        json!([["100", "4"]]),
+        Value::Null,
+    ));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Gap { .. }
+    ));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Reconnected { .. }
+    ));
     assert_eq!(next_book(&mut events).await.kind, BookUpdateKind::Snapshot);
     assert_eq!(server.connections().len(), 2);
 }
@@ -283,7 +325,10 @@ async fn a_new_connection_starts_from_a_snapshot() {
     let mut events = follow(&server, books("BTC/USDT", 50)).await;
     next_book(&mut events).await;
     server.disconnect();
-    assert!(matches!(next(&mut events).await, MarketDataEvent::Reconnected { .. }));
+    assert!(matches!(
+        next(&mut events).await,
+        MarketDataEvent::Reconnected { .. }
+    ));
     assert_eq!(next_book(&mut events).await.kind, BookUpdateKind::Snapshot);
 }
 
@@ -311,14 +356,19 @@ async fn the_past_trades_of_a_subscription_are_left_out() {
         book_depth: None,
     };
     let mut events = follow(&server, subscription).await;
-    server.until("the subscription", |server| !server.frames().is_empty()).await;
+    server
+        .until("the subscription", |server| !server.frames().is_empty())
+        .await;
     server.push(trades(json!([trade(2), trade(1)])));
     server.push(trades(json!([trade(4), trade(3), trade(2)])));
     for id in ["3", "4"] {
         match next(&mut events).await {
             MarketDataEvent::Trade(trade) => {
                 assert_eq!(trade.trade_id, id);
-                assert_eq!((trade.quantity, trade.ts_exchange_ms), (0.2, 1_798_165_452_500));
+                assert_eq!(
+                    (trade.quantity, trade.ts_exchange_ms),
+                    (0.2, 1_798_165_452_500)
+                );
             }
             other => panic!("not a trade: {other:?}"),
         }
