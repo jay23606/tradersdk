@@ -248,7 +248,8 @@ pub(crate) fn refusal(code: &str, message: &str) -> ExchangeError {
 fn kind(code: &str, message: &str) -> ErrorKind {
     let lower = message.to_lowercase();
     match code {
-        "403"
+        "401"
+        | "403"
         | "1003"
         | "2001"
         | "2002"

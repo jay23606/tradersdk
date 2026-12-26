@@ -30,9 +30,13 @@ struct Fake {
     mode: Option<PositionMode>,
     /// Whether the exchange has a setting of leverage.
     sets_leverage: bool,
+    /// Whether the exchange tells its time.
+    clock: bool,
     answers: Mutex<Vec<Answer>>,
     sent: Mutex<Vec<PreparedOrder>>,
     calls: Mutex<Vec<String>>,
+    /// How often the list of instruments was read.
+    loads: Mutex<usize>,
 }
 
 impl Fake {
@@ -59,9 +63,11 @@ impl Fake {
             balances: Ok(Balances::default()),
             mode: None,
             sets_leverage: true,
+            clock: true,
             answers: Mutex::default(),
             sent: Mutex::default(),
             calls: Mutex::default(),
+            loads: Mutex::default(),
         }
     }
 
@@ -125,16 +131,18 @@ impl Exchange for Fake {
     }
 
     fn capabilities(&self) -> Capabilities {
-        const SPOT: Capabilities = Capabilities::of(&[
+        const TIMELESS: Capabilities = Capabilities::of(&[
             Capability::Ticker,
             Capability::Balances,
             Capability::PlaceOrder,
             Capability::CancelOrder,
             Capability::AccountEvents,
         ]);
+        const SPOT: Capabilities = TIMELESS.with(&[Capability::ServerTime]);
         const FIXED: Capabilities = SPOT.with(&[Capability::Positions, Capability::FundingRate]);
         const SWAP: Capabilities = FIXED.with(&[Capability::SetLeverage]);
         match self.market {
+            MarketType::Spot if !self.clock => TIMELESS,
             MarketType::Spot => SPOT,
             MarketType::Swap if !self.sets_leverage => FIXED,
             MarketType::Swap if self.mode.is_some() => SWAP.with(&[Capability::PositionMode]),
@@ -151,6 +159,7 @@ impl Exchange for Fake {
     }
 
     async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>> {
+        *self.loads.lock().unwrap() += 1;
         let mut instrument = match self.market {
             MarketType::Spot => Instrument::spot("BTCUSDT", "BTC", "USDT")
                 .with_sizes(d("0.1"), Some(d("0.1")), None)
@@ -165,7 +174,10 @@ impl Exchange for Fake {
     }
 
     async fn server_time_us(&self) -> ExchangeResult<i64> {
-        Ok(1_700_000_000_123_456)
+        match self.clock {
+            true => Ok(1_700_000_000_123_456),
+            false => Err(self.unsupported("server_time_us")),
+        }
     }
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
@@ -177,6 +189,16 @@ impl Exchange for Fake {
             ask: Some(d("100")),
             open_24h: Some(d("80")),
             ts_us: Some(1_700_000_000_123_456),
+            ..Ticker::default()
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        self.calls.lock().unwrap().push(format!("best {symbol}"));
+        Ok(Ticker {
+            symbol: symbol.into(),
+            bid: Some(d("99.5")),
+            ask: Some(d("100")),
             ..Ticker::default()
         })
     }
@@ -306,8 +328,36 @@ async fn an_order_with_an_unknown_outcome_names_its_client_id() {
     assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
     assert_eq!(
         error.client_order_id(),
-        Some(fake.sent()[0].client_order_id.as_str())
+        fake.sent()[0].client_order_id.as_deref()
     );
+}
+
+#[tokio::test]
+async fn an_exchange_without_client_ids_gets_none() {
+    let nameless = || {
+        let mut fake = Fake::swap();
+        fake.rules.client_id = None;
+        fake
+    };
+    let order = OrderRequest::market("BTCUSDT", OrderSide::Buy, Amount::Base(d("1")));
+
+    let fake = nameless();
+    let ack = fake.place_order(&order).await.unwrap();
+    assert_eq!(ack.client_order_id, None);
+    assert_eq!(fake.sent()[0].client_order_id, None);
+
+    // An id that cannot be sent is an error, it is not left out.
+    let fake = nameless();
+    let named = order.clone().client_order_id("mine1");
+    let error = fake.place_order(&named).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert!(fake.sent().is_empty());
+
+    let fake = nameless().answering(vec![Answer::Fails(ErrorKind::OutcomeUnknown)]);
+    let error = fake.place_order(&order).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::OutcomeUnknown);
+    assert_eq!(error.client_order_id(), None);
+    assert_eq!(fake.sent().len(), 1);
 }
 
 #[tokio::test]
@@ -319,7 +369,7 @@ async fn an_entry_sets_the_leverage_first_and_carries_its_exits() {
         .unwrap();
     assert_eq!(
         fake.calls(),
-        ["ticker BTC/USDT:USDT", "leverage BTC/USDT:USDT 5", "order"]
+        ["best BTC/USDT:USDT", "leverage BTC/USDT:USDT 5", "order"]
     );
     let sent = fake.sent();
     assert_eq!(sent.len(), 1);
@@ -393,6 +443,62 @@ async fn a_named_trigger_price_the_exchange_lacks_is_refused() {
 }
 
 #[tokio::test]
+async fn an_order_carries_a_leverage_only_where_the_exchange_takes_one() {
+    let market = |leverage| {
+        let order = OrderRequest::market("BTCUSDT", OrderSide::Buy, Amount::Base(d("1")));
+        order.leverage(leverage)
+    };
+    let error = Fake::swap().prepare_order(&market(5)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert!(error.message().contains("set_leverage"), "{error}");
+    let error = Fake::spot().prepare_order(&market(5)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+
+    // The kind of the contract decides.
+    let mut fake = Fake::swap();
+    fake.rules.leverage = &[InstrumentKind::Inverse];
+    let error = fake.prepare_order(&market(5)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    fake.rules.leverage = &[InstrumentKind::Linear];
+    let order = fake.prepare_order(&market(5)).await.unwrap();
+    assert_eq!(order.leverage, Some(5));
+    let error = fake.prepare_order(&market(0)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+    let size = Amount::Base(d("1"));
+    let silent = OrderRequest::market("BTCUSDT", OrderSide::Buy, size);
+    assert_eq!(fake.prepare_order(&silent).await.unwrap().leverage, None);
+
+    let mut instrument = Instrument::clone(&*fake.instrument("BTCUSDT").await.unwrap());
+    instrument.max_leverage = Some(20);
+    let check = |leverage| {
+        let instrument = Arc::new(instrument.clone());
+        order::prepare("fake", &market(leverage), instrument, &fake.rules, None)
+    };
+    assert_eq!(check(20).unwrap().leverage, Some(20));
+    let error = check(21).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder);
+    assert!(error.message().contains("1 to 20"), "{error}");
+}
+
+#[tokio::test]
+async fn separate_exits_have_the_leverage_of_their_entry() {
+    let mut fake = Fake::without_attached_exits().answering(vec![
+        Answer::Filled("1"),
+        Answer::Filled("0"),
+        Answer::Filled("0"),
+    ]);
+    fake.rules.leverage = &[InstrumentKind::Linear];
+    let order = OrderRequest::market("BTCUSDT", OrderSide::Buy, Amount::Base(d("1")))
+        .take_profit(ExitTrigger::market(d("110")))
+        .stop_loss(ExitTrigger::market(d("90")))
+        .leverage(5);
+    fake.place_order(&order).await.unwrap();
+    let sent = fake.sent();
+    assert_eq!(sent.len(), 3);
+    assert!(sent.iter().all(|order| order.leverage == Some(5)));
+}
+
+#[tokio::test]
 async fn an_entry_on_a_hedged_account_names_its_side() {
     for (mode, side) in [
         (PositionMode::Hedge, Some(PositionSide::Short)),
@@ -431,7 +537,7 @@ async fn an_entry_works_without_a_setting_of_leverage() {
     fake.open_position(&entry(PositionSide::Short))
         .await
         .unwrap();
-    assert_eq!(fake.calls(), ["ticker BTC/USDT:USDT", "order"]);
+    assert_eq!(fake.calls(), ["best BTC/USDT:USDT", "order"]);
     assert_eq!(fake.sent()[0].quantity(), Some(d("1")));
     let old = old(fake).capabilities();
     assert_eq!(old.execute_fast_entry, CapabilityStatus::Supported);
@@ -454,7 +560,7 @@ async fn a_bad_entry_does_not_change_the_leverage() {
     }
     let calls = fake.calls();
     assert!(
-        calls.iter().all(|call| call.starts_with("ticker")),
+        calls.iter().all(|call| call.starts_with("best")),
         "{calls:?}"
     );
 }
@@ -538,6 +644,20 @@ async fn closing_covers_both_sides_and_the_largest_order() {
 
     let error = Exchange::close_position(&Fake::swap(), "BTCUSDT", None).await;
     assert_eq!(error.unwrap_err().kind(), ErrorKind::PositionNotFound);
+}
+
+#[tokio::test]
+async fn without_reduce_only_orders_nothing_is_sent_to_close_or_protect_a_position() {
+    let mut fake = Fake::without_attached_exits().position(PositionSide::Long, "2", false);
+    fake.rules.reduce_only = false;
+    let error = Exchange::close_position(&fake, "BTCUSDT", None).await;
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Unsupported);
+    // The entry has exits, which would be reduce-only orders after it.
+    let error = fake.open_position(&entry(PositionSide::Long)).await;
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Unsupported);
+    assert!(fake.sent().is_empty());
+    let capabilities = old(fake).capabilities();
+    assert_eq!(capabilities.close_position, CapabilityStatus::NotSupported);
 }
 
 #[tokio::test]
@@ -683,6 +803,32 @@ async fn the_older_connection_test_tries_the_key() {
         let mut fake = Fake::swap();
         fake.balances = balances;
         assert_eq!(old(fake).test_connection().await.is_ok(), works);
+    }
+}
+
+#[tokio::test]
+async fn an_exchange_without_a_clock_is_reached_all_the_same() {
+    let mut fake = Fake::spot();
+    assert_eq!(fake.ping().await.unwrap(), Some(1_700_000_000_123_456));
+    assert_eq!(*fake.loads.lock().unwrap(), 0);
+
+    fake.clock = false;
+    for _ in 0..2 {
+        assert_eq!(fake.ping().await.unwrap(), None);
+    }
+    // A list from memory would say nothing about the connection.
+    assert_eq!(*fake.loads.lock().unwrap(), 2);
+
+    let refused = ExchangeError::new(ErrorKind::Authentication, "fake", "no such key");
+    for (balances, works) in [(Ok(Balances::default()), true), (Err(refused), false)] {
+        let mut fake = Fake::spot();
+        (fake.clock, fake.balances) = (false, balances);
+        let trader = old(fake);
+        assert_eq!(trader.test_connection().await.is_ok(), works);
+        assert!(trader.get_server_time().await.is_err());
+        let calls = trader.capabilities();
+        assert_eq!(calls.get_server_time, CapabilityStatus::NotSupported);
+        assert_eq!(calls.test_connection, CapabilityStatus::Supported);
     }
 }
 

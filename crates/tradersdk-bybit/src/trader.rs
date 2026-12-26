@@ -43,6 +43,7 @@ const POSITION_MODE_IS_SET: &str = "110025";
 const LEVERAGE_IS_SET: &str = "110043";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -97,8 +98,8 @@ impl BybitTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 
@@ -351,7 +352,7 @@ impl Exchange for BybitTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 36),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 36)),
             ..OrderRules::BASIC
         }
     }

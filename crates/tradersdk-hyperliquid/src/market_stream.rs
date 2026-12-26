@@ -70,9 +70,17 @@ pub struct MarketStreamService {
 impl MarketStreamService {
     #[must_use]
     pub fn new(testnet: bool, market_type: MarketType) -> Self {
+        Self::with_config(ExchangeConfig::new(market_type).testnet(testnet))
+    }
+
+    /// The stream with these settings. Credentials are not needed. A clone of
+    /// the config of a trader shares its list of instruments.
+    #[must_use]
+    pub fn with_config(config: ExchangeConfig) -> Self {
+        let url = if config.testnet { WS_TEST } else { WS };
         Self {
-            config: ExchangeConfig::new(market_type).testnet(testnet),
-            url: if testnet { WS_TEST } else { WS }.to_owned(),
+            url: config.ws_url(url),
+            config,
             silence: SILENCE,
         }
     }
@@ -115,14 +123,10 @@ impl MarketStreamService {
     /// The exchange closes the connection, without a word, on a coin it does
     /// not have: only coins of its list are asked for.
     async fn coins(&self, symbols: &[String]) -> Result<Vec<String>> {
-        let book = HyperliquidTrader::with_config(self.config.clone())?
-            .instruments()
-            .await?;
+        let trader = HyperliquidTrader::with_config(self.config.clone())?;
         let mut coins = Vec::with_capacity(symbols.len());
         for symbol in symbols {
-            let instrument = book
-                .find(NAME, symbol.trim())
-                .map_err(anyhow::Error::from)?;
+            let instrument = trader.instrument(symbol).await?;
             if !coins.contains(&instrument.native) {
                 coins.push(instrument.native.clone());
             }

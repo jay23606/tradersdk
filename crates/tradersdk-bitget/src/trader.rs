@@ -31,6 +31,7 @@ const LEVERAGE_IS_SET: [&str; 2] = ["40814", "45054"];
 const NOTHING_TO_CANCEL: [&str; 2] = ["43004", "22001"];
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -94,8 +95,8 @@ impl BitgetTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 
@@ -728,7 +729,7 @@ impl Exchange for BitgetTrader {
             attached_exits: true,
             // Bitget names no shape, only that 50 characters are too many for
             // some endpoints.
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 36),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 36)),
             ..OrderRules::BASIC
         }
     }

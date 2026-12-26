@@ -49,7 +49,7 @@ fn default_symbol() -> String {
 pub struct TestResult {
     pub name: String,
     pub success: bool,
-    pub duration_ms: u64,
+    pub duration_us: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]

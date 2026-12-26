@@ -101,6 +101,19 @@ pub fn mount(server: &MockHttp, market: MarketType) {
     ] {
         serve(server, path, file);
     }
+    for (kind, coin, mark, index) in [
+        ("linear_swap", "/linear-swap-api", "49352.6", 49_380.1),
+        ("swap", "/swap-api", "49371.9", 49_379.4),
+    ] {
+        let candle = json!([{
+            "id": 1_798_126_680, "open": mark, "close": mark, "high": mark, "low": mark,
+            "amount": "0", "count": "0", "vol": "0", "trade_turnover": "0",
+        }]);
+        let path = format!("/index/market/history/{kind}_mark_price_kline");
+        server.on("GET", &path, ok(candle));
+        let row = json!([{"index_price": index, "index_ts": 1_798_126_685_000_i64}]);
+        server.on("GET", &format!("{coin}/v1/swap_index"), ok(row));
+    }
     server.on(
         "GET",
         "/v5/position/mode",

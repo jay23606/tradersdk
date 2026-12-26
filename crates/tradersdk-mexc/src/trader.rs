@@ -17,6 +17,7 @@ use crate::wire::*;
 use crate::{account, history};
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -88,8 +89,8 @@ impl MexcTrader {
 
     fn build(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 
@@ -210,7 +211,7 @@ impl MexcTrader {
         if let Some(price) = order.price {
             params.push(("price", num::plain(price)));
         }
-        params.push(("newClientOrderId", order.client_order_id.clone()));
+        params.push(("newClientOrderId", order.client_id().to_owned()));
 
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]

@@ -10,7 +10,9 @@
       "symbol": "name",
       "last": "marketStats.lastPrice",
       "base_vol": "marketStats.dailyVolumeBase",
-      "quote_vol": "marketStats.dailyVolume"
+      "quote_vol": "marketStats.dailyVolume",
+      "counted_twice": true,
+      "note": "the volume, and that of the candles, counts the buyer and the seller of every trade: twice the sum of the trades"
     }
   ]
 }

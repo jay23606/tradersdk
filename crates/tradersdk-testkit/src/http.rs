@@ -49,6 +49,17 @@ impl Request {
             .map(|(_, value)| value.as_str())
     }
 
+    /// A header that came more than once. Exchanges refuse such a request with
+    /// an error that does not name the reason.
+    fn repeated_header(&self) -> Option<&str> {
+        let mut names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        names
+            .windows(2)
+            .find(|pair| pair[0] == pair[1])
+            .map(|pair| pair[0])
+    }
+
     /// The JSON body, or null.
     pub fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or_default()
@@ -198,6 +209,9 @@ struct State {
 impl State {
     fn answer(&mut self, request: Request) -> Answer {
         self.requests.push(request.clone());
+        if let Some(name) = request.repeated_header() {
+            return Answer::text(400, format!("the header {name} came twice"));
+        }
         if let Some(fault) = self.faults.pop_front() {
             return fault;
         }
@@ -426,6 +440,16 @@ mod tests {
         let mut answer = String::new();
         stream.read_to_string(&mut answer).await.unwrap();
         answer
+    }
+
+    #[tokio::test]
+    async fn a_request_with_a_repeated_header_is_refused() {
+        let server = MockHttp::start().await;
+        server.on("GET", "/a", Answer::json(json!({})));
+        let twice = "GET /a HTTP/1.1\r\nX-Key: k\r\nHost: h\r\nx-key: k\r\n\r\n";
+        let answer = ask(&server, twice).await;
+        assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+        assert!(answer.ends_with("the header x-key came twice"), "{answer}");
     }
 
     #[tokio::test]

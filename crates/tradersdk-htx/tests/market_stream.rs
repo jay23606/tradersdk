@@ -215,14 +215,19 @@ async fn a_refused_new_start_of_a_book_connects_again() {
 async fn trades_are_in_coins_and_in_dollars_on_coin_contracts() {
     for (market, symbol, native, amount, wanted) in [
         (MarketType::Spot, SPOT, "btcusdt", 0.5, 0.5),
-        (MarketType::Swap, SWAP, "BTC-USDT", 50.0, 0.05),
-        (MarketType::Swap, INVERSE, "BTC-USD", 3.0, 300.0),
+        // Contracts of 0.001 coins and of 100 dollars, counted on both sides.
+        (MarketType::Swap, SWAP, "BTC-USDT", 50.0, 0.025),
+        (MarketType::Swap, INVERSE, "BTC-USD", 4.0, 200.0),
     ] {
         let (_server, ws, mut events) = stream(market, symbol, true).await;
         ws.until("subscribed", |ws| requests(ws, "sub") >= 2).await;
         ws.push(json!({
             "ch": format!("market.{native}.trade.detail"), "ts": 1_798_126_002_000_i64,
+            // A cancelled one comes in between and is no trade.
             "tick": {"data": [{
+                "id": 30, "tradeId": 30, "amount": 8, "price": 46999,
+                "direction": "cancel", "ts": 1_798_126_002_000_i64,
+            }, {
                 "id": 31, "tradeId": 31, "amount": amount, "price": 47000,
                 "direction": "sell", "ts": 1_798_126_002_000_i64,
             }]},
@@ -301,4 +306,18 @@ async fn a_break_of_the_trades_socket_starts_the_book_anew() {
     ws.push(update(100, 101, 0.1));
     ws.push(snapshot(101));
     assert_eq!(book(&mut events).await.kind, BookUpdateKind::Snapshot);
+}
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let server = tradersdk_testkit::MockHttp::start().await;
+    common::mount(&server, MarketType::Swap);
+    let socket = tradersdk_testkit::MockWs::start(|_| Vec::new()).await;
+    let config =
+        tradersdk_core::exchange::ExchangeConfig::new(tradersdk_core::exchange::MarketType::Swap)
+            .http_host(server.url())
+            .ws_host(socket.url());
+    let trader = tradersdk_htx::HtxTrader::with_config(config.clone()).unwrap();
+    let stream = tradersdk_htx::MarketStreamService::with_config(config);
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, SWAP).await;
 }

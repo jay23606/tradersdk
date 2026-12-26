@@ -1,7 +1,9 @@
 //! API request handlers.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{Json, State},
@@ -10,10 +12,18 @@ use axum::{
 };
 use tokio::sync::RwLock;
 
-use tradersdk_core::models::MarketType;
-use tradersdk_providers::{
-    create_trader, supported_exchanges, ExchangeCredentials, ExchangeTrader,
+use tradersdk_core::exchange::ExchangeConfig;
+use tradersdk_core::models::{
+    BookUpdateKind, LocalBook, MarketDataEvent, MarketDataSubscription, MarketType,
 };
+use tradersdk_core::{ExchangeResult, MarketDataStream};
+use tradersdk_providers::{
+    create_exchange, create_market_stream, create_trader, supported_exchanges, ExchangeCredentials,
+    ExchangeTrader,
+};
+
+use crate::config::Config;
+use crate::types::*;
 
 /// Builds the adapter a test runs against.
 pub type TraderFactory = Box<
@@ -22,8 +32,16 @@ pub type TraderFactory = Box<
         + Sync,
 >;
 
-use crate::config::Config;
-use crate::types::*;
+/// Opens what a stream test reads. Takes the exchange, its settings and a symbol
+/// in any spelling.
+pub type StreamFactory = Box<dyn Fn(String, ExchangeConfig, String) -> OpeningStream + Send + Sync>;
+
+/// A market stream, and the name of the symbol on the exchange.
+pub type OpeningStream =
+    Pin<Box<dyn Future<Output = ExchangeResult<(Arc<dyn MarketDataStream>, String)>> + Send>>;
+
+/// How long a test waits for the first trade or book of a stream.
+const STREAM_WAIT: Duration = Duration::from_secs(10);
 
 /// Adapter methods available for testing. Calls that change the state of an
 /// account (orders, leverage) do not belong here: a test must be safe to run on
@@ -40,7 +58,6 @@ pub const ADAPTER_METHODS: &[&str] = &[
     "test_market_order",
     "test_limit_order",
     "get_ticker",
-    "test_ws_ticker",
     "get_funding_rate_history",
     "get_open_interest_history",
 ];
@@ -50,6 +67,7 @@ pub struct AppState {
     pub config: RwLock<Config>,
     pub config_path: String,
     factory: TraderFactory,
+    streams: StreamFactory,
 }
 
 impl AppState {
@@ -63,7 +81,16 @@ impl AppState {
             config: RwLock::new(config),
             config_path,
             factory,
+            streams: Box::new(|exchange, config, symbol| {
+                Box::pin(open_stream(exchange, config, symbol))
+            }),
         }
+    }
+
+    /// Use another factory of market streams, for example one that returns a mock.
+    pub fn with_streams(mut self, streams: StreamFactory) -> Self {
+        self.streams = streams;
+        self
     }
 }
 
@@ -207,7 +234,14 @@ pub async fn test_exchange(
     let symbol = &request.symbol;
 
     for method in methods_to_test {
-        let result = run_test_method(&*trader, method, symbol, has_credentials, market_type).await;
+        let result = match method {
+            "test_ws_orderbook" | "test_ws_trades" => {
+                let config = ExchangeConfig::new(market_type).testnet(bot.testnet);
+                let stream = (state.streams)(bot.exchange.clone(), config, symbol.clone());
+                run_stream_test(stream, method).await
+            }
+            _ => run_test_method(&*trader, method, symbol, has_credentials, market_type).await,
+        };
         tests.push(result);
     }
 
@@ -224,6 +258,85 @@ pub async fn test_exchange(
     };
 
     (StatusCode::OK, Json(ApiResponse::success(response)))
+}
+
+/// The stream of an exchange by its name. A subscription takes the name of the
+/// symbol on the exchange, so it is looked up in the list of instruments.
+async fn open_stream(
+    exchange: String,
+    config: ExchangeConfig,
+    symbol: String,
+) -> ExchangeResult<(Arc<dyn MarketDataStream>, String)> {
+    let stream = create_market_stream(&exchange, config.clone())?;
+    let instrument = create_exchange(&exchange, config)?
+        .instrument(&symbol)
+        .await?;
+    Ok((stream, instrument.native.clone()))
+}
+
+/// Read the first trade or the first book of a market stream.
+async fn run_stream_test(stream: OpeningStream, method: &str) -> TestResult {
+    let start = Instant::now();
+    let answer = match stream.await {
+        Ok((stream, symbol)) => first_event(&*stream, &symbol, method == "test_ws_orderbook").await,
+        Err(error) => Err(error.into()),
+    };
+    let (result, error) = match answer {
+        Ok(event) => (Some(event), None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    TestResult {
+        name: method.to_string(),
+        success: error.is_none(),
+        duration_us: micros(start),
+        result,
+        error,
+    }
+}
+
+async fn first_event(
+    stream: &dyn MarketDataStream,
+    symbol: &str,
+    book: bool,
+) -> anyhow::Result<serde_json::Value> {
+    let subscription = MarketDataSubscription {
+        symbols: vec![symbol.to_owned()],
+        trades: !book,
+        book,
+        book_depth: None,
+    };
+    let (mut events, task) = stream.subscribe(subscription, 64).await?;
+    let read = async {
+        while let Some(event) = events.recv().await {
+            match event {
+                MarketDataEvent::Trade(trade) if !book => return Ok(serde_json::to_value(trade)?),
+                MarketDataEvent::Book(update) if update.kind == BookUpdateKind::Snapshot => {
+                    let (bid_levels, ask_levels) = (update.bids.len(), update.asks.len());
+                    let mut whole = LocalBook::new();
+                    whole.apply(&update)?;
+                    return Ok(serde_json::json!({
+                        "symbol": update.symbol,
+                        "best_bid": whole.best_bid(),
+                        "best_ask": whole.best_ask(),
+                        "bid_levels": bid_levels,
+                        "ask_levels": ask_levels,
+                    }));
+                }
+                _ => {}
+            }
+        }
+        anyhow::bail!("the stream ended, the exchange may not know {symbol}")
+    };
+    let answer = tokio::time::timeout(STREAM_WAIT, read).await;
+    task.abort();
+    answer.unwrap_or_else(|_| {
+        let what = if book { "book" } else { "trade" };
+        anyhow::bail!("no {what} of {symbol} in {} seconds", STREAM_WAIT.as_secs())
+    })
+}
+
+fn micros(start: Instant) -> u64 {
+    u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
 /// Run a single test method.
@@ -287,22 +400,6 @@ async fn run_test_method(
             ),
             Err(e) => (false, None, Some(e.to_string())),
         },
-        "test_ws_orderbook" => match trader.test_ws_orderbook(symbol, 10, 5000).await {
-            Ok(result) => (
-                true,
-                Some(serde_json::to_value(&result).unwrap_or_default()),
-                None,
-            ),
-            Err(e) => (false, None, Some(e.to_string())),
-        },
-        "test_ws_trades" => match trader.test_ws_trades(symbol, 5000).await {
-            Ok(result) => (
-                true,
-                Some(serde_json::to_value(&result).unwrap_or_default()),
-                None,
-            ),
-            Err(e) => (false, None, Some(e.to_string())),
-        },
         "test_market_order" => {
             if !has_credentials {
                 (false, None, Some("Requires API credentials".to_string()))
@@ -347,24 +444,6 @@ async fn run_test_method(
             ),
             Err(e) => (false, None, Some(e.to_string())),
         },
-        "test_ws_ticker" => {
-            if market_type == MarketType::Spot {
-                (
-                    false,
-                    None,
-                    Some("Only available for perpetual/swap markets".to_string()),
-                )
-            } else {
-                match trader.test_ws_ticker(symbol, 5000).await {
-                    Ok(result) => (
-                        true,
-                        Some(serde_json::to_value(&result).unwrap_or_default()),
-                        None,
-                    ),
-                    Err(e) => (false, None, Some(e.to_string())),
-                }
-            }
-        }
         "get_funding_rate_history" => {
             if market_type == MarketType::Spot {
                 (
@@ -404,12 +483,10 @@ async fn run_test_method(
         _ => (false, None, Some(format!("Unknown method: {}", method))),
     };
 
-    let duration_ms = start.elapsed().as_millis() as u64;
-
     TestResult {
         name: method.to_string(),
         success,
-        duration_ms,
+        duration_us: micros(start),
         result,
         error,
     }

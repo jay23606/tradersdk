@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-bitfinex"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Bitfinex exchange adapter for tradersdk"
 license = "MIT"

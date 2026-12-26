@@ -35,6 +35,7 @@ const MARGIN_MODE_IS_SET: &str = "-4046";
 const POSITION_MODE_IS_SET: &str = "-4059";
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -119,8 +120,8 @@ impl BinanceTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
             intervals: Arc::default(),
         })
     }
@@ -243,6 +244,13 @@ impl BinanceTrader {
         Ok(listed.copied().unwrap_or(FUNDING_HOURS) * HOUR_US)
     }
 
+    /// The best bid and ask of a contract.
+    async fn top_row(&self, instrument: &Instrument) -> ExchangeResult<TopRow> {
+        let params = Params::of(&instrument.native);
+        let path = "/fapi/v1/ticker/bookTicker";
+        self.api.get(Access::Public, path, 2, &params).await
+    }
+
     async fn mark_row(&self, instrument: &Instrument) -> ExchangeResult<MarkRow> {
         let params = Params::of(&instrument.native);
         let path = "/fapi/v1/premiumIndex";
@@ -300,7 +308,7 @@ impl BinanceTrader {
             None if order.reduce_only => params = params.set("reduceOnly", true),
             None => {}
         }
-        let id = &order.client_order_id;
+        let id = order.client_id();
         Ok(match (algo, spot) {
             (true, _) => (
                 ALGO_ORDER.to_owned(),
@@ -354,7 +362,7 @@ impl Exchange for BinanceTrader {
             spot_market_sell: MarketUnit::Either,
             reduce_only: swap,
             position_side: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 36),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 36)),
             ..OrderRules::BASIC
         }
     }
@@ -410,13 +418,22 @@ impl Exchange for BinanceTrader {
         let (day, contract) = match self.market_type() {
             MarketType::Spot => (day.await?, None),
             MarketType::Swap => {
-                let path = "/fapi/v1/ticker/bookTicker";
-                let top = self.api.get::<TopRow>(Access::Public, path, 2, &params);
+                let top = self.top_row(&instrument);
                 let (day, top, mark) = tokio::try_join!(day, top, self.mark_row(&instrument))?;
                 (day, Some((top, mark)))
             }
         };
         Ok(day.ticker(instrument.symbol.clone(), contract))
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        // The day of a spot pair has them.
+        if self.market_type() == MarketType::Spot {
+            return self.ticker(symbol).await;
+        }
+        let instrument = self.instrument(symbol).await?;
+        let top = self.top_row(&instrument).await?;
+        Ok(top.ticker(instrument.symbol.clone()))
     }
 
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {

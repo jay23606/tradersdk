@@ -23,6 +23,7 @@ const DEPTHS: [u32; 8] = [1, 5, 10, 20, 50, 100, 1_000, 10_000];
 const TRADES: u32 = 1_000;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -79,8 +80,8 @@ impl DeribitTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 
@@ -263,7 +264,7 @@ fn new_order(order: &PreparedOrder) -> ExchangeResult<(&'static str, Params)> {
         .text("instrument_name", &order.instrument.native)
         .number("amount", amount)
         .text("type", order_type_name(order.order_type)?)
-        .text("label", &order.client_order_id);
+        .text("label", order.client_id());
     if let Some(price) = order.price {
         params = params.number("price", price);
     }
@@ -370,7 +371,7 @@ impl Exchange for DeribitTrader {
             reduce_only: swap,
             position_side: false,
             attached_exits: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 64),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 64)),
             ..OrderRules::BASIC
         }
     }

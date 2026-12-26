@@ -54,8 +54,16 @@
           "buy": "buy",
           "sell": "sell"
         },
+        "counted_twice": true,
+        "only": {
+          "path": "direction",
+          "equals": [
+            "buy",
+            "sell"
+          ]
+        },
         "limit": 2000,
-        "note": "quantity is the base size; amount is contracts"
+        "note": "quantity is the base size, amount is contracts; both count the buyer and the seller. Rows with the direction cancel are no trades"
       },
       "book": {
         "url": "https://api.hbdm.com/linear-swap-ex/market/depth?contract_code={symbol}&type=step0",

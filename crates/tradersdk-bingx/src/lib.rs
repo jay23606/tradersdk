@@ -11,8 +11,9 @@
 //!   returns them in lowercase. Spot keeps them as they are.
 //! - Only market and limit orders are found by their client id. When the answer
 //!   to a trigger order is lost, look for it among the open orders.
-//! - Spot candles of a day and a week go back about 380 and 2,500 days. Shorter
-//!   ones come from an archive that begins in 2024 or 2025, by interval.
+//! - Spot candles of 6 and 12 hours go back 360 days, those of a day and a week
+//!   about 380 and 2,500 days. Shorter ones come from an archive that begins in
+//!   2024 or 2025, by interval.
 
 mod account;
 mod api;

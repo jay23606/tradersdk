@@ -55,14 +55,26 @@ async fn a_contract_ticker_is_in_coins() {
     assert_eq!(ticker.bid, Some(d("48228.3")));
     assert_eq!(ticker.volume_24h, Some(d("64815")));
     assert_eq!(ticker.turnover_24h, Some(d("3059110447")));
+    // The exchange gives the change of the day: 1194.6.
+    assert_eq!(ticker.open_24h, Some(d("47027.9")));
     let interest = gate.open_interest(SWAP).await.unwrap();
-    // 867400186 contracts of 0.0001 BTC.
-    assert_eq!(interest.quantity, d("86740.0186"));
+    // 867400186 contracts of 0.0001 BTC, the longs and the shorts together.
+    assert_eq!(interest.quantity, d("43370.0093"));
     let funding = gate.funding_rate(SWAP).await;
     assert!(
         funding.is_err(),
         "the contract has to be asked: {funding:?}"
     );
+}
+
+#[tokio::test]
+async fn an_inverse_ticker_is_in_dollars_and_counts_a_trade_once() {
+    let (server, gate) = gate(MarketType::Swap).await;
+    serve(&server, "/futures/btc/tickers", "ticker_btc");
+    let ticker = gate.ticker(INVERSE).await.unwrap();
+    // The exchange counts the buyer and the seller: 7444082.
+    assert_eq!(ticker.volume_24h, Some(d("3722041")));
+    assert_eq!(ticker.turnover_24h, None);
 }
 
 #[tokio::test]
@@ -122,7 +134,8 @@ async fn trades_are_read_oldest_first() {
     assert_eq!(last.ts_us, 1_798_106_384_526_603);
 }
 
-/// Candles of every hour that is asked for, at most 1000 at a time.
+/// Candles of every hour that is asked for, at most 1000 at a time. A contract's
+/// candle that opens at `to` comes without its trades, as from Gate.
 fn serve_candles(server: &MockHttp, rest: &str, spot: bool) {
     server.on_fn("GET", &path(rest), move |request| {
         let (from, to) = (number(request, "from"), number(request, "to"));
@@ -131,6 +144,8 @@ fn serve_candles(server: &MockHttp, rest: &str, spot: bool) {
             .step_by(HOUR as usize)
             .map(|t| match spot {
                 true => json!([t.to_string(), "200", "11", "12", "9", "10", "20", "true"]),
+                false if t == to => json!({"t": t, "v": 0, "o": "10", "h": "10", "l": "10",
+                    "c": "10", "sum": "0"}),
                 false => json!({"t": t, "v": 300, "o": "10", "h": "12", "l": "9", "c": "11",
                     "sum": "3.3"}),
             })
@@ -159,7 +174,7 @@ async fn candles_go_past_a_page_and_are_in_coins() {
             .windows(2)
             .all(|two| two[1].open_us - two[0].open_us == HOUR_US));
         assert_eq!((candles[0].open, candles[0].close), (d("10"), d("11")));
-        assert_eq!(candles[0].volume, d(volume));
+        assert!(candles.iter().all(|candle| candle.volume == d(volume)));
         assert_eq!(server.requests_to("GET", &path(rest)).len(), 3);
 
         let newest = gate.candles(symbol, Interval::H1, None, 10).await.unwrap();
@@ -190,8 +205,9 @@ async fn open_interest_of_the_past_is_read_forward() {
     assert_eq!(newest.len(), 10);
     assert!(newest.iter().all(|row| row.ts_us.is_some()));
     assert!(newest[9].ts_us > Some((now() - 2 * HOUR) * 1_000_000));
-    assert_eq!(newest[0].quantity, d("2"));
-    assert_eq!(newest[0].value, Some(d("96000.5")));
+    // Here too the longs and the shorts are counted together.
+    assert_eq!(newest[0].quantity, d("1"));
+    assert_eq!(newest[0].value, Some(d("48000.25")));
 
     let since = (now() - 1_500 * HOUR) * 1_000_000;
     let found = gate
@@ -324,4 +340,18 @@ async fn spot_has_no_calls_of_contracts() {
         assert_eq!(error.kind(), ErrorKind::Unsupported);
     }
     assert_eq!(server.requests().len(), before);
+}
+
+#[tokio::test]
+async fn a_stream_and_a_trader_of_one_config_load_the_list_once() {
+    let server = tradersdk_testkit::MockHttp::start().await;
+    common::mount(&server, MarketType::Swap);
+    let socket = tradersdk_testkit::MockWs::start(|_| Vec::new()).await;
+    let config =
+        tradersdk_core::exchange::ExchangeConfig::new(tradersdk_core::exchange::MarketType::Swap)
+            .http_host(server.url())
+            .ws_host(socket.url());
+    let trader = tradersdk_gate::GateTrader::with_config(config.clone()).unwrap();
+    let stream = tradersdk_gate::MarketStreamService::with_config(config);
+    tradersdk_testkit::shares_instruments(&server, &socket, &trader, &stream, SWAP).await;
 }

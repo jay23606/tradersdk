@@ -43,28 +43,27 @@ fn now_us() -> i64 {
 fn candle_name(interval: Interval) -> &'static str {
     match interval {
         Interval::M1 => "1min",
+        Interval::M3 => "3min",
         Interval::M5 => "5min",
         Interval::M15 => "15min",
         Interval::M30 => "30min",
         Interval::H1 => "60min",
+        Interval::H2 => "2hour",
         Interval::H4 => "4hour",
+        Interval::H6 => "6hour",
+        Interval::H12 => "12hour",
         Interval::D1 => "1day",
         Interval::W1 => "1week",
     }
 }
 
-/// Start of the first candle that opens at a moment or after it, in seconds.
-fn first_candle(since_us: i64, interval: Interval) -> i64 {
-    let since = (since_us.max(0) + 999_999) / 1_000_000;
-    let step = interval.to_seconds() as i64;
-    // The days of HTX start at midnight in Hong Kong, which is 16:00 UTC, and
-    // its weeks on Sunday at that hour.
-    let offset = match interval {
-        Interval::D1 => 16 * 3_600,
-        Interval::W1 => 3 * 86_400 + 16 * 3_600,
-        _ => 0,
-    };
-    since + (offset - since).rem_euclid(step)
+/// Where the candles of an instrument are, and the name of its parameter.
+fn candle_path(instrument: &Instrument) -> (&'static str, &'static str) {
+    match Venue::of(instrument) {
+        Venue::Spot => ("/market/history/kline", "symbol"),
+        Venue::Linear => ("/linear-swap-ex/market/history/kline", "contract_code"),
+        Venue::Inverse => ("/swap-ex/market/history/kline", "contract_code"),
+    }
 }
 
 /// How a list is turned page by page.
@@ -131,6 +130,26 @@ impl HtxTrader {
         }
     }
 
+    /// The last 24 hours as one candle, exact to five minutes. HTX has a candle
+    /// for every five minutes, with trades or without.
+    pub(crate) async fn last_day(&self, instrument: &Instrument) -> ExchangeResult<Option<Candle>> {
+        let (path, key) = candle_path(instrument);
+        let params = [
+            (key, instrument.native.clone()),
+            ("period", candle_name(Interval::M5).to_owned()),
+            // A day, and the five minutes that are still running.
+            ("size", "289".to_owned()),
+        ];
+        let answer: Data<Vec<KlineRow>> = self.api().get(Access::Public, path, &params).await?;
+        let mut candles: Vec<Candle> = answer
+            .data
+            .iter()
+            .map(|row| row.candle(instrument))
+            .collect();
+        candles.sort_by_key(|candle| candle.open_us);
+        Ok(Candle::join(&candles))
+    }
+
     pub(crate) async fn read_candles(
         &self,
         instrument: &Instrument,
@@ -141,11 +160,7 @@ impl HtxTrader {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let (path, key) = match Venue::of(instrument) {
-            Venue::Spot => ("/market/history/kline", "symbol"),
-            Venue::Linear => ("/linear-swap-ex/market/history/kline", "contract_code"),
-            Venue::Inverse => ("/swap-ex/market/history/kline", "contract_code"),
-        };
+        let (path, key) = candle_path(instrument);
         let scope = vec![
             (key, instrument.native.clone()),
             ("period", candle_name(interval).to_string()),
@@ -165,19 +180,18 @@ impl HtxTrader {
                 ExchangeResult::Ok(candles)
             }
         };
-        let limit = limit as usize;
 
         // Spot has no way to ask for a time, only for the newest candles.
         if Venue::of(instrument) == Venue::Spot {
             let size = match since_us {
-                Some(_) => CANDLES as usize,
-                None => limit.min(CANDLES as usize),
+                Some(_) => CANDLES,
+                None => limit.min(CANDLES),
             };
+            let limit = limit as usize;
             let mut found = read(vec![("size", size.to_string())]).await?;
             match since_us {
                 Some(since) => {
-                    let first = first_candle(since, interval) * 1_000_000;
-                    found.retain(|candle| candle.open_us >= first);
+                    found.retain(|candle| candle.open_us >= since);
                     found.truncate(limit);
                 }
                 None => found
@@ -187,38 +201,34 @@ impl HtxTrader {
             return Ok(found);
         }
 
-        let step = interval.to_seconds() as i64;
-        let now = now_us() / 1_000_000;
-        let span = |wanted: usize| step * (wanted.min(CANDLES as usize) as i64 - 1);
-        let mut found: Vec<Candle> = Vec::new();
-        let Some(since) = since_us else {
-            let mut to = now;
-            while found.len() < limit {
-                let from = to - span(limit - found.len()).max(step - 1);
-                let mut page =
-                    read(vec![("from", from.to_string()), ("to", to.to_string())]).await?;
-                page.retain(|candle| (from..=to).contains(&(candle.open_us / 1_000_000)));
-                // Nothing left in this period: there is nothing older.
-                if page.is_empty() {
-                    break;
+        let since_us = since_us.map(|since| since.max(FIRST_CONTRACTS_US));
+        candles_from(
+            interval,
+            since_us,
+            limit,
+            CANDLES,
+            // One more comes when a window begins inside a candle, and HTX refuses
+            // a time with more than it gives.
+            CANDLES - 1,
+            |window, count| {
+                let page = read(match window {
+                    Some(Window { start_us, end_us }) => vec![
+                        ("from", (start_us / 1_000_000).to_string()),
+                        ("to", (end_us / 1_000_000).to_string()),
+                    ],
+                    None => vec![("size", count.to_string())],
+                });
+                async move {
+                    let mut page = page.await?;
+                    // The candle in which the window begins comes too.
+                    if let Some(Window { start_us, end_us }) = window {
+                        page.retain(|candle| (start_us..=end_us).contains(&candle.open_us));
+                    }
+                    Ok(page)
                 }
-                page.append(&mut found);
-                found = page;
-                to = from - 1;
-            }
-            found.drain(..found.len().saturating_sub(limit));
-            return Ok(found);
-        };
-        let mut from = first_candle(since.max(FIRST_CONTRACTS_US), interval);
-        while found.len() < limit && from <= now {
-            let to = from + span(limit - found.len());
-            let mut page = read(vec![("from", from.to_string()), ("to", to.to_string())]).await?;
-            page.retain(|candle| (from..=to).contains(&(candle.open_us / 1_000_000)));
-            found.append(&mut page);
-            from = to + step;
-        }
-        found.truncate(limit);
-        Ok(found)
+            },
+        )
+        .await
     }
 
     pub(crate) async fn read_funding(
@@ -326,13 +336,15 @@ impl HtxTrader {
         since_us: Option<i64>,
         limit: u32,
     ) -> ExchangeResult<Vec<OpenInterest>> {
+        let inverse = Venue::of(instrument) == Venue::Inverse;
         let period = match interval {
             Interval::H1 => "60min",
+            Interval::H2 if !inverse => "2hour",
             Interval::H4 => "4hour",
+            Interval::H12 => "12hour",
             Interval::D1 => "1day",
             _ => return Err(self.unsupported(&format!("open interest every {interval:?}"))),
         };
-        let inverse = Venue::of(instrument) == Venue::Inverse;
         // 1 counts contracts, 2 counts coins.
         let (path, amount_type) = match inverse {
             true => ("/swap-api/v1/swap_his_open_interest", "1"),

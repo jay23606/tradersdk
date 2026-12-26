@@ -10,7 +10,8 @@
       "symbol": "symbol",
       "last": "24h_close",
       "base_vol": "24h_volume",
-      "quote_vol": "24h_amount"
+      "quote_vol": "24h_amount",
+      "note": "the volume of WOO X's own orders, about 40 to 200 times smaller than that of its trades and candles, which hold the liquidity it takes from other venues"
     }
   ]
 }

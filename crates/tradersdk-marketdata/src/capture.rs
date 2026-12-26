@@ -233,6 +233,9 @@ pub struct TradesSpec {
     /// opposite sides.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub both_sides: bool,
+    /// The size of a row counts the buyer and the seller. It is halved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub counted_twice: bool,
     /// The rows to read when the answer also holds others, for example a maker row next to each taker row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only: Option<RowMatch>,
@@ -803,6 +806,9 @@ fn trade_of(spec: &TradesSpec, sizing: Sizing, key: Option<&str>, row: &Value) -
         };
         size = size.abs();
     }
+    if spec.counted_twice {
+        size /= 2.0;
+    }
     let id = match spec.id.as_deref() {
         Some("$key") => key.unwrap_or("").to_owned(),
         Some(p) => cpath(row, p).and_then(as_symbol).unwrap_or_default(),
@@ -1234,6 +1240,20 @@ mod tests {
         assert_eq!(t[0].id, "101");
         assert_eq!(t[0].side, Side::Buy);
         assert_eq!(t.last().unwrap().ts_us, 1_700_000_000_300_000);
+    }
+
+    /// HTX counts a contract trade for its buyer and its seller, and lists cancelled orders between the trades.
+    #[test]
+    fn htx_contract_trades_count_once_and_leave_out_cancels() {
+        let trades = builtin_swap("htx", "hbdm.com").trades.unwrap();
+        let body = br#"{"status":"ok","data":[{"id":9,"ts":1700000000300,"data":[
+            {"id":93,"price":50000.5,"amount":4,"quantity":0.004,"direction":"cancel","ts":1700000000300},
+            {"id":92,"price":50000.0,"amount":2,"quantity":0.002,"direction":"sell","ts":1700000000200},
+            {"id":91,"price":50000.0,"amount":6,"quantity":0.006,"direction":"buy","ts":1700000000100}]}]}"#;
+        let (t, skipped) = parse_trades(&trades, "BTC-USDT", body).unwrap();
+        assert_eq!(skipped, 0, "a cancel is left out, not unreadable");
+        let got: Vec<_> = t.iter().map(|x| (x.size, x.side)).collect();
+        assert_eq!(got, [(0.003, Side::Buy), (0.001, Side::Sell)]);
     }
 
     #[test]

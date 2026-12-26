@@ -1,0 +1,20 @@
+[
+ {
+  "id": "7607c348-7c7c-45fe-acdd-3e5d81ebed00",
+  "price": "48374.22",
+  "qty": "0.000002",
+  "quoteQty": "0.09674844",
+  "time": 1798144137825,
+  "isBuyerMaker": true,
+  "isBestMatch": true
+ },
+ {
+  "id": "95b56da2-5cdb-4377-b653-cd9887d1f206",
+  "price": "48374.23",
+  "qty": "0.017003",
+  "quoteQty": "822.50703269",
+  "time": 1798144134324,
+  "isBuyerMaker": false,
+  "isBestMatch": true
+ }
+]

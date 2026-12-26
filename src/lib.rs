@@ -3,7 +3,7 @@
 //! This library provides a unified interface for trading across multiple
 //! cryptocurrency exchanges with support for:
 //!
-//! - Modular exchange crates (19 exchanges via tradersdk-providers)
+//! - Modular exchange crates (24 exchanges via tradersdk-providers)
 //! - REST and WebSocket APIs
 //! - Market and limit orders
 //! - Position management
@@ -183,7 +183,9 @@ pub mod prelude {
 }
 
 // Re-export main types at crate root
-pub use exchanges::{create_exchange, create_trader, ExchangeCredentials, ExchangeTrader};
+pub use exchanges::{
+    create_exchange, create_market_stream, create_trader, ExchangeCredentials, ExchangeTrader,
+};
 pub use models::{
     AccountBalance, MarketType, OrderInfo, OrderResult, OrderSide, OrderStatus, OrderType,
     Orderbook, TickerInfo,

@@ -1,6 +1,8 @@
 //! The client against a local server that answers from a list.
 
 use super::*;
+use flate2::{write::GzEncoder, Compression};
+use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -9,6 +11,8 @@ use tokio::net::{TcpListener, TcpStream};
 #[derive(Clone, Copy)]
 enum Answer {
     Reply(u16, &'static str, &'static str),
+    /// Send the body packed, when the client takes gzip.
+    Packed(&'static str),
     /// Read the request and close the connection.
     Drop,
     /// Read the request and say nothing.
@@ -38,6 +42,7 @@ impl Server {
                 if request.starts_with("OPTIONS") {
                     continue;
                 }
+                let gzip = request.contains("accept-encoding: gzip");
                 let number = {
                     let mut seen = lock(&seen);
                     seen.push(request);
@@ -52,6 +57,18 @@ impl Server {
                             "HTTP/1.1 {status} X\r\nconnection: close\r\ncontent-length: {length}\r\n{headers}\r\n{body}"
                         );
                         let _ = stream.write_all(reply.as_bytes()).await;
+                    }
+                    Answer::Packed(body) => {
+                        assert!(gzip, "the client takes no gzip");
+                        let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+                        packed.write_all(body.as_bytes()).unwrap();
+                        let packed = packed.finish().unwrap();
+                        let length = packed.len();
+                        let head = format!(
+                            "HTTP/1.1 200 X\r\nconnection: close\r\ncontent-encoding: gzip\r\ncontent-length: {length}\r\n\r\n"
+                        );
+                        let _ = stream.write_all(head.as_bytes()).await;
+                        let _ = stream.write_all(&packed).await;
                     }
                 }
             }
@@ -114,6 +131,33 @@ async fn call(client: &HttpClient, mode: Mode, server: &Server) -> ExchangeResul
 const OK: Answer = Answer::Reply(200, "", "\"done\"");
 
 #[tokio::test]
+async fn a_header_is_sent_once() {
+    let server = Server::start(&[OK]).await;
+    let _: String = client()
+        .send(
+            Mode::Write,
+            || {
+                Ok(ApiRequest::new(Method::Post, server.url.as_str())
+                    .json("{}")
+                    .header("X-Time", "1")
+                    .header("content-type", "text/plain")
+                    .header("X-Time", "2"))
+            },
+            |reply| reply.json(),
+        )
+        .await
+        .unwrap();
+    let request = server.requests()[0].to_lowercase();
+    let values = |name: &str| -> Vec<String> {
+        let lines = request.lines().filter_map(|line| line.split_once(": "));
+        let named = lines.filter(|(key, _)| *key == name);
+        named.map(|(_, value)| value.to_string()).collect()
+    };
+    assert_eq!(values("content-type"), ["text/plain"]);
+    assert_eq!(values("x-time"), ["2"]);
+}
+
+#[tokio::test]
 async fn a_read_is_repeated_and_signed_again() {
     let server = Server::start(&[Answer::Reply(502, "", ""), Answer::Drop, OK]).await;
     let built = AtomicUsize::new(0);
@@ -145,6 +189,13 @@ async fn a_read_is_repeated_and_signed_again() {
             "GET /t?ts=2 HTTP/1.1"
         ]
     );
+}
+
+#[tokio::test]
+async fn a_packed_answer_is_unpacked() {
+    let server = Server::start(&[Answer::Packed("\"done\"")]).await;
+    let answer = call(&client(), Mode::Read, &server).await.unwrap();
+    assert_eq!(answer, "done");
 }
 
 #[tokio::test]
@@ -281,7 +332,7 @@ async fn a_limit_of_the_account_stops_only_its_client() {
     let decode = |_: &Reply| -> ExchangeResult<()> {
         Err(ExchangeError::rate_limited(
             "test",
-            Some(Duration::from_secs(9)),
+            Some(Duration::from_secs(30)),
         ))
     };
     let build = || Ok(ApiRequest::new(Method::Get, &server.url));
@@ -345,21 +396,41 @@ fn requests_and_answers_print_no_secrets() {
 }
 
 #[test]
-fn the_bucket_refills_with_time() {
+fn a_request_waits_until_enough_of_the_limit_is_free() {
     let mut host = HostState::default();
     let limit = Some(RateLimit::per_second(10));
     let start = Instant::now();
-    let later = start + Duration::from_millis(501);
+    let ms = Duration::from_millis;
     let read = Mode::Read;
-    assert_eq!(host.take(start, read, limit, 8), None);
-    assert_eq!(host.take(start, read, limit, 2), None);
-    let wait = host.take(start, read, limit, 5).unwrap();
-    assert!((wait.as_secs_f64() - 0.5).abs() < 1e-6);
-    assert_eq!(host.take(later, read, limit, 5), None);
-    // A request heavier than the whole limit waits for a full bucket, not forever.
-    let wait = host.take(later, read, limit, 50).unwrap();
-    assert!(wait <= Duration::from_secs(1));
+    assert_eq!(host.take(start, read, limit, 4), None);
+    assert_eq!(host.take(start + ms(300), read, limit, 6), None);
+    assert_eq!(host.take(start + ms(500), read, limit, 4), Some(ms(500)));
+    assert_eq!(host.take(start + ms(500), read, limit, 5), Some(ms(800)));
+    assert_eq!(host.take(start + ms(1000), read, limit, 4), None);
+    // A request heavier than the whole limit waits for all of it, not forever.
+    let wait = host.take(start + ms(1000), read, limit, 50);
+    assert_eq!(wait, Some(ms(1000)));
+    assert_eq!(host.take(start + ms(2000), read, limit, 50), None);
     assert_eq!(host.take(start, read, None, 1), None);
+}
+
+#[test]
+fn no_period_has_more_than_the_limit() {
+    let mut host = HostState::default();
+    let limit = RateLimit::per_minute(90);
+    let start = Instant::now();
+    let mut sent: Vec<u64> = Vec::new();
+    for ms in (0..300_000).step_by(100) {
+        let now = start + Duration::from_millis(ms);
+        while host.take(now, Mode::Read, Some(limit), 3).is_none() {
+            sent.push(ms);
+        }
+    }
+    for from in &sent {
+        let in_period = sent.iter().filter(|at| (*from..from + 60_000).contains(at));
+        assert!(in_period.count() <= 30, "from {from} ms");
+    }
+    assert_eq!(sent.len(), 150);
 }
 
 #[test]
@@ -370,13 +441,14 @@ fn a_write_goes_ahead_of_the_reads() {
     assert_eq!(host.take(start, Mode::Read, limit, 10), None);
     assert!(host.take(start, Mode::Read, limit, 1).is_some());
     // It borrows one more budget, and the next read waits until it is repaid.
+    let later = start + Duration::from_millis(400);
     for _ in 0..10 {
-        assert_eq!(host.take(start, Mode::Write, limit, 1), None);
+        assert_eq!(host.take(later, Mode::Write, limit, 1), None);
     }
-    let wait = host.take(start, Mode::Write, limit, 1).unwrap();
-    assert!((wait.as_secs_f64() - 0.1).abs() < 1e-6);
-    let wait = host.take(start, Mode::Read, limit, 1).unwrap();
-    assert!((wait.as_secs_f64() - 1.1).abs() < 1e-6);
+    let wait = host.take(later, Mode::Write, limit, 1);
+    assert_eq!(wait, Some(Duration::from_millis(600)));
+    let wait = host.take(later, Mode::Read, limit, 1);
+    assert_eq!(wait, Some(Duration::from_secs(1)));
 }
 
 #[test]

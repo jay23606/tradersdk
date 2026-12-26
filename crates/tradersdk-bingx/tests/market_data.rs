@@ -74,6 +74,15 @@ async fn a_coin_ticker_states_its_value_in_dollars() {
     // 174298 contracts of 100 dollars.
     assert_eq!(ticker.volume_24h, Some(d("17429800")));
     assert_eq!(ticker.turnover_24h, ticker.volume_24h);
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("48392.7")), Some(d("48413.9")))
+    );
+    let ticker = bingx.ticker(SWAP).await.unwrap();
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("48464.4")), Some(d("48488.1")))
+    );
 }
 
 /// Issue 57: the spot book gives the asks highest first.
@@ -310,6 +319,34 @@ async fn older_spot_candles_come_from_the_archive() {
     assert_eq!(candles[0].open_us, archived * 1_000);
     for pair in candles.windows(2) {
         assert_eq!(pair[1].open_us - pair[0].open_us, HOUR_MS * 1_000);
+    }
+}
+
+/// The archive opens these at other hours, so it would add a second grid.
+#[tokio::test]
+async fn long_spot_candles_leave_the_archive_alone() {
+    let (server, bingx) = bingx(MarketType::Spot).await;
+    let path = "/openApi/spot/v2/market/kline";
+    let now = bingx.server_time_us().await.unwrap() / 1_000;
+    for (interval, hours) in [
+        (Interval::H6, 6),
+        (Interval::H12, 12),
+        (Interval::D1, 24),
+        (Interval::W1, 168),
+    ] {
+        let step = hours * HOUR_MS;
+        let last = now / step * step;
+        server.on_fn("GET", path, move |request: &Request| {
+            assert_eq!(request.field("timeZone").as_deref(), Some("0"));
+            let (start, end) = (number(request, "startTime"), number(request, "endTime"));
+            let opens = (0..20).map(|n| last - n * step);
+            spot_rows(opens.filter(|open| (start..=end).contains(open)).collect())
+        });
+        let since = (last - 50 * step) * 1_000;
+        let candles = bingx.candles(SPOT, interval, Some(since), 100).await;
+        let opens: Vec<i64> = candles.unwrap().iter().map(|c| c.open_us).collect();
+        let expected: Vec<i64> = (0..20).rev().map(|n| (last - n * step) * 1_000).collect();
+        assert_eq!(opens, expected, "{interval:?}");
     }
 }
 

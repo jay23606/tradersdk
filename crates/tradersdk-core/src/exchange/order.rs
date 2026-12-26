@@ -109,8 +109,14 @@ pub struct OrderRequest {
     pub take_profit: Option<ExitTrigger>,
     /// Stop loss of the new position.
     pub stop_loss: Option<ExitTrigger>,
-    /// Your id of the order. Without one the crate makes it.
+    /// Your id of the order. Without one the crate makes it, where the exchange
+    /// takes one ([`OrderRules::client_id`]).
     pub client_order_id: Option<String>,
+    /// Leverage of this order, where the exchange takes one with it
+    /// ([`OrderRules::leverage`]). `None` leaves what
+    /// [`set_leverage`](super::Exchange::set_leverage) has set.
+    #[serde(default)]
+    pub leverage: Option<u32>,
 }
 
 impl OrderRequest {
@@ -135,6 +141,7 @@ impl OrderRequest {
             take_profit: None,
             stop_loss: None,
             client_order_id: None,
+            leverage: None,
         }
     }
 
@@ -214,6 +221,12 @@ impl OrderRequest {
     /// Set your id of the order.
     pub fn client_order_id(mut self, id: impl Into<String>) -> Self {
         self.client_order_id = Some(id.into());
+        self
+    }
+
+    /// Set the leverage of this order.
+    pub fn leverage(mut self, leverage: u32) -> Self {
+        self.leverage = Some(leverage);
         self
     }
 }
@@ -376,8 +389,14 @@ pub struct OrderRules {
     pub position_side: bool,
     /// Whether an order can carry its take profit and stop loss.
     pub attached_exits: bool,
-    /// Client ids.
-    pub client_id: ClientIdRule,
+    /// Client ids. `None` when an order of the exchange has no field for one.
+    /// An order that names one is then refused, and an order whose answer is
+    /// lost has no id to ask for.
+    pub client_id: Option<ClientIdRule>,
+    /// Contracts whose orders carry their leverage. Elsewhere it is a setting
+    /// of the contract or of the account, and an order that names one is
+    /// refused.
+    pub leverage: &'static [InstrumentKind],
 }
 
 impl OrderRules {
@@ -396,7 +415,8 @@ impl OrderRules {
         reduce_only: true,
         position_side: true,
         attached_exits: false,
-        client_id: ClientIdRule::new(ClientIdFormat::Alphanumeric, 32),
+        client_id: Some(ClientIdRule::new(ClientIdFormat::Alphanumeric, 32)),
+        leverage: &[],
     };
 
     /// Whether an order type is accepted.
@@ -443,11 +463,20 @@ pub struct PreparedOrder {
     pub take_profit: Option<PreparedExit>,
     /// Stop loss to attach.
     pub stop_loss: Option<PreparedExit>,
-    /// Client id to send.
-    pub client_order_id: String,
+    /// Client id to send. It is there exactly when [`OrderRules::client_id`] is.
+    pub client_order_id: Option<String>,
+    /// Leverage the caller named for this order. Only where
+    /// [`OrderRules::leverage`] has the kind of the instrument.
+    pub leverage: Option<u32>,
 }
 
 impl PreparedOrder {
+    /// The client id as text, for an adapter whose rules have client ids. Empty
+    /// without one.
+    pub fn client_id(&self) -> &str {
+        self.client_order_id.as_deref().unwrap_or_default()
+    }
+
     /// Size in coins. `None` when the order is given in the quote currency.
     pub fn quantity(&self) -> Option<Decimal> {
         match self.amount {
@@ -509,8 +538,8 @@ pub enum ExitLeg {
 pub struct OrderAck {
     /// Id of the exchange.
     pub order_id: String,
-    /// Id of the client, as it was sent.
-    pub client_order_id: String,
+    /// Id of the client, as it was sent. `None` when the exchange takes none.
+    pub client_order_id: Option<String>,
     /// Unified symbol.
     pub symbol: String,
     /// Side.
@@ -718,6 +747,26 @@ pub(super) fn prepare(
         )));
     }
 
+    // Leverage.
+    if let Some(leverage) = request.leverage {
+        if !is_swap {
+            return Err(invalid("a spot order has no leverage".into()));
+        }
+        if !rules.leverage.contains(&instrument.kind) {
+            return Err(unsupported(
+                "a leverage in the order, see set_leverage".into(),
+            ));
+        }
+        if leverage == 0 {
+            return Err(invalid("a leverage of 0 is not possible".into()));
+        }
+        if let Some(most) = instrument.max_leverage.filter(|most| leverage > *most) {
+            return Err(invalid(format!(
+                "a leverage of {leverage} is not possible: {symbol} takes 1 to {most}"
+            )));
+        }
+    }
+
     // Prices.
     let positive = |name: &str, price: Decimal| {
         if price > Decimal::ZERO {
@@ -895,9 +944,11 @@ pub(super) fn prepare(
         }
     }
 
-    let client_order_id = match &request.client_order_id {
-        Some(id) => rules.client_id.accept(id).map_err(invalid)?,
-        None => rules.client_id.generate(),
+    let client_order_id = match (&rules.client_id, &request.client_order_id) {
+        (Some(rule), Some(id)) => Some(rule.accept(id).map_err(invalid)?),
+        (Some(rule), None) => Some(rule.generate()),
+        (None, Some(_)) => return Err(unsupported("client order ids".into())),
+        (None, None) => None,
     };
     Ok(PreparedOrder {
         side: request.side,
@@ -912,6 +963,7 @@ pub(super) fn prepare(
         take_profit,
         stop_loss,
         client_order_id,
+        leverage: request.leverage,
         instrument,
     })
 }
@@ -934,6 +986,7 @@ pub(super) fn exit_request(
         trigger_by: Some(exit.trigger_by),
         reduce_only: true,
         position_side: entry.position_side,
+        leverage: entry.leverage,
         ..OrderRequest::new(
             &entry.instrument.symbol,
             entry.side.opposite(),
@@ -943,12 +996,11 @@ pub(super) fn exit_request(
     }
 }
 
-/// Every error about a sent order names it.
-pub(super) fn name_order(error: ExchangeError, id: &str) -> ExchangeError {
-    if error.client_order_id().is_some() {
-        error
-    } else {
-        error.with_client_order_id(id)
+/// Every error about a sent order names it, where the exchange takes an id.
+pub(super) fn name_order(error: ExchangeError, order: &PreparedOrder) -> ExchangeError {
+    match &order.client_order_id {
+        Some(id) if error.client_order_id().is_none() => error.with_client_order_id(id),
+        _ => error,
     }
 }
 

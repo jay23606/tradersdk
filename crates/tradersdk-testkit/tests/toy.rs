@@ -28,6 +28,15 @@ enum Bug {
     None,
     /// Not a bug: a spot market that buys by coins only.
     BuysByCoins,
+    /// Not a bug: an exchange whose orders have no field for a client id.
+    NoClientIds,
+    /// Such an exchange, with an adapter that asks for orders by a client id.
+    ClientIdsAssumed,
+    /// Not a bug: an exchange with one position per contract and no reduce-only
+    /// orders.
+    NoReduceOnly,
+    /// An id of the crate is sent instead of that of the caller.
+    ClientIdReplaced,
     QuoteSentAsCoins,
     HiddenCall,
     MissingCall,
@@ -43,6 +52,7 @@ enum Bug {
     BadSignature,
     UnsignedRead,
     KeylessOrder,
+    ListOfItsOwn,
     TestnetIgnored,
     SecretInLog,
     /// The change of an order returns the id it had before.
@@ -68,7 +78,7 @@ struct Toy {
     /// Ids of the requests over the WebSocket, for [`Bug::AnswersByTurn`].
     sent: Arc<Mutex<VecDeque<String>>>,
     base: String,
-    cache: InstrumentCache,
+    cache: Arc<InstrumentCache>,
 }
 
 /// The order WebSocket: an HTTP request in a frame, after a sign-in.
@@ -205,8 +215,11 @@ impl Toy {
             orders,
             sent,
             base: config.http_url(base),
+            cache: match bug {
+                Bug::ListOfItsOwn => Arc::default(),
+                _ => config.instrument_cache(NAME),
+            },
             config,
-            cache: InstrumentCache::new(),
         }))
     }
 
@@ -292,12 +305,15 @@ impl Toy {
         }
         self.signed(method, "/v1/orders", Some(body)).await
     }
-}
 
-fn id_field(id: &OrderId) -> (&'static str, Value) {
-    match id {
-        OrderId::Exchange(id) => ("id", json!(id)),
-        OrderId::Client(id) => ("client_id", json!(id)),
+    fn id_field(&self, id: &OrderId) -> ExchangeResult<(&'static str, Value)> {
+        match id {
+            OrderId::Exchange(id) => Ok(("id", json!(id))),
+            OrderId::Client(_) if self.bug == Bug::NoClientIds => {
+                Err(ExchangeError::unsupported(NAME, "client order ids"))
+            }
+            OrderId::Client(id) => Ok(("client_id", json!(id))),
+        }
     }
 }
 
@@ -313,6 +329,7 @@ impl Exchange for Toy {
 
     fn capabilities(&self) -> Capabilities {
         let listed = Capabilities::of(&[
+            Capability::ServerTime,
             Capability::Ticker,
             Capability::Balances,
             Capability::ConnectOrders,
@@ -333,15 +350,19 @@ impl Exchange for Toy {
     }
 
     fn order_rules(&self) -> OrderRules {
-        let swap = self.market_type() == MarketType::Swap;
+        let reduces = self.market_type() == MarketType::Swap && self.bug != Bug::NoReduceOnly;
         OrderRules {
             order_types: &[OrderType::Market, OrderType::Limit],
             spot_market_buy: match self.bug {
                 Bug::BuysByCoins => MarketUnit::Base,
                 _ => MarketUnit::Either,
             },
-            reduce_only: swap,
-            position_side: swap,
+            reduce_only: reduces,
+            position_side: reduces,
+            client_id: match self.bug {
+                Bug::NoClientIds | Bug::ClientIdsAssumed => None,
+                _ => OrderRules::BASIC.client_id,
+            },
             ..OrderRules::BASIC
         }
     }
@@ -418,6 +439,10 @@ impl Exchange for Toy {
             "market"
         };
         let reduce_only = order.reduce_only && self.bug != Bug::ReduceOnlyDropped;
+        let client_id = match self.bug {
+            Bug::ClientIdReplaced => Some("mine"),
+            _ => order.client_order_id.as_deref(),
+        };
         let fields = [
             ("symbol", json!(order.instrument.native)),
             ("side", json!(side.to_string().to_lowercase())),
@@ -430,7 +455,7 @@ impl Exchange for Toy {
                 "position",
                 json!(order.position_side.map(|side| side.to_string())),
             ),
-            ("client_id", json!(order.client_order_id)),
+            ("client_id", json!(client_id)),
         ];
         let answer: ExchangeResult<Placed> = self.write(Method::Post, &fields).await;
         match answer {
@@ -457,7 +482,7 @@ impl Exchange for Toy {
         let size = amount.map(|amount| num::plain(instrument.to_contracts(amount)));
         let fields = [
             ("symbol", json!(instrument.native)),
-            id_field(id),
+            self.id_field(id)?,
             ("contracts", json!(size)),
             ("price", json!(price.map(num::plain))),
         ];
@@ -474,7 +499,7 @@ impl Exchange for Toy {
 
     async fn cancel_order(&self, symbol: &str, id: &OrderId) -> ExchangeResult<()> {
         let instrument = self.instrument(symbol).await?;
-        let mut named = id_field(id);
+        let mut named = self.id_field(id)?;
         if self.bug == Bug::CancelByWrongId {
             named.1 = json!("0");
         }
@@ -693,6 +718,12 @@ async fn a_correct_adapter_passes() {
     check(&subject(|config| Toy::build(config, Bug::None))).await;
     check(&spot(|config| Toy::build(config, Bug::None))).await;
     check(&spot(|config| Toy::build(config, Bug::BuysByCoins))).await;
+    check(&subject(|config| Toy::build(config, Bug::NoClientIds))).await;
+    check(&Subject {
+        hedged: None,
+        ..subject(|config| Toy::build(config, Bug::NoReduceOnly))
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -770,6 +801,12 @@ planted! {
          a_rate_limit_is_reported a_private_call_needs_a_key]
         [a_refusal_is_reported a_lost_order_is_unknown_and_not_repeated
          a_rate_limit_is_reported answers_find_their_orders];
+    ClientIdReplaced client_id_replaced:
+        [market_orders_arrive_as_asked a_lost_order_is_unknown_and_not_repeated
+         a_given_client_id_is_sent_or_refused]
+        [market_orders_arrive_as_asked a_lost_order_is_unknown_and_not_repeated
+         a_given_client_id_is_sent_or_refused answers_find_their_orders];
+    ClientIdsAssumed client_ids_assumed: [cancels_name_the_order] [cancels_name_the_order];
     AnyCancelIsFine any_cancel_is_fine:
         [cancels_name_the_order a_private_call_needs_a_key]
         [cancels_name_the_order];
@@ -783,6 +820,7 @@ planted! {
     BadSignature bad_signature: [requests_are_signed] [];
     UnsignedRead unsigned_read: [requests_are_signed] [];
     KeylessOrder keyless_order: [a_private_call_needs_a_key] [];
+    ListOfItsOwn list_of_its_own: [clones_of_a_config_share_the_instruments] [];
     TestnetIgnored testnet_ignored: [the_test_environment_is_not_the_real_market] [];
     SecretInLog secret_in_log: [nothing_secret_is_logged] [nothing_secret_is_logged];
     LostBySocketRepeated lost_by_socket_repeated: [] [a_lost_order_is_unknown_and_not_repeated];

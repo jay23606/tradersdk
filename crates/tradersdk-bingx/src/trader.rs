@@ -33,6 +33,7 @@ const SPOT_ORDER: &str = "/openApi/spot/v1/trade/order";
 const BOOK_SIZES: [u32; 7] = [5, 10, 20, 50, 100, 500, 1000];
 
 const SPOT: &[Capability] = &[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -80,7 +81,8 @@ const SPOT_RULES: OrderRules = OrderRules {
     reduce_only: false,
     position_side: false,
     attached_exits: false,
-    client_id: ClientIdRule::new(ClientIdFormat::Dashed, 40),
+    client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 40)),
+    leverage: &[],
 };
 
 const SWAP_RULES: OrderRules = OrderRules {
@@ -114,8 +116,8 @@ impl BingxTrader {
 
     fn build(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::new(InstrumentCache::default()),
             mode: Arc::default(),
         })
     }
@@ -213,7 +215,7 @@ impl BingxTrader {
         let instrument = &order.instrument;
         let spot = instrument.market_type == MarketType::Spot;
         let invalid = |message: &str| ExchangeError::invalid_order(NAME, message);
-        let client_id = order.client_order_id.as_str();
+        let client_id = order.client_id();
         if spot && client_id.contains('-') {
             return Err(invalid("spot client order ids take letters, digits and _"));
         }
@@ -608,6 +610,20 @@ impl Exchange for BingxTrader {
     }
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        if self.market_type() == MarketType::Spot {
+            return self.best_prices(symbol).await;
+        }
+        let instrument = self.instrument(symbol).await?;
+        let (ticker, premium) =
+            tokio::try_join!(self.best_prices(symbol), self.premium(&instrument))?;
+        Ok(Ticker {
+            mark: premium.mark_price,
+            index: premium.index_price,
+            ..ticker
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let path = match (instrument.market_type, instrument.kind) {
             (MarketType::Spot, _) => "/openApi/spot/v1/ticker/24hr",
@@ -862,7 +878,7 @@ impl Exchange for BingxTrader {
                 NAME,
                 message,
             )
-            .with_client_order_id(&order.client_order_id)
+            .with_client_order_id(order.client_id())
         };
         let data = match self.check_mode(result) {
             Ok(data) => data,
@@ -877,7 +893,7 @@ impl Exchange for BingxTrader {
             .ok_or_else(|| unknown("the answer has no order id".to_owned()))?;
         let mut ack = OrderAck::new(order, id);
         if instrument.market_type != MarketType::Spot {
-            ack.client_order_id = contract_client_id(&order.client_order_id);
+            ack.client_order_id = Some(contract_client_id(order.client_id()));
         }
         let (status, raw) = row.status();
         if !raw.is_empty() {

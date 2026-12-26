@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
+use rust_decimal::Decimal;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,9 +19,9 @@ use crate::config::NAME;
 use crate::history::List;
 use crate::orders::Venue;
 use crate::wire::{
-    ContractOrder, ContractRow, Data, DepthRow, FundingRow, InverseAccount, InversePosition,
-    LinearAccount, LinearPosition, Names, OpenInterestRow, SpotAccount, SpotOrder, SpotSymbol,
-    SpotWallet, Tick, TickerRow, TradeBatch,
+    ContractOrder, ContractRow, Data, DepthRow, FundingRow, IndexRow, InverseAccount,
+    InversePosition, LinearAccount, LinearPosition, MarkRow, Names, OpenInterestRow, SpotAccount,
+    SpotOrder, SpotSymbol, SpotWallet, Tick, TickerRow, TradeBatch,
 };
 
 /// The margin account of a coin does not exist until it is opened on the site.
@@ -37,6 +38,7 @@ const CANCELLED_AT_ONCE: u32 = 100;
 const CANCEL_ROUNDS: usize = 100;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -88,6 +90,9 @@ struct Settings {
 ///   trader and its clones, not by HTX. It is cross until changed. Coin
 ///   margined contracts are isolated only.
 /// - Coin margined contracts are always hedged: name the side of the position.
+/// - Each order of a coin margined contract carries its leverage:
+///   [`OrderRequest::leverage`], else the one of the account. For a USDT
+///   margined contract it is a setting, and an order that names one is refused.
 /// - Fills and the order history are listed for one symbol at a time.
 /// - Spot orders cannot carry a take profit or a stop loss. On contracts both
 ///   are set off by the last price.
@@ -115,8 +120,8 @@ impl HtxTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
             settings: Arc::default(),
         })
     }
@@ -191,7 +196,10 @@ impl HtxTrader {
         let answer: Data<Vec<InverseAccount>> = self.api.post_read(path, &body).await?;
         let found = answer.data.into_iter().find_map(|row| row.lever_rate);
         let Some(value) = found else {
-            let message = format!("no leverage of {}: call set_leverage", instrument.symbol);
+            let message = format!(
+                "no leverage of {}: name one in the order or call set_leverage",
+                instrument.symbol
+            );
             return Err(ExchangeError::invalid_order(NAME, message));
         };
         self.keep_leverage(&instrument.native, Some(value));
@@ -236,6 +244,31 @@ impl HtxTrader {
         let params = [(field, instrument.native.clone())];
         let answer: Tick<TickerRow> = self.api.get(Access::Public, path, &params).await?;
         Ok((answer.tick, answer.ts))
+    }
+
+    /// The mark price of a contract, which HTX has as candles only.
+    async fn mark_price(&self, instrument: &Instrument) -> ExchangeResult<Option<Decimal>> {
+        let path = match Venue::of(instrument) {
+            Venue::Inverse => "/index/market/history/swap_mark_price_kline",
+            _ => "/index/market/history/linear_swap_mark_price_kline",
+        };
+        let params = [
+            ("contract_code", instrument.native.clone()),
+            ("period", "1min".to_owned()),
+            ("size", "1".to_owned()),
+        ];
+        let answer: Data<Vec<MarkRow>> = self.api.get(Access::Public, path, &params).await?;
+        Ok(answer.data.last().map(|row| row.close))
+    }
+
+    async fn index_price(&self, instrument: &Instrument) -> ExchangeResult<Option<Decimal>> {
+        let path = match Venue::of(instrument) {
+            Venue::Inverse => "/swap-api/v1/swap_index",
+            _ => "/linear-swap-api/v1/swap_index",
+        };
+        let params = [("contract_code", instrument.native.clone())];
+        let answer: Data<Vec<IndexRow>> = self.api.get(Access::Public, path, &params).await?;
+        Ok(answer.data.first().map(|row| row.index_price))
     }
 
     async fn linear_position_mode(&self) -> ExchangeResult<PositionMode> {
@@ -493,15 +526,18 @@ impl HtxTrader {
         })?;
         let answer: ExchangeResult<Data<Value>> = match venue {
             Venue::Inverse => {
-                let leverage = self.inverse_leverage(&order.instrument).await?;
+                let leverage = match order.leverage {
+                    Some(leverage) => leverage.into(),
+                    None => self.inverse_leverage(&order.instrument).await?,
+                };
                 let volume = i64::try_from(volume).map_err(|_| {
                     ExchangeError::invalid_order(NAME, "the order has too many contracts")
                 })?;
                 let body = inverse_order(order, volume, leverage)?;
                 let path = "/swap-api/v1/swap_order";
                 let answer = self.send(venue, "create_order", path, &body).await;
-                if answer.is_err() {
-                    // The leverage may have been changed elsewhere.
+                if answer.is_err() || order.leverage.is_some() {
+                    // The leverage may have been changed, here or elsewhere.
                     self.keep_leverage(&order.instrument.native, None);
                 }
                 answer
@@ -661,7 +697,7 @@ fn inverse_order(order: &PreparedOrder, volume: i64, leverage: i64) -> ExchangeR
         (Some(_), TimeInForce::FOK) => "fok",
         (Some(_), TimeInForce::GTX | TimeInForce::PostOnly) => "post_only",
     };
-    let id: i64 = order.client_order_id.parse().map_err(|_| {
+    let id: i64 = order.client_id().parse().map_err(|_| {
         ExchangeError::invalid_order(NAME, "the client order id of a contract is a number")
     })?;
     let mut body = json!({
@@ -754,10 +790,15 @@ impl Exchange for HtxTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: swap,
-            client_id: match swap {
+            // The leverage of a USDT margined contract is a setting.
+            leverage: match swap {
+                true => &[InstrumentKind::Inverse],
+                false => &[],
+            },
+            client_id: Some(match swap {
                 true => ClientIdRule::new(ClientIdFormat::Digits, 18),
                 false => ClientIdRule::new(ClientIdFormat::Dashed, 64),
-            },
+            }),
             ..OrderRules::BASIC
         }
     }
@@ -818,6 +859,27 @@ impl Exchange for HtxTrader {
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
+        if Venue::of(&instrument) == Venue::Spot {
+            return self.best_prices(symbol).await;
+        }
+        let ((row, ts_us), mark, index, day) = tokio::try_join!(
+            self.ticker_row(&instrument),
+            self.mark_price(&instrument),
+            self.index_price(&instrument),
+            self.last_day(&instrument),
+        )?;
+        Ok(Ticker {
+            mark,
+            index,
+            high_24h: day.map(|day| day.high),
+            low_24h: day.map(|day| day.low),
+            open_24h: day.map(|day| day.open),
+            ..row.ticker(&instrument, ts_us)
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
         let (row, ts_us) = self.ticker_row(&instrument).await?;
         Ok(row.ticker(&instrument, ts_us))
     }
@@ -871,7 +933,9 @@ impl Exchange for HtxTrader {
         let answer: Data<Vec<TradeBatch>> = self.api.get(Access::Public, path, &params).await?;
         let mut trades = Vec::new();
         for row in answer.data.iter().flat_map(|batch| &batch.data) {
-            trades.push(row.trade(&instrument)?);
+            if !row.has_no_side() {
+                trades.push(row.trade(&instrument)?);
+            }
         }
         // The newest come first.
         trades.reverse();

@@ -67,20 +67,29 @@ const LOOP_ENDED: &str = "read_or_write_loop_ended";
 /// HTX has no test network: subscribing with `testnet` fails.
 #[derive(Debug, Clone)]
 pub struct MarketStreamService {
-    market_type: MarketType,
-    testnet: bool,
+    config: ExchangeConfig,
+    /// The address of the main stream.
+    main: String,
     ws_url: Option<String>,
-    rest_url: Option<String>,
     silence: Duration,
 }
 
 impl MarketStreamService {
     pub fn new(testnet: bool, market_type: MarketType) -> Self {
+        Self::with_config(ExchangeConfig::new(market_type).testnet(testnet))
+    }
+
+    /// The stream with these settings. Credentials are not needed. A clone of
+    /// the config of a trader shares its list of instruments.
+    pub fn with_config(config: ExchangeConfig) -> Self {
+        let main = match config.market_type {
+            MarketType::Spot => SPOT_WS,
+            MarketType::Swap => LINEAR_WS,
+        };
         Self {
-            market_type,
-            testnet,
+            main: config.ws_url(main),
+            config,
             ws_url: None,
-            rest_url: None,
             silence: SILENCE,
         }
     }
@@ -94,19 +103,13 @@ impl MarketStreamService {
     /// Read the instruments from another host, for example
     /// `http://127.0.0.1:8080`.
     pub fn with_rest_url(mut self, url: impl Into<String>) -> Self {
-        self.rest_url = Some(url.into());
+        self.config = self.config.http_host(url);
         self
     }
 
     /// The address of the main stream of this market.
     pub fn get_ws_url(&self) -> &str {
-        match &self.ws_url {
-            Some(url) => url,
-            None => match self.market_type {
-                MarketType::Spot => SPOT_WS,
-                MarketType::Swap => LINEAR_WS,
-            },
-        }
+        self.ws_url.as_deref().unwrap_or(&self.main)
     }
 
     /// Opt-in ordered channel with what happens to the connections.
@@ -131,15 +134,10 @@ impl MarketStreamService {
         &self,
         subscription: &MarketDataSubscription,
     ) -> Result<BTreeMap<Line, Vec<Arc<Instrument>>>> {
-        let mut config = ExchangeConfig::new(self.market_type).testnet(self.testnet);
-        if let Some(url) = &self.rest_url {
-            config = config.http_host(url.clone());
-        }
-        let trader = HtxTrader::with_config(config)?;
-        let book = trader.instruments().await?;
+        let trader = HtxTrader::with_config(self.config.clone())?;
         let mut lines: BTreeMap<Line, Vec<Arc<Instrument>>> = BTreeMap::new();
         for symbol in &subscription.symbols {
-            let found = book.find(NAME, symbol)?;
+            let found = trader.instrument(symbol).await?;
             let needed = match Venue::of(&found) {
                 Venue::Spot => [
                     subscription.book.then_some(Line::SpotBook),
@@ -166,7 +164,10 @@ impl MarketStreamService {
         };
         let mut streams = Vec::new();
         for (line, instruments) in self.lines(subscription).await? {
-            let url = self.ws_url.clone().unwrap_or_else(|| line.url().to_owned());
+            let url = match &self.ws_url {
+                Some(url) => url.clone(),
+                None => self.config.ws_url(line.url()),
+            };
             streams.push(Stream {
                 line,
                 url,
@@ -197,7 +198,7 @@ impl MarketDataStream for MarketStreamService {
     }
 
     fn market_type(&self) -> MarketType {
-        self.market_type
+        self.config.market_type
     }
 
     async fn subscribe(
@@ -722,8 +723,11 @@ impl Stream {
             return self.output.observe(rejected(), local_ns).await;
         };
         for row in rows {
-            let trade = serde_json::from_value::<TradeRow>(row)
-                .ok()
+            let row = serde_json::from_value::<TradeRow>(row).ok();
+            if row.as_ref().is_some_and(TradeRow::has_no_side) {
+                continue;
+            }
+            let trade = row
                 .and_then(|row| row.trade(instrument).ok())
                 .and_then(|trade| {
                     Some(PublicTrade {

@@ -194,6 +194,12 @@ pub(crate) fn ticker(row: &Value, symbol: String) -> ExchangeResult<Ticker> {
     })
 }
 
+/// The mark price in the status row of a perpetual. The row has no index: the
+/// spot price in it is that of a pair of Bitfinex itself.
+pub(crate) fn mark_price(status: &Value) -> Option<Decimal> {
+    dec(&status[15])
+}
+
 /// `[price, count, amount]` rows, a negative amount being an ask.
 pub(crate) fn book(value: &Value, symbol: String, depth: usize) -> ExchangeResult<OrderBook> {
     let (mut bids, mut asks) = (Vec::new(), Vec::new());

@@ -152,6 +152,29 @@ async fn a_contract_order_names_the_perpetual_and_the_leverage() {
     assert_eq!(writes(&server).len(), 3);
 }
 
+/// What `set_leverage` keeps is gone after a restart, so an order can bring its
+/// own.
+#[tokio::test]
+async fn an_order_brings_its_own_leverage() {
+    let (server, trader) = bitfinex(MarketType::Swap).await;
+    server.on_fn("POST", SUBMIT, accepted);
+    let market = || OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(d("0.05")));
+    trader.place_order(&market().leverage(3)).await.unwrap();
+    trader.set_leverage(SWAP, 20).await.unwrap();
+    trader.place_order(&market().leverage(4)).await.unwrap();
+    trader.place_order(&market()).await.unwrap();
+    let sent = writes(&server);
+    let sent: Vec<Value> = sent.iter().map(|sent| sent.json()["lev"].clone()).collect();
+    assert_eq!(sent, [json!(3), json!(4), json!(20)]);
+
+    for leverage in [0, 101] {
+        let order = market().leverage(leverage);
+        let error = trader.place_order(&order).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidOrder, "{error}");
+    }
+    assert_eq!(writes(&server).len(), 3);
+}
+
 #[tokio::test]
 async fn paper_trading_never_sends_a_live_symbol() {
     let server = MockHttp::start().await;

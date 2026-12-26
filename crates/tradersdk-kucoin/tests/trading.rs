@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tradersdk_core::exchange::{
     Amount, EntryRequest, ErrorKind, Exchange, ExchangeConfig, Interval, MarketType, OrderId,
-    OrderRequest, OrderSide, OrderStatus, PositionSide,
+    OrderRequest, OrderSide, OrderStatus, Partner, PositionSide,
 };
 use tradersdk_core::traits::ExchangeTrader;
 use tradersdk_kucoin::KucoinTrader;
@@ -213,6 +213,97 @@ async fn an_entry_sends_its_leverage_once() {
     let sent = orders(&server, MarketType::Swap);
     assert_eq!(sent.len(), 1);
     assert!(sent[0].json().get("leverage").is_none());
+}
+
+/// What `set_leverage` keeps is gone after a restart, so an order can bring its
+/// own.
+#[tokio::test]
+async fn an_order_on_isolated_margin_brings_its_own_leverage() {
+    let (server, trader) = swap().await;
+    common::margin_mode(&server, "ISOLATED");
+    let market = |side| OrderRequest::market(SWAP, side, Amount::Base(dec("0.01")));
+    let order = market(OrderSide::Buy).leverage(3);
+    trader.place_order(&order).await.unwrap();
+    Exchange::set_leverage(&*trader, SWAP, 10).await.unwrap();
+    trader.place_order(&order).await.unwrap();
+    trader.place_order(&market(OrderSide::Buy)).await.unwrap();
+    // An order that closes needs none.
+    let close = market(OrderSide::Sell).reduce_only(true).leverage(3);
+    trader.place_order(&close).await.unwrap();
+    let sent = orders(&server, MarketType::Swap);
+    let sent: Vec<_> = sent
+        .iter()
+        .map(|sent| sent.json()["leverage"].clone())
+        .collect();
+    assert_eq!(sent, [json!(3), json!(3), json!(10), Value::Null]);
+}
+
+#[tokio::test]
+async fn an_order_on_cross_margin_cannot_name_a_leverage() {
+    let (server, trader) = swap().await;
+    let order = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(dec("0.01")));
+    let error = trader.place_order(&order.leverage(3)).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder, "{error}");
+    assert!(error.message().contains("set_leverage"), "{error}");
+    assert!(orders(&server, MarketType::Swap).is_empty());
+}
+
+/// The mode was changed elsewhere: the order is refused, read again and sent
+/// with what the other mode takes.
+#[tokio::test]
+async fn a_leverage_is_not_dropped_when_the_margin_mode_turns_out_to_be_cross() {
+    let (server, trader) = swap().await;
+    common::margin_mode(&server, "ISOLATED");
+    let order = OrderRequest::market(SWAP, OrderSide::Buy, Amount::Base(dec("0.01")));
+    let order = order.leverage(3);
+    trader.place_order(&order).await.unwrap();
+    common::margin_mode(&server, "CROSS");
+    server.on(
+        "POST",
+        "/api/v1/orders",
+        refused("330005", "Margin mode mismatch"),
+    );
+    let error = trader.place_order(&order).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidOrder, "{error}");
+    assert!(error.message().contains("set_leverage"), "{error}");
+    assert_eq!(orders(&server, MarketType::Swap).len(), 2);
+}
+
+#[tokio::test]
+async fn orders_are_counted_for_the_partner() {
+    let partner = Partner::new("goodbroker", "goodbrokerND", "broker-key-1");
+    let server = MockHttp::start().await;
+    common::mount(&server, MarketType::Spot);
+    server.on("POST", "/api/v1/hf/orders", common::created());
+    let config = ExchangeConfig::new(MarketType::Spot)
+        .http_host(server.url())
+        .credentials(common::credentials());
+    let named = config.clone().partner(partner.clone());
+    assert!(!format!("{named:?}").contains("broker-key-1"));
+    let order = OrderRequest::market(SPOT, OrderSide::Buy, Amount::Base(dec("0.01")));
+    let trader = KucoinTrader::with_config(named).unwrap();
+    trader.place_order(&order).await.unwrap();
+    let request = &orders(&server, MarketType::Spot)[0];
+    let header = |name: &str| request.header(name).unwrap_or_default().to_owned();
+    let key = common::credentials().api_key.expose().to_owned();
+    let signed = format!("{}goodbroker{key}", header("KC-API-TIMESTAMP"));
+    let signature = tradersdk_core::utils::hmac_sign_base64("broker-key-1", &signed);
+    assert_eq!(header("KC-API-PARTNER"), "goodbroker");
+    assert_eq!(header("KC-BROKER-NAME"), "goodbrokerND");
+    assert_eq!(header("KC-API-PARTNER-SIGN"), signature);
+    assert_eq!(header("KC-API-PARTNER-VERIFY"), "true");
+
+    // Public calls name nobody, and neither does a config without a partner.
+    trader.ticker(SPOT).await.unwrap();
+    let trader = KucoinTrader::with_config(config).unwrap();
+    trader.place_order(&order).await.unwrap();
+    let named = server.requests().into_iter();
+    let named = named.filter(|request| request.header("KC-API-PARTNER").is_some());
+    assert!(named
+        .into_iter()
+        .all(|request| request.header("KC-API-KEY").is_some()));
+    let last = orders(&server, MarketType::Spot).pop().unwrap();
+    assert!(last.header("KC-API-PARTNER").is_none());
 }
 
 #[tokio::test]
@@ -423,12 +514,24 @@ async fn no_price_is_an_error_and_nothing_is_entered() {
 }
 
 #[tokio::test]
+async fn the_spot_volume_of_a_day_counts_a_trade_once() {
+    let (server, trader) = spot().await;
+    let ticker = trader.ticker(SPOT).await.unwrap();
+    // The exchange counts the buyer and the seller: 1200.5 and 58000000.
+    assert_eq!(ticker.volume_24h, Some(dec("600.25")));
+    assert_eq!(ticker.turnover_24h, Some(dec("29000000")));
+    assert_eq!(ticker.open_24h, Some(dec("48000")));
+    assert!(server.unexpected().is_empty());
+}
+
+#[tokio::test]
 async fn the_futures_ticker_has_time_and_statistics() {
     let (server, trader) = swap().await;
     let ticker = trader.ticker(SWAP).await.unwrap();
     assert_eq!(ticker.ts_us, Some(1_798_106_618_957_000));
     assert_eq!(ticker.mark, Some(dec("48329.7")));
-    assert_eq!(ticker.volume_24h, Some(dec("4708.2")));
+    // The exchange counts the buyer and the seller: 4708.2.
+    assert_eq!(ticker.volume_24h, Some(dec("2354.1")));
     // Contracts of 0.001 coins.
     let interest = trader.open_interest(SWAP).await.unwrap();
     assert_eq!(interest.quantity, dec("14677.824"));
@@ -527,6 +630,56 @@ async fn candles_longer_than_a_page_are_read_whole() {
 }
 
 #[tokio::test]
+async fn contracts_have_no_candles_of_six_hours() {
+    let (server, trader) = swap().await;
+    let asked = server.requests_to("GET", "/api/v1/kline/query").len();
+    let error = trader.candles(SWAP, Interval::H6, None, 10).await;
+    assert_eq!(error.unwrap_err().kind(), ErrorKind::Unsupported);
+    assert_eq!(
+        server.requests_to("GET", "/api/v1/kline/query").len(),
+        asked
+    );
+}
+
+/// Spot takes a start of 0 for none, and without a start it gives 100 candles.
+#[tokio::test]
+async fn spot_candles_are_read_page_by_page() {
+    const MINUTE: i64 = 60;
+    let (server, trader) = spot().await;
+    let last = tradersdk_core::utils::timestamp_ms() / 60_000 * MINUTE;
+    let first = last - 4_999 * MINUTE;
+    server.on_fn("GET", "/api/v1/market/candles", move |request| {
+        let number = |name| request.field(name).map(|v| v.parse::<i64>().unwrap());
+        let start = number("startAt").filter(|start| *start > 0);
+        let most = if start.is_some() { 1_500 } else { 100 };
+        let end = number("endAt").map_or(last, |end| end.min(last)) / MINUTE * MINUTE;
+        // Newest first.
+        let rows: Vec<Value> = (0..most)
+            .map(|step| end - step * MINUTE)
+            .take_while(|open| *open >= start.unwrap_or(0).max(first))
+            .map(|open| json!([open.to_string(), "1", "1.5", "2", "0.5", "7", "10"]))
+            .collect();
+        ok(Value::Array(rows))
+    });
+    let read = |since: Option<i64>, limit: u32| {
+        let trader = trader.clone();
+        async move {
+            let candles = trader.candles(SPOT, Interval::M1, since, limit);
+            let times = candles.await.unwrap().into_iter().map(|c| c.open_us);
+            times.map(|time| time / 1_000_000).collect::<Vec<_>>()
+        }
+    };
+    for limit in [5, 100, 101, 3_200] {
+        let expected: Vec<_> = (1 - limit..=0).map(|step| last + step * MINUTE).collect();
+        assert_eq!(read(None, limit as u32).await, expected);
+    }
+    for since in [0, first] {
+        let expected: Vec<_> = (0..2_000).map(|step| first + step * MINUTE).collect();
+        assert_eq!(read(Some(since * 1_000_000), 2_000).await, expected);
+    }
+}
+
+#[tokio::test]
 async fn a_margin_mode_changed_elsewhere_is_read_again() {
     let (server, trader) = swap().await;
     server.on_each(
@@ -567,6 +720,6 @@ async fn an_inverse_turnover_is_in_the_quote_currency() {
         ),
     );
     let ticker = trader.ticker("BTC/USD:BTC").await.unwrap();
-    assert_eq!(ticker.volume_24h, Some(dec("3817270")));
-    assert_eq!(ticker.turnover_24h, Some(dec("3817270")));
+    assert_eq!(ticker.volume_24h, Some(dec("1908635")));
+    assert_eq!(ticker.turnover_24h, Some(dec("1908635")));
 }

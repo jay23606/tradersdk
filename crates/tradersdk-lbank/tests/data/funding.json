@@ -1,0 +1,33 @@
+{
+ "code": 200,
+ "message": "Success",
+ "data": {
+  "symbol": "BTCUSDT",
+  "startTimeMs": "1790365437978",
+  "endTimeMs": "1798141437978",
+  "pageIndex": 1,
+  "size": 5,
+  "total": 167,
+  "list": [
+   {
+    "id": "499717",
+    "symbol": "BTCUSDT",
+    "capitalRate": "0.0001000000",
+    "fdRtTime": "1798128000000"
+   },
+   {
+    "id": "496971",
+    "symbol": "BTCUSDT",
+    "capitalRate": "0.0000954700",
+    "fdRtTime": "1798099200000"
+   },
+   {
+    "id": "494783",
+    "symbol": "BTCUSDT",
+    "capitalRate": "0.0001000000",
+    "fdRtTime": "1798070400000"
+   }
+  ]
+ },
+ "extras": null
+}

@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.9.1"
+version = "0.12.0"
 
 [package]
 name = "tradersdk"
@@ -22,7 +22,7 @@ readme = "README.md"
 default = ["full"]
 
 # All available exchanges
-full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "bitmart", "lbank", "weex", "ourbit"]
+full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "upbit", "whitebit", "bithumb", "cryptocom", "gemini", "bitflyer"]
 
 # Individual exchanges — propagate to tradersdk-providers features
 bybit = ["tradersdk-providers/bybit"]
@@ -40,10 +40,15 @@ phemex = ["tradersdk-providers/phemex"]
 xt = ["tradersdk-providers/xt"]
 htx = ["tradersdk-providers/htx"]
 bitfinex = ["tradersdk-providers/bitfinex"]
-bitmart = ["tradersdk-providers/bitmart"]
 lbank = ["tradersdk-providers/lbank"]
 weex = ["tradersdk-providers/weex"]
 ourbit = ["tradersdk-providers/ourbit"]
+upbit = ["tradersdk-providers/upbit"]
+whitebit = ["tradersdk-providers/whitebit"]
+bithumb = ["tradersdk-providers/bithumb"]
+cryptocom = ["tradersdk-providers/cryptocom"]
+gemini = ["tradersdk-providers/gemini"]
+bitflyer = ["tradersdk-providers/bitflyer"]
 
 # Optional features
 storage = ["dep:tradersdk-storage"]
@@ -58,10 +63,6 @@ price-cache = ["dep:tradersdk-price-cache"]
 # Stream (stream.marketmaker.cc) as a market data source, with prices and the bill
 stream = ["dep:tradersdk-stream"]
 leverage-cache = ["dep:tradersdk-leverage-cache"]
-
-# Testing features
-integration = []
-live = ["integration"]
 
 # HTTP API server
 api = ["dep:tradersdk-api", "dep:tracing-subscriber"]
@@ -101,10 +102,6 @@ tracing = "0.1"
 
 # Tracing subscriber (optional, for API server)
 tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
-
-[dev-dependencies]
-tokio-test = "0.4"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [profile.release]
 lto = true

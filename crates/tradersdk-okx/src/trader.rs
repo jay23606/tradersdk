@@ -16,8 +16,8 @@ use crate::api::{Access, Api, Outcome};
 use crate::config::NAME;
 use crate::history::{Listing, ALGO_KINDS};
 use crate::wire::{
-    Accepted, AccountConfig, AlgoRow, Depth, FundingRow, InterestRow, Listed, OrderRow,
-    PositionRow, ServerTime, TickerRow, TradeRow, Wallet, ALGO,
+    Accepted, AccountConfig, AlgoRow, Depth, FundingRow, IndexRow, InterestRow, Listed, MarkRow,
+    OrderRow, PositionRow, ServerTime, TickerRow, TradeRow, Wallet, ALGO,
 };
 
 /// Most entries of one request that cancels orders, and algo orders.
@@ -25,6 +25,7 @@ const CANCELLED_AT_ONCE: usize = 20;
 const ALGOS_CANCELLED_AT_ONCE: usize = 10;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -103,8 +104,8 @@ impl OkxTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
             margins: Arc::default(),
             spot_mode: Arc::default(),
         })
@@ -579,7 +580,7 @@ impl Exchange for OkxTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: true,
-            client_id: ClientIdRule::new(ClientIdFormat::Alphanumeric, 32),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Alphanumeric, 32)),
             ..OrderRules::BASIC
         }
     }
@@ -614,6 +615,31 @@ impl Exchange for OkxTrader {
     }
 
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        if instrument.market_type == MarketType::Spot {
+            return self.best_prices(symbol).await;
+        }
+        let native = &instrument.native;
+        // The index of BTC-USDT-SWAP is BTC-USDT.
+        let pair = native.strip_suffix("-SWAP").unwrap_or(native);
+        let mark = format!("instType=SWAP&instId={native}");
+        let index = format!("instId={pair}");
+        let public = Access::Public;
+        let (ticker, mark, index) = tokio::try_join!(
+            self.best_prices(symbol),
+            self.api
+                .get::<MarkRow>(public, "/api/v5/public/mark-price", &mark),
+            self.api
+                .get::<IndexRow>(public, "/api/v5/market/index-tickers", &index),
+        )?;
+        Ok(Ticker {
+            mark: MarkRow::mark(&mark),
+            index: IndexRow::index(&index),
+            ..ticker
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let query = format!("instId={}", instrument.native);
         let path = "/api/v5/market/ticker";

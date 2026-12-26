@@ -17,7 +17,7 @@
 use crate::error::{ErrorKind, ExchangeError, ExchangeResult};
 use crate::secret::Credentials;
 use serde::de::DeserializeOwned;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -80,9 +80,15 @@ impl ApiRequest {
         }
     }
 
-    /// Add a header.
+    /// Set a header. It takes the place of a header with the same name, in any
+    /// case of its letters: an exchange may refuse a request that has one twice.
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
-        self.headers.push((name, value.into()));
+        let header = (name, value.into());
+        let same = |known: &&mut (&str, String)| known.0.eq_ignore_ascii_case(name);
+        match self.headers.iter_mut().find(same) {
+            Some(known) => *known = header,
+            None => self.headers.push(header),
+        }
         self
     }
 
@@ -229,8 +235,9 @@ const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(600)];
 /// Pause after a rate limit without a time.
 const DEFAULT_BLOCK: Duration = Duration::from_secs(1);
-/// How long a read may wait for its turn.
-const READ_PATIENCE: Duration = Duration::from_secs(2);
+/// How long a read may wait for its turn. Enough for a limit that is counted
+/// over 10 seconds, so that a read of many pages goes on after a pause.
+const READ_PATIENCE: Duration = Duration::from_secs(10);
 /// How long an order may wait for its turn. Late orders are worse than refused
 /// ones.
 const WRITE_PATIENCE: Duration = Duration::from_millis(250);
@@ -270,17 +277,15 @@ impl Blocks {
 #[derive(Debug, Default)]
 struct HostState {
     blocks: Blocks,
-    bucket: Option<Bucket>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Bucket {
-    tokens: f64,
-    counted_at: Instant,
+    /// When requests were sent and their weight, for one period, oldest first.
+    sent: VecDeque<(Instant, u32)>,
 }
 
 impl HostState {
     /// Take `weight` from the budget, or say how long to wait.
+    ///
+    /// Reads never pass the limit, wherever the period begins: an exchange may
+    /// block an address for minutes after one request too many.
     ///
     /// A write does not wait for what reads have used up. It borrows up to one
     /// more budget, and the reads after it wait longer.
@@ -295,26 +300,28 @@ impl HostState {
             return Some(wait);
         }
         let limit = limit?;
-        let capacity = f64::from(limit.requests);
-        let rate = capacity / limit.period.as_secs_f64();
-        let weight = f64::from(weight).min(capacity);
-        let bucket = self.bucket.get_or_insert(Bucket {
-            tokens: capacity,
-            counted_at: now,
-        });
-        let passed = now.saturating_duration_since(bucket.counted_at);
-        bucket.tokens = (bucket.tokens + passed.as_secs_f64() * rate).min(capacity);
-        bucket.counted_at = now;
-        let borrowed = match mode {
-            Mode::Read => 0.0,
-            Mode::Write => capacity,
+        let left = |at: Instant| (at + limit.period).saturating_duration_since(now);
+        while self.sent.front().is_some_and(|(at, _)| left(*at).is_zero()) {
+            self.sent.pop_front();
+        }
+        let weight = weight.min(limit.requests);
+        let allowed = match mode {
+            Mode::Read => limit.requests,
+            Mode::Write => limit.requests * 2,
         };
-        let missing = weight - bucket.tokens - borrowed;
-        if missing <= 0.0 {
-            bucket.tokens -= weight;
+        let used: u32 = self.sent.iter().map(|(_, weight)| weight).sum();
+        let mut missing = (used + weight).saturating_sub(allowed);
+        if missing == 0 {
+            self.sent.push_back((now, weight));
             return None;
         }
-        Some(Duration::from_secs_f64(missing / rate))
+        for (at, weight) in &self.sent {
+            missing = missing.saturating_sub(*weight);
+            if missing == 0 {
+                return Some(left(*at));
+            }
+        }
+        Some(limit.period)
     }
 }
 

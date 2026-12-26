@@ -1,0 +1,14 @@
+{
+ "id": -1,
+ "method": "public/get-valuations",
+ "code": 0,
+ "result": {
+  "data": [
+   {
+    "v": "0.000005921",
+    "t": 1798164425000
+   }
+  ],
+  "instrument_name": "BTCUSD-PERP"
+ }
+}

@@ -29,9 +29,11 @@ pub struct Ticker {
     pub high_24h: Option<Decimal>,
     /// Lowest price in 24 hours.
     pub low_24h: Option<Decimal>,
-    /// Price 24 hours ago.
+    /// Price 24 hours ago. Some exchanges send only the change since then. The
+    /// price is worked out from it there, and is as exact as that change.
     pub open_24h: Option<Decimal>,
-    /// Traded size in 24 hours, in base coins.
+    /// Traded size in 24 hours, in base coins. A trade counts once, not once
+    /// for the buyer and once for the seller.
     pub volume_24h: Option<Decimal>,
     /// Traded value in 24 hours, in the quote currency.
     pub turnover_24h: Option<Decimal>,
@@ -91,10 +93,27 @@ pub struct Candle {
     pub low: Decimal,
     /// Last price.
     pub close: Decimal,
-    /// Traded size in base coins.
+    /// Traded size in base coins. A trade counts once.
     pub volume: Decimal,
     /// Traded value in the quote currency.
     pub turnover: Option<Decimal>,
+}
+
+impl Candle {
+    /// One candle in place of several that follow each other, oldest first.
+    /// It has a turnover when each of them has one.
+    pub fn join(candles: &[Self]) -> Option<Self> {
+        let (first, rest) = candles.split_first()?;
+        Some(rest.iter().fold(*first, |joined, next| Self {
+            open_us: joined.open_us,
+            open: joined.open,
+            high: joined.high.max(next.high),
+            low: joined.low.min(next.low),
+            close: next.close,
+            volume: joined.volume + next.volume,
+            turnover: joined.turnover.zip(next.turnover).map(|(a, b)| a + b),
+        }))
+    }
 }
 
 /// A trade of the public tape.
@@ -132,7 +151,7 @@ pub struct FundingRate {
 pub struct OpenInterest {
     /// Unified symbol.
     pub symbol: String,
-    /// Open size.
+    /// Open size. A long position and the short one against it count once.
     pub quantity: Decimal,
     /// Open value in the quote currency.
     pub value: Option<Decimal>,
@@ -347,6 +366,8 @@ pub enum AccountEvent {
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum Capability {
+    /// `server_time_us`
+    ServerTime,
     /// `ticker`
     Ticker,
     /// `order_book`
@@ -397,7 +418,8 @@ pub enum Capability {
 
 impl Capability {
     /// Every capability.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
+        Self::ServerTime,
         Self::Ticker,
         Self::OrderBook,
         Self::Candles,
@@ -482,7 +504,7 @@ mod tests {
             assert_eq!(capability as usize, index);
             assert_eq!(Capabilities::of(&[capability]).iter().count(), 1);
         }
-        assert_eq!(Capabilities::of(&Capability::ALL).iter().count(), 23);
+        assert_eq!(Capabilities::of(&Capability::ALL).iter().count(), 24);
     }
 
     #[test]
@@ -496,5 +518,31 @@ mod tests {
         assert_eq!(ticker.price_for(OrderSide::Sell), Some(Decimal::from(10)));
         ticker.last = Some(Decimal::ZERO);
         assert_eq!(ticker.price_for(OrderSide::Sell), None);
+    }
+
+    #[test]
+    fn candles_in_a_row_make_one() {
+        let candle = |open_us, prices: [i64; 4], volume: i64, turnover: Option<i64>| Candle {
+            open_us,
+            open: prices[0].into(),
+            high: prices[1].into(),
+            low: prices[2].into(),
+            close: prices[3].into(),
+            volume: volume.into(),
+            turnover: turnover.map(Decimal::from),
+        };
+        let first = candle(0, [10, 12, 9, 11], 5, Some(50));
+        let second = candle(60, [11, 15, 10, 14], 7, Some(90));
+        let third = candle(120, [14, 14, 8, 9], 1, None);
+        assert_eq!(Candle::join(&[]), None);
+        assert_eq!(Candle::join(&[first]), Some(first));
+        assert_eq!(
+            Candle::join(&[first, second]),
+            Some(candle(0, [10, 15, 9, 14], 12, Some(140)))
+        );
+        assert_eq!(
+            Candle::join(&[first, second, third]),
+            Some(candle(0, [10, 15, 8, 9], 13, None))
+        );
     }
 }

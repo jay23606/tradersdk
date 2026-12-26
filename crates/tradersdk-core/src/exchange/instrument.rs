@@ -5,9 +5,10 @@ use crate::models::{MarketType, OrderSide};
 use crate::symbol::unified;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 /// How the size and the profit of an instrument are counted.
@@ -276,6 +277,17 @@ impl Instrument {
         (qty - qty % self.qty_step).normalize()
     }
 
+    /// The price before a change, given as a share: 0.05 is a rise of 5%.
+    /// Rounded to the closer price step.
+    pub fn price_before(&self, now: Decimal, change: Decimal) -> Option<Decimal> {
+        let factor = Decimal::ONE + change;
+        if now <= Decimal::ZERO || factor <= Decimal::ZERO {
+            return None;
+        }
+        let before = now.checked_div(factor)?;
+        Some(self.nearest_price(before))
+    }
+
     /// Round the price of a limit order so that it is never worse than asked:
     /// a buy goes down, a sell goes up.
     pub fn round_price(&self, price: Decimal, side: OrderSide) -> Decimal {
@@ -391,10 +403,15 @@ fn compact(symbol: &str) -> String {
 ///
 /// The list is loaded once however many calls wait for it. If a reload fails,
 /// the old list stays in use.
+///
+/// An adapter takes its cache from
+/// [`ExchangeConfig::instrument_cache`](super::ExchangeConfig::instrument_cache),
+/// and shares it with the adapters and streams made from clones of the config.
 #[derive(Debug, Default)]
 pub struct InstrumentCache {
     state: RwLock<Option<Loaded>>,
     loading: tokio::sync::Mutex<()>,
+    beside: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -419,6 +436,20 @@ impl InstrumentCache {
     /// An empty cache.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What an adapter reads together with the list and does not find in an
+    /// [`Instrument`]: one value of each type, empty at first.
+    ///
+    /// Adapters that share a list load it once for all of them, so what comes
+    /// with it has to be shared as well.
+    pub fn beside<T: Default + Send + Sync + 'static>(&self) -> Arc<T> {
+        let mut beside = self.beside.lock().unwrap_or_else(PoisonError::into_inner);
+        let value = beside
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Arc::new(T::default()))
+            .clone();
+        value.downcast().expect("the value is kept under its type")
     }
 
     /// The list, read again when it is older than `max_age`.
@@ -509,6 +540,19 @@ mod tests {
         assert_eq!(plain(pair.nearest_price(d("1.08"))), "1.1");
         assert_eq!(plain(pair.nearest_price(d("1.07"))), "1.05");
         assert_eq!(plain(pair.round_price(d("1.10"), OrderSide::Buy)), "1.1");
+    }
+
+    #[test]
+    fn the_price_before_a_change() {
+        let pair = Instrument::spot("X", "X", "USDT").with_tick(d("0.05"));
+        let before = |now, change| pair.price_before(d(now), d(change)).map(plain);
+        assert_eq!(before("105", "0.05").as_deref(), Some("100"));
+        assert_eq!(before("80", "-0.2").as_deref(), Some("100"));
+        assert_eq!(before("100", "0").as_deref(), Some("100"));
+        // 100 / 1.0333 = 96.777...
+        assert_eq!(before("100", "0.0333").as_deref(), Some("96.8"));
+        assert_eq!(before("100", "-1"), None);
+        assert_eq!(before("0", "0.05"), None);
     }
 
     #[test]
@@ -615,5 +659,14 @@ mod tests {
         assert!(empty.get("x", hour, fail).await.is_err());
         let nothing = || async { Ok(vec![]) };
         assert!(empty.get("x", hour, nothing).await.is_err());
+    }
+
+    #[test]
+    fn a_value_beside_the_list_is_one_for_everybody() {
+        let cache = InstrumentCache::new();
+        let names: Arc<Mutex<Vec<&str>>> = cache.beside();
+        names.lock().unwrap().push("BTC");
+        assert_eq!(*cache.beside::<Mutex<Vec<&str>>>().lock().unwrap(), ["BTC"]);
+        assert_eq!(*cache.beside::<Mutex<u32>>().lock().unwrap(), 0);
     }
 }

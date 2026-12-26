@@ -230,6 +230,11 @@ async fn the_cursor_is_sent_as_it_came() {
         requests[0].query
     );
     assert!(requests[1].query.contains(cursor), "{}", requests[1].query);
+    // Bybit answers these with holes.
+    for interval in [Interval::H6, Interval::H12] {
+        let refused = bybit.open_interest_history(SWAP, interval, None, 2).await;
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::Unsupported);
+    }
 }
 
 #[tokio::test]

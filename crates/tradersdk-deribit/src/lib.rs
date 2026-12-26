@@ -2,6 +2,9 @@
 //!
 //! [`DeribitTrader`] implements `tradersdk_core::exchange::Exchange`, and
 //! [`MarketStreamService`] gives public trades and order books.
+//!
+//! Candles of 6 hours, 12 hours and a day are counted from 08:00 UTC, when
+//! Deribit settles. It has none of 4 hours and of a week.
 
 mod account;
 mod api;

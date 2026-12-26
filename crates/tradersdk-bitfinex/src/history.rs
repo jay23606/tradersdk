@@ -41,9 +41,11 @@ fn candle_name(interval: Interval) -> Option<&'static str> {
         Interval::M15 => "15m",
         Interval::M30 => "30m",
         Interval::H1 => "1h",
-        Interval::H4 => return None,
+        Interval::H6 => "6h",
+        Interval::H12 => "12h",
         Interval::D1 => "1D",
         Interval::W1 => "1W",
+        Interval::M3 | Interval::H2 | Interval::H4 => return None,
     })
 }
 

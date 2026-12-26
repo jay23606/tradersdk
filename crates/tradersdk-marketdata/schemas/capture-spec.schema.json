@@ -218,6 +218,10 @@
           "type": "boolean",
           "description": "The answer lists every trade once per side. One row is kept and its side is unknown. The two rows are found by id, or without an id by the same time, price and size on opposite sides. Needs either id or side (side_from_size_sign), not both."
         },
+        "counted_twice": {
+          "type": "boolean",
+          "description": "The size of a row counts the buyer and the seller of the trade. It is halved."
+        },
         "only": {
           "type": "object",
           "additionalProperties": false,

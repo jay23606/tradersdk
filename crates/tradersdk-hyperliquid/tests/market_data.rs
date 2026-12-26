@@ -75,13 +75,23 @@ async fn funding_is_paged_forward_to_the_newest() {
 
 #[tokio::test]
 async fn candles_are_read_oldest_first() {
-    let (_server, hyperliquid) = trader(MarketType::Swap).await;
+    const HOUR: i64 = 3_600_000;
+    let (server, hyperliquid) = trader(MarketType::Swap).await;
+    // Recorded on another day, and the exchange has only the last ones.
+    let mut rows = recorded("candles");
+    let list = rows.as_array_mut().unwrap();
+    let first = (tradersdk_core::utils::timestamp_ms() / HOUR + 1 - list.len() as i64) * HOUR;
+    for (row, open) in list.iter_mut().zip((first..).step_by(HOUR as usize)) {
+        row["t"] = json!(open);
+        row["T"] = json!(open + HOUR - 1);
+    }
+    common::mount_with(&server, vec![("candleSnapshot", Answer::json(rows))]);
     let candles = hyperliquid
         .candles(SWAP, Interval::H1, None, 3)
         .await
         .unwrap();
-    assert!(candles.len() <= 3, "{candles:?}");
-    let first = recorded("candles")[0]["t"].as_i64().unwrap();
+    assert_eq!(candles.len(), 3);
+    assert_eq!(candles[0].open_us, (first + 2 * HOUR) * 1_000);
     let candles = hyperliquid
         .candles(SWAP, Interval::H1, Some(first * 1_000), 3)
         .await
@@ -123,7 +133,8 @@ async fn open_interest_is_read_now_and_not_in_the_past() {
     let (_server, hyperliquid) = trader(MarketType::Swap).await;
     let ctx = recorded("meta_ctxs")[1][0].clone();
     let open = hyperliquid.open_interest(SWAP).await.unwrap();
-    assert_eq!(open.quantity, number(&ctx["openInterest"]));
+    // The exchange adds the longs and the shorts.
+    assert_eq!(open.quantity, number(&ctx["openInterest"]) / d("2"));
     let error = hyperliquid
         .open_interest_history(SWAP, Interval::H1, None, 10)
         .await

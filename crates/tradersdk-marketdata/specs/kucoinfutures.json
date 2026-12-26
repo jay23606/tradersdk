@@ -21,6 +21,7 @@
         "base_vol": "turnoverOf24h",
         "quote_vol": "volumeOf24h"
       },
+      "counted_twice": true,
       "note": "1.5 MB answer (about 730 contracts); inverse contracts (XBTUSDM) count volume in USD and turnover in coins"
     }
   ]

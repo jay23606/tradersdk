@@ -49,27 +49,29 @@ const SERVER_ERROR: i64 = 3;
 /// gone, and when Gate refuses a subscription: the reason is in the log.
 #[derive(Debug, Clone)]
 pub struct MarketStreamService {
-    market_type: MarketType,
-    testnet: bool,
+    config: ExchangeConfig,
     ws_url: Option<String>,
-    rest_url: Option<String>,
     silence: Duration,
 }
 
 impl MarketStreamService {
     pub fn new(market_type: MarketType) -> Self {
+        Self::with_config(ExchangeConfig::new(market_type))
+    }
+
+    /// The stream with these settings. Credentials are not needed. A clone of
+    /// the config of a trader shares its list of instruments.
+    pub fn with_config(config: ExchangeConfig) -> Self {
         Self {
-            market_type,
-            testnet: false,
+            config,
             ws_url: None,
-            rest_url: None,
             silence: SILENCE,
         }
     }
 
     /// Use the test network.
     pub fn testnet(mut self, testnet: bool) -> Self {
-        self.testnet = testnet;
+        self.config = self.config.testnet(testnet);
         self
     }
 
@@ -84,22 +86,23 @@ impl MarketStreamService {
     pub fn with_rest_api_url(mut self, url: impl Into<String>) -> Self {
         let url = url.into();
         let url = url.trim_end_matches('/');
-        self.rest_url = Some(url.strip_suffix(ROOT).unwrap_or(url).to_owned());
+        self.config = self.config.http_host(url.strip_suffix(ROOT).unwrap_or(url));
         self
     }
 
     /// One connection for each websocket that the symbols need.
     async fn connections(&self, subscription: &MarketDataSubscription) -> Result<Vec<Stream>> {
-        let mut config = ExchangeConfig::new(self.market_type).testnet(self.testnet);
-        if let Some(url) = &self.rest_url {
-            config = config.http_host(url);
-        }
-        let trader = GateTrader::with_config(config)?;
+        let ExchangeConfig {
+            market_type,
+            testnet,
+            ..
+        } = self.config;
+        let trader = GateTrader::with_config(self.config.clone())?;
         let mut groups: BTreeMap<String, Vec<Arc<Instrument>>> = BTreeMap::new();
         // Gate accepts a book of an unknown contract and then says nothing.
         for symbol in &subscription.symbols {
             let instrument = trader.instrument(symbol).await?;
-            let settle = match self.market_type {
+            let settle = match market_type {
                 MarketType::Spot => String::new(),
                 MarketType::Swap => settle_of(&instrument),
             };
@@ -109,17 +112,15 @@ impl MarketStreamService {
         for (settle, instruments) in groups {
             let url = match &self.ws_url {
                 Some(url) => url.clone(),
-                None => match self.market_type {
-                    MarketType::Spot => spot_ws(self.testnet).to_owned(),
-                    MarketType::Swap => futures_ws(&settle, self.testnet)
-                        .ok_or_else(|| {
-                            anyhow::anyhow!("gate has no test stream of {settle} contracts")
-                        })?
-                        .to_owned(),
-                },
+                None => self.config.ws_url(match market_type {
+                    MarketType::Spot => spot_ws(testnet),
+                    MarketType::Swap => futures_ws(&settle, testnet).ok_or_else(|| {
+                        anyhow::anyhow!("gate has no test stream of {settle} contracts")
+                    })?,
+                }),
             };
             streams.push(Stream {
-                market: self.market_type,
+                market: market_type,
                 url,
                 silence: self.silence,
                 instruments: instruments
@@ -150,7 +151,7 @@ impl MarketDataStream for MarketStreamService {
     }
 
     fn market_type(&self) -> MarketType {
-        self.market_type
+        self.config.market_type
     }
 
     async fn subscribe(

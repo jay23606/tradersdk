@@ -17,9 +17,9 @@ use crate::account::Feed;
 use crate::api::{Access, Api, Host};
 use crate::config::NAME;
 use crate::wire::{
-    coin, margin_mode, Cancelled, Changed, Contract, ContractStats, Created, DepthRow, FundingNow,
-    FuturesAccount, FuturesOrder, FuturesTicker, Names, Paged, PositionRow, SpotAccount, SpotLevel,
-    SpotOrder, SpotStats, SpotStop, SpotSymbol, TradeRow,
+    coin, margin_mode, one_side, Cancelled, Changed, Contract, ContractStats, Created, DepthRow,
+    FundingNow, FuturesAccount, FuturesOrder, FuturesTicker, Names, Paged, PositionRow,
+    SpotAccount, SpotLevel, SpotOrder, SpotStats, SpotStop, SpotSymbol, TradeRow,
 };
 
 // The settle coins with a futures account of their own.
@@ -32,6 +32,7 @@ const PAGE: usize = 1_000;
 const STOP_PAGE: usize = 500;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -51,6 +52,7 @@ const SPOT: Capabilities = Capabilities::of(&[
 
 // Futures orders cannot be changed, so no `EditOrder`.
 const SWAP: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -91,7 +93,7 @@ const SPOT_RULES: OrderRules = OrderRules {
     spot_market_sell: MarketUnit::Either,
     reduce_only: false,
     position_side: false,
-    client_id: CLIENT_ID,
+    client_id: Some(CLIENT_ID),
     ..OrderRules::BASIC
 };
 
@@ -101,7 +103,8 @@ const SWAP_RULES: OrderRules = OrderRules {
     reduce_only: true,
     position_side: true,
     attached_exits: true,
-    client_id: CLIENT_ID,
+    client_id: Some(CLIENT_ID),
+    leverage: &[InstrumentKind::Linear, InstrumentKind::Inverse],
     ..OrderRules::BASIC
 };
 
@@ -116,8 +119,14 @@ struct Margin {
 /// Spot pairs and perpetual futures of KuCoin.
 ///
 /// - There is no test environment: with `testnet` every call is refused.
-/// - On isolated margin KuCoin takes the leverage from each order. The adapter
-///   sends the one that was set through this client, and 1 when none was.
+/// - On isolated margin KuCoin takes the leverage from each order:
+///   [`OrderRequest::leverage`], else the one that was set through this client,
+///   and 1 when none was. After a restart nothing is set. On cross margin the
+///   leverage is a setting of the account, and an order that names one is
+///   refused.
+/// - With [`ExchangeConfig::partner`] every signed request and the order
+///   WebSocket carry the broker. KuCoin does not document the signature of the
+///   WebSocket, so the one of the HTTP API is sent there.
 /// - A change of a spot order makes a new order at KuCoin: its exchange id is
 ///   another one, its client id stays. Futures orders cannot be changed.
 /// - Orders and cancellations go over a WebSocket when it is open, see
@@ -141,8 +150,8 @@ impl KucoinTrader {
 
     fn unchecked(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
             margin: Arc::default(),
         })
     }
@@ -183,6 +192,32 @@ impl KucoinTrader {
             MarketType::Spot => Host::Spot,
             MarketType::Swap => Host::Futures,
         }
+    }
+
+    /// The last price and the best bid and ask.
+    async fn best(&self, instrument: &Instrument) -> ExchangeResult<Ticker> {
+        let native = &instrument.native;
+        let no_price = || ExchangeError::invalid_response(NAME, format!("no price for {native}"));
+        let (last, bid, ask, ts_us) = if self.market_type() == MarketType::Spot {
+            let path = format!("/api/v1/market/orderbook/level1?symbol={native}");
+            let level: Option<SpotLevel> = self.public(&path).await?;
+            let level = level.ok_or_else(no_price)?;
+            (level.price, level.best_bid, level.best_ask, level.time)
+        } else {
+            let path = format!("/api/v1/ticker?symbol={native}");
+            let row: Option<FuturesTicker> = self.public(&path).await?;
+            let row = row.ok_or_else(no_price)?;
+            let ts_us = row.ts.map(|ns| ns / 1_000);
+            (row.price, row.best_bid_price, row.best_ask_price, ts_us)
+        };
+        Ok(Ticker {
+            symbol: instrument.symbol.clone(),
+            last: Some(last.ok_or_else(no_price)?),
+            bid,
+            ask,
+            ts_us,
+            ..Ticker::default()
+        })
     }
 
     pub(crate) async fn public<T: serde::de::DeserializeOwned>(
@@ -359,7 +394,7 @@ impl KucoinTrader {
         // The WebSocket has no trigger orders and no attached exits.
         let plain_order = path == "/api/v1/orders" && order.trigger_price.is_none();
         loop {
-            self.set_margin_fields(&mut body, &native, mode, order.reduce_only);
+            self.set_margin_fields(&mut body, order, mode)?;
             let answer = match plain_order {
                 true => self.api.over_socket("futures.order", &body).await,
                 false => None,
@@ -379,15 +414,41 @@ impl KucoinTrader {
         }
     }
 
-    fn set_margin_fields(&self, body: &mut Value, native: &str, mode: MarginMode, closing: bool) {
+    fn set_margin_fields(
+        &self,
+        body: &mut Value,
+        order: &PreparedOrder,
+        mode: MarginMode,
+    ) -> ExchangeResult<()> {
         body["marginMode"] = json!(mode_name(mode));
         if let Some(fields) = body.as_object_mut() {
             fields.remove("leverage");
         }
-        if mode == MarginMode::Isolated && !closing {
-            let leverage = self.known_margin().leverage.get(native).copied();
-            body["leverage"] = json!(leverage.unwrap_or(1));
+        // An order that closes a position has no use for a leverage.
+        if order.reduce_only {
+            return Ok(());
         }
+        let instrument = &order.instrument;
+        match (mode, order.leverage) {
+            (MarginMode::Isolated, named) => {
+                let kept = || {
+                    self.known_margin()
+                        .leverage
+                        .get(&instrument.native)
+                        .copied()
+                };
+                body["leverage"] = json!(named.or_else(kept).unwrap_or(1));
+            }
+            (MarginMode::Cross, Some(_)) => {
+                let message = format!(
+                    "{} is on cross margin, where the leverage is a setting: call set_leverage",
+                    instrument.symbol
+                );
+                return Err(ExchangeError::invalid_order(NAME, message));
+            }
+            (MarginMode::Cross, None) => {}
+        }
+        Ok(())
     }
 
     fn spot_params(order: &PreparedOrder) -> (&'static str, Value) {
@@ -710,54 +771,46 @@ impl Exchange for KucoinTrader {
     async fn ticker(&self, symbol: &str) -> ExchangeResult<Ticker> {
         let instrument = self.instrument(symbol).await?;
         let native = &instrument.native;
-        let no_price = || ExchangeError::invalid_response(NAME, format!("no price for {native}"));
+        let open = |last: Option<Decimal>, change: Option<Decimal>| {
+            last.zip(change).map(|(last, change)| last - change)
+        };
         if self.market_type() == MarketType::Spot {
-            let path = format!("/api/v1/market/orderbook/level1?symbol={native}");
-            let level: Option<SpotLevel> = self.public(&path).await?;
-            let level = level.ok_or_else(no_price)?;
-            let last = level.price.ok_or_else(no_price)?;
             let path = format!("/api/v1/market/stats?symbol={native}");
-            let stats: SpotStats = self.public(&path).await?;
+            let stats = self.public::<SpotStats>(&path);
+            let (best, stats) = tokio::try_join!(self.best(&instrument), stats)?;
             return Ok(Ticker {
-                symbol: instrument.symbol.clone(),
-                last: Some(last),
-                bid: level.best_bid,
-                ask: level.best_ask,
-                mark: None,
-                index: None,
                 high_24h: stats.high,
                 low_24h: stats.low,
-                open_24h: stats.change_price.map(|change| last - change),
-                volume_24h: stats.vol,
-                turnover_24h: stats.vol_value,
-                ts_us: level.time,
+                open_24h: open(best.last, stats.change_price),
+                volume_24h: stats.vol.map(one_side),
+                turnover_24h: stats.vol_value.map(one_side),
+                ..best
             });
         }
-        let path = format!("/api/v1/ticker?symbol={native}");
-        let ticker: Option<FuturesTicker> = self.public(&path).await?;
-        let ticker = ticker.ok_or_else(no_price)?;
-        let last = ticker.price.ok_or_else(no_price)?;
         let path = format!("/api/v1/contracts/{native}");
-        let stats: ContractStats = self.public(&path).await?;
+        let stats = self.public::<ContractStats>(&path);
+        let (best, stats) = tokio::try_join!(self.best(&instrument), stats)?;
+        let volume = stats.volume.map(one_side);
         Ok(Ticker {
-            symbol: instrument.symbol.clone(),
-            last: Some(last),
-            bid: ticker.best_bid_price,
-            ask: ticker.best_ask_price,
             mark: stats.mark_price,
             index: stats.index_price,
             high_24h: stats.high_price,
             low_24h: stats.low_price,
-            open_24h: stats.price_chg.map(|change| last - change),
-            volume_24h: stats.volume,
+            open_24h: open(best.last, stats.price_chg),
+            volume_24h: volume,
             // An inverse contract is one unit of the quote currency, so the
             // size is the value. KuCoin's turnover is in the coin.
             turnover_24h: match instrument.kind {
-                InstrumentKind::Inverse => stats.volume,
-                _ => stats.turnover,
+                InstrumentKind::Inverse => volume,
+                _ => stats.turnover.map(one_side),
             },
-            ts_us: ticker.ts.map(|ns| ns / 1_000),
+            ..best
         })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        self.best(&instrument).await
     }
 
     async fn order_book(&self, symbol: &str, depth: u32) -> ExchangeResult<OrderBook> {

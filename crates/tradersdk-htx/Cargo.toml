@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-htx"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "HTX adapter for tradersdk: spot, USDT-M and coin-M perpetuals"
 license = "MIT"
@@ -8,7 +8,7 @@ repository = "https://github.com/suenot/tradersdk"
 homepage = "https://tradersdk.com"
 
 [dependencies]
-tradersdk-core = { path = "../tradersdk-core", version = "0.9" }
+tradersdk-core = { path = "../tradersdk-core" }
 anyhow = "1.0"
 async-trait = "0.1"
 rust_decimal = "1.33"

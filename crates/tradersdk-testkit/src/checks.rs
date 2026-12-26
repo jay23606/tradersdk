@@ -97,11 +97,15 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         a_spot_buy_can_be_sized_in_quote
         a_refusal_is_reported
         a_lost_order_is_unknown_and_not_repeated
+        a_given_client_id_is_sent_or_refused
+        a_leverage_that_cannot_be_is_refused
         a_rate_limit_is_reported
         cancels_name_the_order
         an_edited_order_can_be_cancelled
         statuses_are_understood
         reads_survive_a_bad_moment
+        the_best_prices_take_one_request
+        clones_of_a_config_share_the_instruments
         requests_are_signed
         a_private_call_needs_a_key
         the_test_environment_is_not_the_real_market
@@ -125,6 +129,7 @@ pub async fn failures(subject: &Subject) -> Vec<String> {
         a_spot_buy_can_be_sized_in_quote
         a_refusal_is_reported
         a_lost_order_is_unknown_and_not_repeated
+        a_given_client_id_is_sent_or_refused
         a_rate_limit_is_reported
         cancels_name_the_order
         an_edited_order_can_be_cancelled
@@ -143,6 +148,7 @@ struct Stand<'a> {
     server: MockHttp,
     /// The order WebSocket in front of the server.
     bridge: Option<Bridge>,
+    config: ExchangeConfig,
     exchange: Arc<dyn Exchange>,
     instrument: Arc<Instrument>,
 }
@@ -190,8 +196,9 @@ impl<'a> Stand<'a> {
         let config = ExchangeConfig::new(subject.market)
             .http_host(server.url())
             .ws_host(ws_host);
+        let config = change(config);
         let exchange =
-            (subject.build)(change(config)).map_err(|error| format!("not built: {error}"))?;
+            (subject.build)(config.clone()).map_err(|error| format!("not built: {error}"))?;
         let instrument = exchange
             .instrument(subject.symbol)
             .await
@@ -200,6 +207,7 @@ impl<'a> Stand<'a> {
             subject,
             server,
             bridge,
+            config,
             exchange,
             instrument,
         })
@@ -283,6 +291,11 @@ impl<'a> Stand<'a> {
         }
     }
 
+    /// Whether this is a client id on an exchange whose orders have none.
+    fn cannot_name(&self, id: &OrderId) -> bool {
+        matches!(id, OrderId::Client(_)) && self.exchange.order_rules().client_id.is_none()
+    }
+
     /// Place an order that must fail.
     async fn refusal(&self, request: &OrderRequest) -> Result<ExchangeError, String> {
         match self.exchange.place_order(request).await {
@@ -353,6 +366,7 @@ async fn call(exchange: &dyn Exchange, subject: &Subject, what: Capability) -> E
         call.await.map(|_| ())
     }
     match what {
+        Capability::ServerTime => done(exchange.server_time_us()).await,
         Capability::Ticker => done(exchange.ticker(symbol)).await,
         Capability::OrderBook => done(exchange.order_book(symbol, 5)).await,
         Capability::Candles => done(exchange.candles(symbol, Interval::H1, None, 10)).await,
@@ -461,8 +475,13 @@ async fn market_orders_arrive_as_asked(subject: Case<'_>) -> Outcome {
         })?;
         same(
             "the client order id",
-            wire.client_order_id.as_deref(),
-            Some(ack.client_order_id.as_str()),
+            &wire.client_order_id,
+            &ack.client_order_id,
+        )?;
+        same(
+            "whether there is a client order id",
+            wire.client_order_id.is_some(),
+            stand.exchange.order_rules().client_id.is_some(),
         )?;
     }
     Ok(())
@@ -528,12 +547,19 @@ async fn too_small_an_order_is_not_sent(subject: Case<'_>) -> Outcome {
 
 async fn reducing_orders_say_so(subject: Case<'_>) -> Outcome {
     let stand = Stand::new(subject).await?;
-    if !stand.exchange.order_rules().reduce_only {
-        return ensure(subject.market == MarketType::Spot, || {
-            "a swap market without reduce-only orders cannot close a position safely".into()
-        });
-    }
     let request = subject.market_order(OrderSide::Sell).reduce_only(true);
+    if !stand.exchange.order_rules().reduce_only {
+        if subject.market == MarketType::Spot {
+            return Ok(());
+        }
+        // A plain order in its place could open the opposite position.
+        let error = stand.refusal(&request).await?;
+        same("the error", error.kind(), ErrorKind::Unsupported)?;
+        let closed = stand.exchange.close_position(subject.symbol, None).await;
+        let kind = closed.err().map(|error| error.kind());
+        same("close_position", kind, Some(ErrorKind::Unsupported))?;
+        return same("the number of requests", stand.orders().len(), 0);
+    }
     let (wire, _) = stand.place(&request).await?;
     same("the side", wire.side, OrderSide::Sell)?;
     same("the position", wire.position, None)?;
@@ -635,7 +661,11 @@ async fn a_lost_order_is_unknown_and_not_repeated(subject: Case<'_>) -> Outcome 
             .client_order_id;
         let label = format!("after {what} the error");
         same(&label, error.kind(), ErrorKind::OutcomeUnknown)?;
-        ensure(sent.is_some(), || "no client order id was sent".into())?;
+        same(
+            "whether a client order id was sent",
+            sent.is_some(),
+            stand.exchange.order_rules().client_id.is_some(),
+        )?;
         same(
             &format!("after {what} the id"),
             error.client_order_id(),
@@ -643,6 +673,47 @@ async fn a_lost_order_is_unknown_and_not_repeated(subject: Case<'_>) -> Outcome 
         )?;
     }
     Ok(())
+}
+
+/// An id of the caller goes to the exchange as it is. Where orders have no field
+/// for one, the order is refused before it is sent.
+async fn a_given_client_id_is_sent_or_refused(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    let order = subject.market_order(OrderSide::Buy);
+    let Some(rule) = stand.exchange.order_rules().client_id else {
+        let error = stand.refusal(&order.client_order_id("7310044")).await?;
+        same("the error", error.kind(), ErrorKind::Unsupported)?;
+        return same("the number of requests", stand.orders().len(), 0);
+    };
+    let id = rule.generate();
+    let (wire, _) = stand.place(&order.client_order_id(&id)).await?;
+    same("the client order id", wire.client_order_id, Some(id))
+}
+
+/// An order that names a leverage is refused before it is sent where orders have
+/// no field for one. Where they have it, so is a leverage that nobody takes.
+async fn a_leverage_that_cannot_be_is_refused(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    let instrument = stand.exchange.instrument(subject.symbol).await;
+    let instrument = instrument.map_err(|error| format!("no instrument: {error}"))?;
+    let taken = stand.exchange.order_rules().leverage;
+    let (leverage, kind) = match subject.market {
+        MarketType::Spot => (2, ErrorKind::InvalidOrder),
+        MarketType::Swap if taken.contains(&instrument.kind) => (0, ErrorKind::InvalidOrder),
+        MarketType::Swap => (2, ErrorKind::Unsupported),
+    };
+    let order = subject.market_order(OrderSide::Buy).leverage(leverage);
+    let error = stand.refusal(&order).await?;
+    same("the error", error.kind(), kind)?;
+    same("the number of requests", stand.orders().len(), 0)
+}
+
+/// The ids the kit asks for: that of the exchange, and that of the client.
+fn order_ids() -> [OrderId; 2] {
+    [
+        OrderId::Exchange("7310042".into()),
+        OrderId::Client("7310043".into()),
+    ]
 }
 
 async fn a_rate_limit_is_reported(subject: Case<'_>) -> Outcome {
@@ -658,18 +729,20 @@ async fn a_rate_limit_is_reported(subject: Case<'_>) -> Outcome {
 
 async fn cancels_name_the_order(subject: Case<'_>) -> Outcome {
     let (method, path) = subject.cancel;
-    for id in [
-        OrderId::Exchange("7310042".into()),
-        OrderId::Client("7310043".into()),
-    ] {
+    for id in order_ids() {
         let stand = Stand::new(subject).await?;
         stand.server.on(method, path, (subject.cancel_unknown)());
         let error = match stand.exchange.cancel_order(subject.symbol, &id).await {
             Ok(()) => return Err("the cancel of an unknown order succeeded".into()),
             Err(error) => error,
         };
-        same("the error", error.kind(), ErrorKind::OrderNotFound)?;
         let requests = stand.server.requests_to(method, path);
+        if stand.cannot_name(&id) {
+            same("the error", error.kind(), ErrorKind::Unsupported)?;
+            same("the cancel requests", requests.len(), 0)?;
+            continue;
+        }
+        same("the error", error.kind(), ErrorKind::OrderNotFound)?;
         // An order that the WebSocket does not find may be looked for over HTTP
         // as well, where trigger orders are out of reach of the WebSocket.
         let first = requests.len().min(1);
@@ -699,11 +772,11 @@ async fn an_edited_order_can_be_cancelled(subject: Case<'_>) -> Outcome {
         return Ok(());
     }
     let symbol = subject.symbol;
-    for id in [
-        OrderId::Exchange("7310042".into()),
-        OrderId::Client("7310043".into()),
-    ] {
+    for id in order_ids() {
         let stand = Stand::new(subject).await?;
+        if stand.cannot_name(&id) {
+            continue;
+        }
         (subject.mount_order)(&stand.server, subject.statuses[0].0);
         (edit.mount)(&stand.server);
         let before = stand.server.requests().len();
@@ -794,6 +867,55 @@ async fn reads_survive_a_bad_moment(subject: Case<'_>) -> Outcome {
     same("the error", error.kind(), ErrorKind::InvalidResponse)?;
     ensure(error.to_string().len() < 600, || {
         "the error carries the whole page".into()
+    })
+}
+
+/// A market order that needs a price waits for them.
+async fn the_best_prices_take_one_request(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    if !stand.exchange.capabilities().has(Capability::Ticker) {
+        return Ok(());
+    }
+    let before = stand.server.requests().len();
+    let prices = stand
+        .exchange
+        .best_prices(subject.symbol)
+        .await
+        .map_err(|error| format!("no best prices: {error}"))?;
+    let requests = stand.server.requests();
+    let paths: Vec<&str> = requests[before..]
+        .iter()
+        .map(|request| request.path.as_str())
+        .collect();
+    ensure(paths.len() == 1, || {
+        format!("the best prices took {} requests: {paths:?}", paths.len())
+    })?;
+    for side in [OrderSide::Buy, OrderSide::Sell] {
+        ensure(prices.price_for(side).is_some(), || {
+            format!("the best prices have none to {side:?} at: {prices:?}")
+        })?;
+    }
+    Ok(())
+}
+
+/// A trader and a market stream of one config ask for the list once.
+async fn clones_of_a_config_share_the_instruments(subject: Case<'_>) -> Outcome {
+    let stand = Stand::new(subject).await?;
+    let list = |exchange: Arc<dyn Exchange>| async move {
+        let list = exchange.instruments().await;
+        list.map_err(|error| format!("no instruments: {error}"))
+    };
+    let first = list(stand.exchange.clone()).await?;
+    let before = stand.server.requests().len();
+    let second = (subject.build)(stand.config.clone())
+        .map_err(|error| format!("not built a second time: {error}"))?;
+    let shared = Arc::ptr_eq(&first, &list(second).await?);
+    let asked = stand.server.requests().len() - before;
+    ensure(shared && asked == 0, || {
+        format!(
+            "a second adapter of the same config read a list of its own ({asked} requests): \
+             take the cache from `ExchangeConfig::instrument_cache`"
+        )
     })
 }
 
@@ -947,10 +1069,11 @@ async fn answers_find_their_orders(subject: Case<'_>) -> Outcome {
     let orders = stand.orders();
     stand.came_the_right_way(&orders)?;
     same("the number of requests", orders.len(), 2)?;
-    let taken = (subject.read_order)(&orders[0])?.client_order_id;
+    let taken = (subject.read_order)(&orders[0])?;
     match (buy, sell) {
         (Ok(ack), Err(error)) | (Err(error), Ok(ack)) => {
-            same("the accepted order", Some(ack.client_order_id), taken)?;
+            same("the accepted order", ack.side, taken.side)?;
+            same("its client id", ack.client_order_id, taken.client_order_id)?;
             same("the error of the other one", error.kind(), kind)
         }
         other => Err(format!(
@@ -999,9 +1122,11 @@ async fn a_refused_sign_in_stops_no_order(subject: Case<'_>) -> Outcome {
 async fn reads_open_no_order_socket(subject: Case<'_>) -> Outcome {
     let stand = Stand::unopened(subject).await?;
     for what in stand.exchange.capabilities().iter() {
+        // Gemini tells the time over a WebSocket of its own.
         let opens = matches!(
             what,
-            Capability::ConnectOrders
+            Capability::ServerTime
+                | Capability::ConnectOrders
                 | Capability::PlaceOrder
                 | Capability::EditOrder
                 | Capability::CancelOrder

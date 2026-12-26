@@ -23,6 +23,7 @@ use crate::wire::{
 };
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -132,8 +133,8 @@ impl GateTrader {
     /// When the HTTP client cannot start.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 
@@ -628,7 +629,7 @@ impl Exchange for GateTrader {
             reduce_only: swap,
             position_side: swap,
             attached_exits: false,
-            client_id: ClientIdRule::new(ClientIdFormat::Dashed, 30).with_prefix("t-"),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Dashed, 30).with_prefix("t-")),
             ..OrderRules::BASIC
         }
     }

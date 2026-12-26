@@ -5,7 +5,7 @@
 pub use tradersdk_providers::ExchangeError;
 pub use tradersdk_providers::ExchangeTrader;
 pub use tradersdk_providers::{
-    create_exchange, create_trader, supported_exchanges, ExchangeCredentials,
+    create_exchange, create_market_stream, create_trader, supported_exchanges, ExchangeCredentials,
 };
 
 // One module for each exchange, behind the feature of the same name.
@@ -45,6 +45,24 @@ pub use tradersdk_providers::deribit;
 #[cfg(feature = "phemex")]
 pub use tradersdk_providers::phemex;
 
+#[cfg(feature = "upbit")]
+pub use tradersdk_providers::upbit;
+
+#[cfg(feature = "whitebit")]
+pub use tradersdk_providers::whitebit;
+
+#[cfg(feature = "bithumb")]
+pub use tradersdk_providers::bithumb;
+
+#[cfg(feature = "cryptocom")]
+pub use tradersdk_providers::cryptocom;
+
+#[cfg(feature = "gemini")]
+pub use tradersdk_providers::gemini;
+
+#[cfg(feature = "bitflyer")]
+pub use tradersdk_providers::bitflyer;
+
 #[cfg(feature = "xt")]
 pub use tradersdk_providers::xt;
 
@@ -53,9 +71,6 @@ pub use tradersdk_providers::htx;
 
 #[cfg(feature = "bitfinex")]
 pub use tradersdk_providers::bitfinex;
-
-#[cfg(feature = "bitmart")]
-pub use tradersdk_providers::bitmart;
 
 #[cfg(feature = "lbank")]
 pub use tradersdk_providers::lbank;

@@ -68,11 +68,22 @@ pub trait Exchange: Send + Sync {
     async fn load_instruments(&self) -> ExchangeResult<Vec<Instrument>>;
 
     /// Clock of the exchange, in microseconds.
-    async fn server_time_us(&self) -> ExchangeResult<i64>;
+    async fn server_time_us(&self) -> ExchangeResult<i64> {
+        Err(self.unsupported("server_time_us"))
+    }
 
     /// Prices and 24-hour statistics.
     async fn ticker(&self, _symbol: &str) -> ExchangeResult<Ticker> {
         Err(self.unsupported("ticker"))
+    }
+
+    /// The best bid and ask, without waiting for anything else.
+    ///
+    /// The library asks for them before a market order that needs a price. The
+    /// answer is a [`Ticker`] with whatever else the same request brings. An
+    /// adapter whose ticker takes more than one request has its own version.
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        self.ticker(symbol).await
     }
 
     /// Best `depth` levels of the book.
@@ -144,6 +155,11 @@ pub trait Exchange: Send + Sync {
     }
 
     /// Set the leverage of a symbol. `Ok` when it already has this value.
+    ///
+    /// Where [`OrderRules::leverage`] names the contract, the exchange may keep
+    /// no such setting: the adapter then remembers the value for its next orders,
+    /// and a new client does not know it. Name it in
+    /// [`OrderRequest::leverage`] there.
     async fn set_leverage(&self, _symbol: &str, _leverage: u32) -> ExchangeResult<()> {
         Err(self.unsupported("set_leverage"))
     }
@@ -249,6 +265,16 @@ pub trait Exchange: Send + Sync {
         ExchangeError::unsupported(self.name(), format!("{call} on {:?}", self.market_type()))
     }
 
+    /// Reach the exchange with a public HTTP request, always a new one. Returns
+    /// its clock in microseconds, or `None` where the answer has no time. An
+    /// exchange that tells no time is asked for its list of instruments.
+    async fn ping(&self) -> ExchangeResult<Option<i64>> {
+        if self.capabilities().has(Capability::ServerTime) {
+            return self.server_time_us().await.map(Some);
+        }
+        self.load_instruments().await.map(|_| None)
+    }
+
     /// All instruments of this market, at most an hour old.
     async fn instruments(&self) -> ExchangeResult<Arc<InstrumentBook>> {
         self.instrument_cache()
@@ -282,8 +308,8 @@ pub trait Exchange: Send + Sync {
         let instrument = self.instrument(&request.symbol).await?;
         let rules = self.order_rules();
         let price = if order::needs_market_price(request, &instrument, &rules) {
-            let ticker = self.ticker(&instrument.symbol).await?;
-            ticker.price_for(request.side)
+            let prices = self.best_prices(&instrument.symbol).await?;
+            prices.price_for(request.side)
         } else {
             None
         };
@@ -310,7 +336,8 @@ pub trait Exchange: Send + Sync {
     /// Close the position of a symbol at the market price: both sides of a
     /// hedged account, or only `side`.
     ///
-    /// [`ErrorKind::PositionNotFound`] when there is nothing to close.
+    /// [`ErrorKind::PositionNotFound`] when there is nothing to close, and
+    /// [`ErrorKind::Unsupported`] on an exchange without reduce-only orders.
     async fn close_position(
         &self,
         symbol: &str,
@@ -450,7 +477,7 @@ async fn submit<E: Exchange + ?Sized>(
         .submit_order(order)
         .await
         .and_then(|ack| order::check_ack(exchange.name(), ack))
-        .map_err(|error| order::name_order(error, &order.client_order_id))
+        .map_err(|error| order::name_order(error, order))
 }
 
 async fn close_positions<E: Exchange + ?Sized>(
@@ -458,7 +485,8 @@ async fn close_positions<E: Exchange + ?Sized>(
     symbol: &str,
     side: Option<PositionSide>,
 ) -> ExchangeResult<Vec<ClosedPosition>> {
-    if exchange.market_type() == MarketType::Spot {
+    // An order that is not reduce-only could open the opposite position.
+    if exchange.market_type() == MarketType::Spot || !exchange.order_rules().reduce_only {
         return Err(exchange.unsupported("close_position"));
     }
     let instrument = exchange.instrument(symbol).await?;
@@ -519,7 +547,10 @@ async fn open_position<E: Exchange + ?Sized>(
     };
     let price = match entry.reference_price {
         Some(price) => Some(price),
-        None => exchange.ticker(&instrument.symbol).await?.price_for(side),
+        None => {
+            let prices = exchange.best_prices(&instrument.symbol).await?;
+            prices.price_for(side)
+        }
     };
     let price = price
         .filter(|price| *price > Decimal::ZERO)

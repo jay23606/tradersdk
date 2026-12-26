@@ -378,6 +378,17 @@ async fn sizes_from_contracts_are_in_coins() {
     let ticker = okx.ticker(SWAP).await.unwrap();
     // 12242741.08 contracts of 0.01 BTC.
     assert_eq!(ticker.volume_24h, Some(d("122427.4108")));
+    // The mark price and the index come from two more requests.
+    assert_eq!(
+        (ticker.mark, ticker.index),
+        (Some(d("48250.1")), Some(d("48271.6")))
+    );
+    let asked = |path| server.requests_to("GET", path)[0].clone();
+    let mark = asked("/api/v5/public/mark-price");
+    assert_eq!(mark.field("instId").as_deref(), Some("BTC-USDT-SWAP"));
+    assert_eq!(mark.field("instType").as_deref(), Some("SWAP"));
+    let index = asked("/api/v5/market/index-tickers");
+    assert_eq!(index.field("instId").as_deref(), Some("BTC-USDT"));
     let book = Answer::json(recorded("books"));
     server.on("GET", "/api/v5/market/books", book);
     let interest = Answer::json(recorded("open_interest"));

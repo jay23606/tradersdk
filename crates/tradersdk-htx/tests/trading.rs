@@ -320,6 +320,25 @@ async fn an_order_with_a_lost_answer_keeps_its_id() {
     assert_eq!(bodies[0]["client_order_id"], "7310043");
 }
 
+/// The leverage of a coin margined contract is a field of the order, that of a
+/// USDT margined one is a setting.
+#[tokio::test]
+async fn only_a_coin_margined_order_names_its_leverage() {
+    let (server, htx) = htx(MarketType::Swap).await;
+    let id = json!({"order_id": 7_310_042, "order_id_str": "7310042"});
+    server.on("POST", INVERSE_CREATE, ok(id));
+    let order = market(INVERSE, OrderSide::Buy, "500").leverage(3);
+    // The account is not asked: it has no answer here.
+    htx.place_order(&order).await.unwrap();
+    assert_eq!(sent(&server, INVERSE_CREATE)[0]["lever_rate"], 3);
+
+    let order = market(SWAP, OrderSide::Buy, "0.01").leverage(3);
+    let error = htx.place_order(&order).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported, "{error}");
+    assert!(error.message().contains("set_leverage"), "{error}");
+    assert!(sent(&server, CREATE).is_empty());
+}
+
 #[tokio::test]
 async fn a_coin_margined_order_is_sized_in_dollars() {
     let (server, htx) = htx(MarketType::Swap).await;

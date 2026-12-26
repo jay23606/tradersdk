@@ -1,0 +1,309 @@
+{
+ "rc": 0,
+ "mc": "SUCCESS",
+ "ma": [],
+ "result": {
+  "time": 1798142500332,
+  "version": "8edde59d2547fa843da4ea97248d4723",
+  "symbols": [
+   {
+    "id": 614,
+    "symbol": "btc_usdt",
+    "displayName": "BTC/USDT",
+    "type": "normal",
+    "state": "ONLINE",
+    "stateTime": 1554048000000,
+    "tradingEnabled": true,
+    "openapiEnabled": true,
+    "nextStateTime": null,
+    "nextState": null,
+    "depthMergePrecision": 5,
+    "baseCurrency": "btc",
+    "baseCurrencyPrecision": 10,
+    "baseCurrencyId": 2,
+    "baseCurrencyLogo": "https://a.static-global.com/1/currency/2766ded1-6427-4258-85ef-3179d183c404-1732260170319.png",
+    "quoteCurrency": "usdt",
+    "quoteCurrencyPrecision": 8,
+    "quoteCurrencyId": 11,
+    "pricePrecision": 2,
+    "quantityPrecision": 5,
+    "orderTypes": [
+     "LIMIT",
+     "MARKET"
+    ],
+    "timeInForces": [
+     "GTC",
+     "IOC"
+    ],
+    "displayWeight": 10001,
+    "displayLevel": "FULL",
+    "plates": [
+     283
+    ],
+    "businessNameI18n": null,
+    "tags": [],
+    "filters": [
+     {
+      "filter": "PROTECTION_LIMIT",
+      "sellPriceLimitCoefficient": "0.8",
+      "buyMaxDeviation": "0.8",
+      "buyPriceLimitCoefficient": "4",
+      "sellMaxDeviation": "4"
+     },
+     {
+      "filter": "PROTECTION_MARKET",
+      "maxDeviation": "0.02"
+     },
+     {
+      "filter": "QUOTE_QTY",
+      "min": "1",
+      "avgPriceMins": "5"
+     }
+    ],
+    "takerFeeRate": "0.002",
+    "makerFeeRate": "0.002",
+    "chainRelation": [
+     {
+      "chainId": 2,
+      "contract": ""
+     },
+     {
+      "chainId": 1105,
+      "contract": "1PLkYmBWchh8cFaNVb57senBzfcjFmByHi"
+     },
+     {
+      "chainId": 715,
+      "contract": "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c"
+     },
+     {
+      "chainId": 5,
+      "contract": "0x9BE89D2a4cd102D8Fecc6BF9dA793be995C22541"
+     },
+     {
+      "chainId": 2245,
+      "contract": ""
+     },
+     {
+      "chainId": 2395,
+      "contract": ""
+     }
+    ]
+   },
+   {
+    "id": 616,
+    "symbol": "eth_usdt",
+    "displayName": "ETH/USDT",
+    "type": "normal",
+    "state": "ONLINE",
+    "stateTime": 1554048000000,
+    "tradingEnabled": true,
+    "openapiEnabled": true,
+    "nextStateTime": null,
+    "nextState": null,
+    "depthMergePrecision": 5,
+    "baseCurrency": "eth",
+    "baseCurrencyPrecision": 8,
+    "baseCurrencyId": 5,
+    "baseCurrencyLogo": "https://a.static-global.com/1/currency/5416a750-95fe-4ea7-8fd1-0e4780594251-1732260189379.png",
+    "quoteCurrency": "usdt",
+    "quoteCurrencyPrecision": 8,
+    "quoteCurrencyId": 11,
+    "pricePrecision": 2,
+    "quantityPrecision": 4,
+    "orderTypes": [
+     "LIMIT",
+     "MARKET"
+    ],
+    "timeInForces": [
+     "GTC",
+     "IOC"
+    ],
+    "displayWeight": 10000,
+    "displayLevel": "FULL",
+    "plates": [
+     283
+    ],
+    "businessNameI18n": null,
+    "tags": [],
+    "filters": [
+     {
+      "filter": "PROTECTION_LIMIT",
+      "sellPriceLimitCoefficient": "0.8",
+      "buyMaxDeviation": "0.8",
+      "buyPriceLimitCoefficient": "4",
+      "sellMaxDeviation": "4"
+     },
+     {
+      "filter": "PROTECTION_MARKET",
+      "maxDeviation": "0.02"
+     },
+     {
+      "filter": "QUOTE_QTY",
+      "min": "1",
+      "avgPriceMins": "5"
+     }
+    ],
+    "takerFeeRate": "0.002",
+    "makerFeeRate": "0.002",
+    "chainRelation": [
+     {
+      "chainId": 5,
+      "contract": ""
+     },
+     {
+      "chainId": 1105,
+      "contract": "0xe0a616c3659be29567e08819772e6905307adf21"
+     },
+     {
+      "chainId": 1464,
+      "contract": "0xb21E5773d8e8dCB1F4ca28b3F076171c5A440bd1"
+     },
+     {
+      "chainId": 2178,
+      "contract": ""
+     },
+     {
+      "chainId": 1664,
+      "contract": ""
+     },
+     {
+      "chainId": 2227,
+      "contract": ""
+     },
+     {
+      "chainId": 2232,
+      "contract": ""
+     },
+     {
+      "chainId": 2238,
+      "contract": ""
+     },
+     {
+      "chainId": 2225,
+      "contract": ""
+     },
+     {
+      "chainId": 2258,
+      "contract": ""
+     },
+     {
+      "chainId": 2264,
+      "contract": ""
+     },
+     {
+      "chainId": 2268,
+      "contract": ""
+     },
+     {
+      "chainId": 268,
+      "contract": ""
+     },
+     {
+      "chainId": 2247,
+      "contract": ""
+     },
+     {
+      "chainId": 2284,
+      "contract": ""
+     },
+     {
+      "chainId": 1769,
+      "contract": ""
+     },
+     {
+      "chainId": 2287,
+      "contract": ""
+     },
+     {
+      "chainId": 2289,
+      "contract": ""
+     },
+     {
+      "chainId": 715,
+      "contract": "0x2170Ed0880ac9A755fd29B2688956BD959F933F8  "
+     },
+     {
+      "chainId": 2304,
+      "contract": ""
+     },
+     {
+      "chainId": 2330,
+      "contract": ""
+     },
+     {
+      "chainId": 2391,
+      "contract": ""
+     },
+     {
+      "chainId": 2403,
+      "contract": ""
+     }
+    ]
+   },
+   {
+    "id": 660,
+    "symbol": "doge_usdt",
+    "displayName": "DOGE/USDT",
+    "type": "normal",
+    "state": "ONLINE",
+    "stateTime": 1554048000000,
+    "tradingEnabled": true,
+    "openapiEnabled": true,
+    "nextStateTime": null,
+    "nextState": null,
+    "depthMergePrecision": 5,
+    "baseCurrency": "doge",
+    "baseCurrencyPrecision": 8,
+    "baseCurrencyId": 131,
+    "baseCurrencyLogo": "https://a.static-global.com/1/currency/doge.png",
+    "quoteCurrency": "usdt",
+    "quoteCurrencyPrecision": 8,
+    "quoteCurrencyId": 11,
+    "pricePrecision": 5,
+    "quantityPrecision": 0,
+    "orderTypes": [
+     "LIMIT",
+     "MARKET"
+    ],
+    "timeInForces": [
+     "GTC",
+     "IOC"
+    ],
+    "displayWeight": 9994,
+    "displayLevel": "FULL",
+    "plates": [
+     140,
+     283
+    ],
+    "businessNameI18n": null,
+    "tags": [],
+    "filters": [
+     {
+      "filter": "PROTECTION_LIMIT",
+      "sellPriceLimitCoefficient": "0.8",
+      "buyMaxDeviation": "0.8",
+      "buyPriceLimitCoefficient": "4",
+      "sellMaxDeviation": "4"
+     },
+     {
+      "filter": "PROTECTION_MARKET",
+      "maxDeviation": "0.02"
+     },
+     {
+      "filter": "QUOTE_QTY",
+      "min": "1",
+      "avgPriceMins": "5"
+     }
+    ],
+    "takerFeeRate": "0.002",
+    "makerFeeRate": "0.002",
+    "chainRelation": [
+     {
+      "chainId": 131,
+      "contract": null
+     }
+    ]
+   }
+  ]
+ }
+}

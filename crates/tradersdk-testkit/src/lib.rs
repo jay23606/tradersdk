@@ -6,6 +6,8 @@
 //!   describe one market in a [`Subject`]; the checks place, refuse, lose and
 //!   cancel orders and compare what arrives with what was asked. An adapter with
 //!   an order WebSocket passes them twice: with the WebSocket closed and open.
+//! - [`shares_instruments`] checks that a market stream does not load the list
+//!   of instruments a second time.
 //! - [`Logs`] keeps everything a test logs.
 //! - [`live`] reads the public endpoints of the real exchange. Such a test is
 //!   `#[ignore]`d and run by hand.
@@ -17,12 +19,14 @@ mod checks;
 mod http;
 pub mod live;
 mod logs;
+mod stream;
 mod subject;
 mod ws;
 
 pub use checks::{check, failures};
 pub use http::{Answer, MockHttp, Request};
 pub use logs::Logs;
+pub use stream::shares_instruments;
 pub use subject::{
     credentials, EditSubject, Heard, HedgeSubject, Signature, SocketSubject, Subject, WireAmount,
     WireOrder,

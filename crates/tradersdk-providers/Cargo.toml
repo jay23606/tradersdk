@@ -1,6 +1,6 @@
 [package]
 name = "tradersdk-providers"
-version = "0.3.1"
+version = "0.4.1"
 edition = "2021"
 authors = ["suenot"]
 description = "Exchange provider registry for tradersdk — feature-gated re-exports of all exchange crates"
@@ -12,7 +12,7 @@ homepage = "https://tradersdk.com"
 default = ["full"]
 
 # All available exchanges
-full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "bitmart", "lbank", "weex", "ourbit"]
+full = ["bybit", "bingx", "binance", "gate", "okx", "bitget", "mexc", "hyperliquid", "kraken", "kucoin", "deribit", "phemex", "xt", "htx", "bitfinex", "lbank", "weex", "ourbit", "upbit", "whitebit", "bithumb", "cryptocom", "gemini", "bitflyer"]
 
 # Individual exchanges (add new exchange crates here)
 bybit = ["dep:tradersdk-bybit"]
@@ -30,10 +30,15 @@ phemex = ["dep:tradersdk-phemex"]
 xt = ["dep:tradersdk-xt"]
 htx = ["dep:tradersdk-htx"]
 bitfinex = ["dep:tradersdk-bitfinex"]
-bitmart = ["dep:tradersdk-bitmart"]
 lbank = ["dep:tradersdk-lbank"]
 weex = ["dep:tradersdk-weex"]
 ourbit = ["dep:tradersdk-ourbit"]
+upbit = ["dep:tradersdk-upbit"]
+whitebit = ["dep:tradersdk-whitebit"]
+bithumb = ["dep:tradersdk-bithumb"]
+cryptocom = ["dep:tradersdk-cryptocom"]
+gemini = ["dep:tradersdk-gemini"]
+bitflyer = ["dep:tradersdk-bitflyer"]
 
 [dependencies]
 tradersdk-core = { path = "../tradersdk-core" }
@@ -52,8 +57,16 @@ tradersdk-phemex = { path = "../tradersdk-phemex", optional = true }
 tradersdk-xt = { path = "../tradersdk-xt", optional = true }
 tradersdk-htx = { path = "../tradersdk-htx", optional = true }
 tradersdk-bitfinex = { path = "../tradersdk-bitfinex", optional = true }
-tradersdk-bitmart = { path = "../tradersdk-bitmart", optional = true }
 tradersdk-lbank = { path = "../tradersdk-lbank", optional = true }
 tradersdk-weex = { path = "../tradersdk-weex", optional = true }
 tradersdk-ourbit = { path = "../tradersdk-ourbit", optional = true }
+tradersdk-upbit = { path = "../tradersdk-upbit", optional = true }
+tradersdk-whitebit = { path = "../tradersdk-whitebit", optional = true }
+tradersdk-bithumb = { path = "../tradersdk-bithumb", optional = true }
+tradersdk-cryptocom = { path = "../tradersdk-cryptocom", optional = true }
+tradersdk-gemini = { path = "../tradersdk-gemini", optional = true }
+tradersdk-bitflyer = { path = "../tradersdk-bitflyer", optional = true }
 anyhow = "1.0"
+
+[dev-dependencies]
+tokio = { version = "1.35", features = ["macros", "rt-multi-thread", "time"] }

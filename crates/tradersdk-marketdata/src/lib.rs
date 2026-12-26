@@ -177,6 +177,14 @@ pub struct MarketSpec {
     /// Volume paths of the inverse contracts, when they differ.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inverse: Option<InverseVolumes>,
+    /// The exchange counts every trade for its buyer and for its seller. Both volumes, those of `inverse` too,
+    /// are halved, so that a trade counts once, as on the other exchanges.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub counted_twice: bool,
+    /// The volumes do not cover the last 24 hours, but the time since this hour of the day in UTC (0 to 23).
+    /// They fall to zero then and grow until the next day, so they do not compare with those of other exchanges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_since_utc_hour: Option<u8>,
     /// Rows to keep, when the answer also holds other instruments. The rest is left out and not counted as skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only: Option<RowMatch>,
@@ -218,6 +226,7 @@ pub struct Ticker {
     pub symbol: String,
     pub last: f64,
     /// 24h volume in base currency. `None`: the answer has no volume, or a zero price leaves it unknown.
+    /// Where [`MarketSpec::volume_since_utc_hour`] is set, both volumes cover only the time since that hour.
     pub base_vol: Option<f64>,
     /// 24h volume in quote currency. `None`: the answer has no volume.
     pub quote_vol: Option<f64>,
@@ -309,6 +318,12 @@ pub fn parse_spec_text(text: &str) -> Result<ExchangeSpec> {
                 )));
             }
         }
+        if m.volume_since_utc_hour.is_some_and(|hour| hour > 23) {
+            return Err(Error::Spec(format!(
+                "{} {}: volume_since_utc_hour must be 0 to 23",
+                spec.exchange, m.market
+            )));
+        }
         if let Some(method) = &m.method {
             if !matches!(method.to_ascii_uppercase().as_str(), "GET" | "POST") {
                 return Err(Error::Spec(format!(
@@ -397,8 +412,11 @@ impl Rows<'_> {
     fn ticker(&self, symbol: String, row: &Value) -> Option<Ticker> {
         let spec = self.spec;
         let last = get_path(row, &spec.last).and_then(as_f64)?;
-        let read =
-            |p: &Option<String>| p.as_deref().and_then(|p| get_path(row, p)).and_then(as_f64);
+        let sides = if spec.counted_twice { 2.0 } else { 1.0 };
+        let read = |p: &Option<String>| {
+            let volume = p.as_deref().and_then(|p| get_path(row, p)).and_then(as_f64);
+            volume.map(|v| v / sides)
+        };
         let (base_path, quote_path) = match &spec.inverse {
             Some(i) if i.when.matches(&symbol, row) => (&i.base_vol, &i.quote_vol),
             _ => (&spec.base_vol, &spec.quote_vol),
@@ -958,10 +976,59 @@ mod tests {
              "volumeOf24h":4018.546,"turnoverOf24h":189174901.3964}]}"#;
         for exchange in ["kucoin", "kucoinfutures"] {
             let t = builtin_tickers(exchange, "api-futures.kucoin.com", body);
-            assert_eq!(volumes(&t, "XBTUSDM"), (67.26008828, 3173366.0));
-            assert_eq!(volumes(&t, "XBTUSDTM"), (4018.546, 189174901.3964));
+            assert_eq!(volumes(&t, "XBTUSDM"), (33.63004414, 1586683.0));
+            assert_eq!(volumes(&t, "XBTUSDTM"), (2009.273, 94587450.6982));
             t.iter().for_each(assert_same_units);
         }
+    }
+
+    /// These exchanges count a trade for its buyer and for its seller: their volume is twice the sum of the trades.
+    #[test]
+    fn a_volume_of_both_sides_is_halved() {
+        let cases = [
+            (
+                "kucoin",
+                "api.kucoin.com",
+                r#"{"data":{"ticker":[{"symbol":"BTC-USDT","last":"50000","vol":"10","volValue":"498000"}]}}"#,
+                "BTC-USDT",
+                (5.0, 249_000.0),
+            ),
+            (
+                "htx",
+                "api.hbdm.com",
+                r#"{"ticks":[{"contract_code":"BTC-USDT","close":50000,"amount":"10","trade_turnover":"498000"}]}"#,
+                "BTC-USDT",
+                (5.0, 249_000.0),
+            ),
+            (
+                "bitopro",
+                "api.bitopro.com",
+                r#"{"data":[{"pair":"btc_twd","lastPrice":"1600000","volume24hr":"10"}]}"#,
+                "btc_twd",
+                (5.0, 8_000_000.0),
+            ),
+            (
+                "extended",
+                "extended.exchange",
+                r#"{"data":[{"name":"BTC-USD","marketStats":{"lastPrice":"50000","dailyVolumeBase":"10","dailyVolume":"498000"}}]}"#,
+                "BTC-USD",
+                (5.0, 249_000.0),
+            ),
+        ];
+        for (exchange, url, body, symbol, want) in cases {
+            let t = builtin_tickers(exchange, url, body);
+            assert_eq!(volumes(&t, symbol), want, "{exchange}");
+        }
+        let body = r#"{"data":[{"symbol":"BTC","last":"8000000","volume":"10"},{"symbol":"BTC_JPY","last":"8000000","volume":"6"}]}"#;
+        let t = builtin_tickers("gmo-coin", "api.coin.z.com", body);
+        assert_eq!(volumes(&t, "BTC"), (5.0, 40_000_000.0));
+        let body = r#"{"data":[{"symbol":"btcusdt","close":50000,"amount":10,"vol":498000}]}"#;
+        let t = builtin_tickers("htx", "api.huobi.pro", body);
+        assert_eq!(
+            volumes(&t, "btcusdt"),
+            (10.0, 498_000.0),
+            "HTX spot counts a trade once"
+        );
     }
 
     #[test]
@@ -1159,6 +1226,23 @@ mod tests {
             "no volume path"
         );
         assert!(with(r#""inverse":{"when":{},"base_vol":"v"}"#).is_err());
+        assert!(with(r#""volume_since_utc_hour":23"#).is_ok());
+        assert!(with(r#""volume_since_utc_hour":24"#).is_err());
+    }
+
+    /// Deepcoin counts its volume from 16:00 UTC, which no field of the answer says.
+    #[test]
+    fn a_spec_tells_a_volume_that_is_not_of_24_hours() {
+        let specs = builtin_specs();
+        let hours = |exchange: &str| -> Vec<Option<u8>> {
+            let spec = specs.iter().find(|s| s.exchange == exchange).unwrap();
+            spec.markets
+                .iter()
+                .map(|m| m.volume_since_utc_hour)
+                .collect()
+        };
+        assert_eq!(hours("deepcoin"), [Some(16), Some(16)]);
+        assert!(hours("okx").iter().all(Option::is_none));
     }
 
     #[test]

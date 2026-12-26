@@ -1,22 +1,19 @@
-//! Ourbit exchange adapter.
+//! Ourbit adapter: spot, linear and inverse perpetuals.
 //!
-//! Ourbit only supports FUTURES trading (no spot market).
-//! All operations are performed via REST API (no WebSocket support).
+//! [`OurbitTrader`] implements [`tradersdk_core::exchange::Exchange`].
+//! [`MarketStreamService`] streams public trades and order books.
 //!
-//! # Architecture
-//!
-//! - `config` - API URLs and endpoint constants
-//! - `helpers` - Symbol formatting and conversion utilities
-//! - `models` - Ourbit-specific data structures
-//! - `services` - REST API service
-//! - `trader` - Main trader implementation
+//! Ourbit takes no orders over WebSocket, on spot or on futures, so orders go
+//! over HTTP and their statuses come from the private stream. It has no test
+//! environment either.
 
-pub mod config;
-pub mod helpers;
-pub mod models;
-pub mod services;
+mod account;
+mod api;
+mod config;
+mod history;
+mod market_stream;
 mod trader;
+mod wire;
 
-pub use models::*;
-pub use services::RestService;
+pub use market_stream::MarketStreamService;
 pub use trader::OurbitTrader;

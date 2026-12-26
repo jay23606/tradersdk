@@ -27,10 +27,15 @@ pub enum Exchange {
     XT,
     HTX,
     Bitfinex,
-    Bitmart,
     Lbank,
     Weex,
     Ourbit,
+    Upbit,
+    Whitebit,
+    Bithumb,
+    Cryptocom,
+    Gemini,
+    Bitflyer,
 }
 
 /// Why a pair has no name on an exchange.
@@ -56,7 +61,7 @@ pub enum FormatError {
 
 impl Exchange {
     /// Every exchange.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 24] = [
         Self::Bybit,
         Self::Binance,
         Self::BingX,
@@ -72,10 +77,15 @@ impl Exchange {
         Self::XT,
         Self::HTX,
         Self::Bitfinex,
-        Self::Bitmart,
         Self::Lbank,
         Self::Weex,
         Self::Ourbit,
+        Self::Upbit,
+        Self::Whitebit,
+        Self::Bithumb,
+        Self::Cryptocom,
+        Self::Gemini,
+        Self::Bitflyer,
     ];
 
     /// The name used in `create_exchange` and in configuration files.
@@ -96,10 +106,15 @@ impl Exchange {
             Exchange::XT => "xt",
             Exchange::HTX => "htx",
             Exchange::Bitfinex => "bitfinex",
-            Exchange::Bitmart => "bitmart",
             Exchange::Lbank => "lbank",
             Exchange::Weex => "weex",
             Exchange::Ourbit => "ourbit",
+            Exchange::Upbit => "upbit",
+            Exchange::Whitebit => "whitebit",
+            Exchange::Bithumb => "bithumb",
+            Exchange::Cryptocom => "cryptocom",
+            Exchange::Gemini => "gemini",
+            Exchange::Bitflyer => "bitflyer",
         }
     }
 
@@ -134,11 +149,18 @@ impl Exchange {
 
     fn spot(self, base: &str, quote: &str) -> Result<String, &'static str> {
         Ok(match self {
-            Self::Binance | Self::Bybit | Self::Bitget | Self::MEXC | Self::Weex => {
-                format!("{base}{quote}")
-            }
+            Self::Binance
+            | Self::Bybit
+            | Self::Bitget
+            | Self::MEXC
+            | Self::Weex
+            | Self::Ourbit
+            | Self::Gemini => format!("{base}{quote}"),
             Self::OKX | Self::Kucoin | Self::BingX => format!("{base}-{quote}"),
-            Self::Gate | Self::Bitmart | Self::Deribit => format!("{base}_{quote}"),
+            Self::Upbit | Self::Bithumb => format!("{quote}-{base}"),
+            Self::Gate | Self::Deribit | Self::Whitebit | Self::Cryptocom | Self::Bitflyer => {
+                format!("{base}_{quote}")
+            }
             Self::HTX => format!("{base}{quote}").to_lowercase(),
             Self::Lbank | Self::XT => format!("{base}_{quote}").to_lowercase(),
             Self::Phemex => format!("s{base}{quote}"),
@@ -155,13 +177,12 @@ impl Exchange {
             Self::Hyperliquid => {
                 return Err("its spot pairs have numbers, see its instrument list")
             }
-            Self::Ourbit => return Err("the adapter trades perpetuals only"),
         })
     }
 
     /// A perpetual that settles in its quote currency.
     fn linear(self, base: &str, quote: &str) -> Result<String, &'static str> {
-        if quote == "USD" && self != Self::Kraken {
+        if quote == "USD" && !matches!(self, Self::Kraken | Self::Cryptocom) {
             return Err("it has no regular name for a perpetual in USD, see the instrument list");
         }
         Ok(match self {
@@ -170,7 +191,6 @@ impl Exchange {
             | Self::Bybit
             | Self::Bitget
             | Self::Phemex
-            | Self::Bitmart
             | Self::Lbank
             | Self::Weex => format!("{base}{quote}"),
             Self::OKX => format!("{base}-{quote}-SWAP"),
@@ -181,9 +201,17 @@ impl Exchange {
             Self::Deribit => format!("{base}_{quote}-PERPETUAL"),
             Self::Bitfinex => format!("t{}F0:{}F0", bitfinex(base), bitfinex(quote)),
             Self::Kraken if quote == "USD" => format!("PF_{}USD", xbt(base)),
-            Self::Kraken => return Err("its perpetuals are quoted in USD"),
+            Self::Cryptocom if quote == "USD" => format!("{base}USD-PERP"),
+            Self::Kraken | Self::Cryptocom => return Err("its perpetuals are quoted in USD"),
             Self::Hyperliquid if quote == "USDC" => base.to_string(),
             Self::Hyperliquid => return Err("its perpetuals are quoted in USDC"),
+            Self::Whitebit if quote == "USDT" => format!("{base}_PERP"),
+            Self::Whitebit => return Err("its perpetuals are quoted in USDT"),
+            Self::Gemini if quote == "GUSD" => format!("{base}GUSDPERP"),
+            Self::Gemini => return Err("its perpetuals are quoted in GUSD"),
+            Self::Bitflyer if (base, quote) == ("BTC", "JPY") => "FX_BTC_JPY".to_string(),
+            Self::Bitflyer => return Err("its only perpetual is BTC/JPY"),
+            Self::Upbit | Self::Bithumb => return Err("it has spot pairs only"),
         })
     }
 
@@ -194,18 +222,21 @@ impl Exchange {
             Self::Bybit | Self::Bitget => format!("{base}USD"),
             Self::OKX => format!("{base}-USD-SWAP"),
             Self::BingX | Self::HTX => format!("{base}-USD"),
-            Self::Gate | Self::MEXC => format!("{base}_USD"),
+            Self::Gate | Self::MEXC | Self::Ourbit => format!("{base}_USD"),
             Self::XT => format!("{base}_usd").to_lowercase(),
             Self::Kucoin => format!("{}USDM", xbt(base)),
             Self::Deribit => format!("{base}-PERPETUAL"),
             Self::Kraken => format!("PI_{}USD", xbt(base)),
             Self::Phemex => return Err("its names in USD are irregular, see the instrument list"),
             Self::Bitfinex
-            | Self::Bitmart
             | Self::Hyperliquid
             | Self::Lbank
             | Self::Weex
-            | Self::Ourbit => return Err("no perpetual that settles in its coin"),
+            | Self::Whitebit
+            | Self::Cryptocom
+            | Self::Gemini
+            | Self::Bitflyer => return Err("no perpetual that settles in its coin"),
+            Self::Upbit | Self::Bithumb => return Err("it has spot pairs only"),
         })
     }
 }
@@ -306,7 +337,6 @@ mod tests {
     }
 
     /// Names read from the public market lists of the exchanges in December 2026.
-    /// Those of BitMart and Ourbit come from their adapters.
     #[test]
     fn names_match_the_exchanges() {
         // BTC/USDT, BTC/USDC, BTC/USDT:USDT, BTC/USDC:USDC, BTC/USD:BTC
@@ -373,10 +403,6 @@ mod tests {
                 ["tBTCUST", "tBTCUDC", "tBTCF0:USTF0", "tBTCF0:UDCF0", NONE],
             ),
             (
-                "bitmart",
-                ["BTC_USDT", "BTC_USDC", "BTCUSDT", "BTCUSDC", NONE],
-            ),
-            (
                 "lbank",
                 ["btc_usdt", "btc_usdc", "BTCUSDT", "BTCUSDC", NONE],
             ),
@@ -386,7 +412,16 @@ mod tests {
             ),
             ("weex", ["BTCUSDT", "BTCUSDC", "BTCUSDT", "BTCUSDC", NONE]),
             ("hyperliquid", [NONE, NONE, NONE, "BTC", NONE]),
-            ("ourbit", [NONE, NONE, "BTC_USDT", "BTC_USDC", NONE]),
+            (
+                "ourbit",
+                ["BTCUSDT", "BTCUSDC", "BTC_USDT", "BTC_USDC", "BTC_USD"],
+            ),
+            ("upbit", ["USDT-BTC", "USDC-BTC", NONE, NONE, NONE]),
+            ("whitebit", ["BTC_USDT", "BTC_USDC", "BTC_PERP", NONE, NONE]),
+            ("bithumb", ["USDT-BTC", "USDC-BTC", NONE, NONE, NONE]),
+            ("cryptocom", ["BTC_USDT", "BTC_USDC", NONE, NONE, NONE]),
+            ("gemini", ["BTCUSDT", "BTCUSDC", NONE, NONE, NONE]),
+            ("bitflyer", ["BTC_USDT", "BTC_USDC", NONE, NONE, NONE]),
         ] {
             let exchange: Exchange = exchange.parse().unwrap();
             let names = [
@@ -409,6 +444,14 @@ mod tests {
         assert_eq!(name(Exchange::Kucoin, "DOGE/USDT:USDT"), "DOGEUSDTM");
         assert_eq!(name(Exchange::Bitfinex, "BTC/USD"), "tBTCUSD");
         assert_eq!(name(Exchange::Bitfinex, "DOGE/USDT"), "tDOGE:UST");
+        assert_eq!(name(Exchange::Upbit, "BTC/KRW"), "KRW-BTC");
+        assert_eq!(name(Exchange::Bitflyer, "BTC/JPY"), "BTC_JPY");
+        assert_eq!(name(Exchange::Bitflyer, "BTC/JPY:JPY"), "FX_BTC_JPY");
+        assert_eq!(name(Exchange::Bitflyer, "ETH/JPY:JPY"), NONE);
+        assert_eq!(name(Exchange::Gemini, "BTC/USD"), "BTCUSD");
+        assert_eq!(name(Exchange::Gemini, "BTC/GUSD:GUSD"), "BTCGUSDPERP");
+        assert_eq!(name(Exchange::Cryptocom, "BTC/USD:USD"), "BTCUSD-PERP");
+        assert_eq!(name(Exchange::Bithumb, "BTC/KRW"), "KRW-BTC");
     }
 
     #[test]
@@ -416,7 +459,7 @@ mod tests {
         for exchange in Exchange::ALL {
             assert_eq!(name(exchange, "BTC/USDT:BTC"), NONE, "{exchange}");
             assert_eq!(name(exchange, "ETH/USD:USDT"), NONE, "{exchange}");
-            if exchange != Exchange::Kraken {
+            if !matches!(exchange, Exchange::Kraken | Exchange::Cryptocom) {
                 assert_eq!(name(exchange, "BTC/USD:USD"), NONE, "{exchange}");
             }
         }

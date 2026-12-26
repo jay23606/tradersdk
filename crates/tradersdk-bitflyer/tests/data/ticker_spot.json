@@ -1,0 +1,17 @@
+{
+  "product_code": "BTC_JPY",
+  "state": "RUNNING",
+  "timestamp": "2026-12-24T19:27:28.993",
+  "tick_id": 21200311,
+  "best_bid": 7842021,
+  "best_ask": 7855783,
+  "best_bid_size": 0.01807223,
+  "best_ask_size": 0.0039996,
+  "total_bid_depth": 211.96097987,
+  "total_ask_depth": 95.11297087,
+  "market_bid_size": 0,
+  "market_ask_size": 0,
+  "ltp": 7842018,
+  "volume": 2419.53994827,
+  "volume_by_product": 469.23855416
+}

@@ -103,6 +103,12 @@ pub(crate) struct TickerRow {
     high_24h: Option<Decimal>,
     #[serde(default, with = "num::dec_opt")]
     low_24h: Option<Decimal>,
+    /// Change in 24 hours, of a contract.
+    #[serde(default, with = "num::dec_opt")]
+    change_price: Option<Decimal>,
+    /// Change in 24 hours, per cent.
+    #[serde(default, with = "num::dec_opt")]
+    change_percentage: Option<Decimal>,
     #[serde(default, with = "num::dec_opt")]
     base_volume: Option<Decimal>,
     #[serde(default, with = "num::dec_opt")]
@@ -114,7 +120,7 @@ pub(crate) struct TickerRow {
     volume_24h_base: Option<Decimal>,
     #[serde(default, with = "num::dec_opt")]
     volume_24h_quote: Option<Decimal>,
-    /// Open contracts.
+    /// Open contracts, long and short ones together.
     #[serde(default, with = "num::dec_opt")]
     total_size: Option<Decimal>,
 }
@@ -124,12 +130,19 @@ impl TickerRow {
         // Zero would be taken for a price by whoever sizes an order with it.
         let last = nonzero(Some(self.last))
             .ok_or_else(|| invalid(format!("{} has no last price", instrument.symbol)))?;
+        let open = match (self.change_price, self.change_percentage) {
+            (Some(change), _) => Some(last - change),
+            (None, Some(percent)) => instrument.price_before(last, percent / Decimal::ONE_HUNDRED),
+            _ => None,
+        };
         let (volume, turnover) = match instrument.market_type {
             MarketType::Spot => (self.base_volume, self.quote_volume),
             // An inverse contract is sized in dollars. Its value in the quote
             // currency is the same number, and Gate sends none: coins are not it.
+            // Of these contracts alone Gate counts the buyer and the seller.
             MarketType::Swap if is_inverse(instrument) => {
-                (self.volume_24h.map(|v| instrument.from_contracts(v)), None)
+                let volume = self.volume_24h.map(|v| instrument.from_contracts(v));
+                (volume.map(one_side), None)
             }
             MarketType::Swap => (self.volume_24h_base, self.volume_24h_quote),
         };
@@ -142,7 +155,7 @@ impl TickerRow {
             index: nonzero(self.index_price),
             high_24h: nonzero(self.high_24h),
             low_24h: nonzero(self.low_24h),
-            open_24h: None,
+            open_24h: nonzero(open),
             volume_24h: volume,
             turnover_24h: turnover,
             ts_us,
@@ -158,7 +171,7 @@ impl TickerRow {
         let contracts = self
             .total_size
             .ok_or_else(|| invalid(format!("{} has no open interest", instrument.symbol)))?;
-        let quantity = instrument.from_contracts(contracts);
+        let quantity = one_side(instrument.from_contracts(contracts));
         // Inverse: the size is already in dollars, and Gate sends no value.
         let value = nonzero(self.mark_price)
             .filter(|_| !is_inverse(instrument))
@@ -170,6 +183,11 @@ impl TickerRow {
             ts_us,
         })
     }
+}
+
+/// Gate adds up the long and the short positions in its open interest.
+fn one_side(both: Decimal) -> Decimal {
+    (both / Decimal::TWO).normalize()
 }
 
 pub(crate) fn is_inverse(instrument: &Instrument) -> bool {
@@ -392,8 +410,8 @@ impl ContractStat {
     pub fn interest(self, instrument: &Instrument) -> Option<OpenInterest> {
         Some(OpenInterest {
             symbol: instrument.symbol.clone(),
-            quantity: instrument.from_contracts(self.open_interest),
-            value: self.open_interest_usd,
+            quantity: one_side(instrument.from_contracts(self.open_interest)),
+            value: self.open_interest_usd.map(one_side),
             ts_us: Some(time_us(self.time)?),
         })
     }

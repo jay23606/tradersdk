@@ -10,6 +10,7 @@
       "symbol": "instId",
       "last": "last",
       "quote_vol": "volCcy24h",
+      "volume_since_utc_hour": 16,
       "note": "vol24h is about twice volCcy24h / last, so only the quote field is used; base derived"
     },
     {
@@ -28,6 +29,7 @@
         },
         "base_vol": "volCcy24h"
       },
+      "volume_since_utc_hour": 16,
       "note": "vol24h is contracts; volCcy24h is quote, but coins for inverse contracts (ETH-USD-SWAP); the other volume is derived"
     }
   ]

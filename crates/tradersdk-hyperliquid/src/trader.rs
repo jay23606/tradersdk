@@ -29,6 +29,7 @@ const BOOK_DEPTH: u32 = 20;
 const HOUR_US: i64 = 3_600_000_000;
 
 const SPOT: Capabilities = Capabilities::of(&[
+    Capability::ServerTime,
     Capability::Ticker,
     Capability::OrderBook,
     Capability::Candles,
@@ -181,8 +182,8 @@ impl HyperliquidTrader {
     /// Connect with these settings. Public calls need no credentials.
     pub fn with_config(config: ExchangeConfig) -> ExchangeResult<Self> {
         Ok(Self {
+            cache: config.instrument_cache(NAME),
             api: Api::new(config)?,
-            cache: Arc::default(),
         })
     }
 
@@ -336,7 +337,7 @@ impl HyperliquidTrader {
             s: plain(size),
             r: order.reduce_only,
             t: kind,
-            c: Some(order.client_order_id.clone()),
+            c: order.client_order_id.clone(),
         }];
         if trigger.is_some() && (order.take_profit.is_some() || order.stop_loss.is_some()) {
             return Err(self.unsupported("a take profit or a stop loss on a trigger order"));
@@ -457,7 +458,8 @@ impl Exchange for HyperliquidTrader {
             reduce_only: swap,
             position_side: false,
             attached_exits: swap,
-            client_id: ClientIdRule::new(ClientIdFormat::Hex128, 34),
+            client_id: Some(ClientIdRule::new(ClientIdFormat::Hex128, 34)),
+            leverage: &[],
         }
     }
 
@@ -505,6 +507,19 @@ impl Exchange for HyperliquidTrader {
             open_24h: Some(context.prev_day_px),
             volume_24h: Some(context.day_base_vlm),
             turnover_24h: Some(context.day_ntl_vlm),
+            ts_us: Some(us(book.time)),
+            ..Ticker::default()
+        })
+    }
+
+    async fn best_prices(&self, symbol: &str) -> ExchangeResult<Ticker> {
+        let instrument = self.instrument(symbol).await?;
+        let book = self.depth(&instrument).await?;
+        let [bids, asks] = book.levels;
+        Ok(Ticker {
+            symbol: instrument.symbol.clone(),
+            bid: bids.first().map(|level| level.px),
+            ask: asks.first().map(|level| level.px),
             ts_us: Some(us(book.time)),
             ..Ticker::default()
         })
@@ -589,9 +604,11 @@ impl Exchange for HyperliquidTrader {
         self.contracts_only("open interest")?;
         let instrument = self.instrument(symbol).await?;
         let context = self.context(&instrument).await?;
-        let quantity = context
+        // The exchange adds up the long and the short positions.
+        let both = context
             .open_interest
             .ok_or_else(|| ExchangeError::invalid_response(NAME, "no open interest"))?;
+        let quantity = (both / Decimal::TWO).normalize();
         Ok(OpenInterest {
             symbol: instrument.symbol.clone(),
             quantity,
@@ -718,7 +735,7 @@ impl Exchange for HyperliquidTrader {
             }
             Outcome::Waiting => {
                 // The order is taken; its id has to be asked for.
-                let id = OrderId::Client(order.client_order_id.clone());
+                let id = OrderId::Client(order.client_id().to_owned());
                 let row = self.lookup(&id).await.ok().flatten();
                 let row = row.ok_or_else(|| unreadable("the order was taken without an id"))?;
                 OrderAck::new(order, row.order.oid.to_string())
