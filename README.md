@@ -221,7 +221,7 @@ or pick individual crates to keep your build lean.
 | `tradersdk-testkit` | Test-only: a mock exchange server and the checks every adapter must pass. Not published |
 | `tradersdk-stream` | Stream (stream.marketmaker.cc) as a market data source, with its prices and a live bill (feature `stream`) |
 | `tradersdk-marketdata` | Prices, 24h volumes, trades and order books of more than 110 exchanges over public REST, each described by a JSON file; not part of the facade |
-| `tradersdk-history` | Historical public trades from REST (Binance, OKX, Bitget, Kraken, Bitfinex) for backtests; library and CLI |
+| `tradersdk-history` | Historical public trades from REST (Binance, OKX, Bitget, Gate, Kraken, Bitfinex) for backtests; library and CLI |
 
 ## Stream
 
@@ -361,7 +361,7 @@ maturin develop
 
 Pre-1.0. The trait is stable in shape but not yet frozen — minor releases may
 break it while adapter coverage fills in. Pin a tag if that matters to you:
-`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.12.0" }`.
+`tradersdk = { git = "https://github.com/suenot/tradersdk", tag = "v0.13.0" }`.
 
 ## License
 

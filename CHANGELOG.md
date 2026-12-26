@@ -4,6 +4,17 @@ All notable changes to TraderSDK. Format: [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+`tradersdk-history`, the tool that reads past public trades for backtests, now reads Gate too: 30 days of spot and 180 days of USDT-margined futures.
+
+Code that matches on every `Venue` of `tradersdk-history` needs the two new ones.
+
+New crate versions: history 0.3.0.
+### Added
+- `tradersdk-history`: the venues `gate_spot` and `gate_futures`. Quantities of futures are in coins, decimal contract sizes included. The trades of a delisted futures contract can still be read; those of a delisted spot pair are gone at once. (#170)
+### Fixed
+- `tradersdk-history`: the README said that Gate and MEXC have no trade history over REST. Both have. MEXC spot is still not offered: it keeps about one day, without trade ids and with times in whole seconds, so its trades cannot be put in order. Found and corrected by jay23606. (#170, #174)
+
 ## [0.12.0] - 2026-12-25
 An order can carry its own leverage on the exchanges that take one with each order: Bitfinex, KuCoin on isolated margin and HTX on coin-margined contracts. Before, a value set with `set_leverage` on Bitfinex and KuCoin was lost when your program restarted, and the next order went out with 10x on Bitfinex and 1x on KuCoin. Orders on KuCoin can also name your broker account.
 

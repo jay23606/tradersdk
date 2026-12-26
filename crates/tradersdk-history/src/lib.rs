@@ -1,8 +1,8 @@
 //! Historical public trades from exchange REST APIs.
 //!
 //! [History::trades] returns every trade of one market in a time window. It reads
-//! small pages (each answer stays under about 20 KB gzipped), paces requests per
-//! venue, retries rate limits and network errors, and caps the number of requests
+//! small pages (about 20 KB gzipped; Gate futures sends up to 130 KB, uncompressed),
+//! paces requests per venue, retries rate limits and network errors, and caps the number of requests
 //! per call. [History::find] tries venues in order and returns the first tape that
 //! has trades near given moments (for a backtest: the entry and the exit).
 //!
@@ -15,11 +15,13 @@
 //! | `okx_swap` | BASE-USDT-SWAP | 3 months, qty in coins (contracts x ctVal) |
 //! | `bitget_spot` | BASEUSDT | 90 days |
 //! | `bitget_futures` | BASEUSDT USDT-FUTURES | 90 days |
+//! | `gate_spot` | BASE_USDT | 30 days |
+//! | `gate_futures` | BASE_USDT, USDT-margined | 180 days, qty in coins (contracts x quanto_multiplier) |
 //! | `kraken_spot` | BASEUSD, BASEUSDT | full history |
 //! | `bitfinex_spot` | tBASEUSD, tBASEUST | full history |
 //!
 //! Bybit, KuCoin and HTX: no public trade history over REST was found, so they are not here.
-//! Gate spot and MEXC spot serve trades over REST but have no adapter yet (see the README).
+//! MEXC spot serves about one day, without trade ids, so it is not here either.
 //! Bybit and Binance perps have daily archives instead.
 
 use std::collections::{HashMap, HashSet};
@@ -46,17 +48,21 @@ pub enum Venue {
     OkxSwap,
     BitgetSpot,
     BitgetFutures,
+    GateSpot,
+    GateFutures,
     KrakenSpot,
     BitfinexSpot,
 }
 
 impl Venue {
-    pub const ALL: [Venue; 7] = [
+    pub const ALL: [Venue; 9] = [
         Venue::BinanceSpot,
         Venue::OkxSpot,
         Venue::OkxSwap,
         Venue::BitgetSpot,
         Venue::BitgetFutures,
+        Venue::GateSpot,
+        Venue::GateFutures,
         Venue::KrakenSpot,
         Venue::BitfinexSpot,
     ];
@@ -68,6 +74,8 @@ impl Venue {
             Venue::OkxSwap => "okx_swap",
             Venue::BitgetSpot => "bitget_spot",
             Venue::BitgetFutures => "bitget_futures",
+            Venue::GateSpot => "gate_spot",
+            Venue::GateFutures => "gate_futures",
             Venue::KrakenSpot => "kraken_spot",
             Venue::BitfinexSpot => "bitfinex_spot",
         }
@@ -83,6 +91,8 @@ impl Venue {
             Venue::BinanceSpot => Some(700),
             Venue::OkxSpot | Venue::OkxSwap => Some(90),
             Venue::BitgetSpot | Venue::BitgetFutures => Some(89),
+            Venue::GateSpot => Some(29),
+            Venue::GateFutures => Some(179),
             Venue::KrakenSpot | Venue::BitfinexSpot => None,
         }
     }
@@ -93,6 +103,7 @@ impl Venue {
             Venue::BinanceSpot => 120,
             Venue::OkxSpot | Venue::OkxSwap => 120,
             Venue::BitgetSpot | Venue::BitgetFutures => 120,
+            Venue::GateSpot | Venue::GateFutures => 120,
             Venue::KrakenSpot => 1100,
             Venue::BitfinexSpot => 2100,
         })
@@ -106,11 +117,15 @@ impl Venue {
             Venue::BitgetSpot | Venue::BitgetFutures => "api.bitget.com",
             Venue::KrakenSpot => "api.kraken.com",
             Venue::BitfinexSpot => "api-pub.bitfinex.com",
+            Venue::GateSpot | Venue::GateFutures => "api.gateio.ws",
         }
     }
 
     pub fn is_perp(self) -> bool {
-        matches!(self, Venue::OkxSwap | Venue::BitgetFutures)
+        matches!(
+            self,
+            Venue::OkxSwap | Venue::BitgetFutures | Venue::GateFutures
+        )
     }
 }
 
@@ -191,7 +206,8 @@ pub struct Options {
     pub retries: u32,
     /// Read each venue's market list once and answer "no market" without a trades
     /// request for a base the venue does not list. Delisted markets that still serve
-    /// trades stay in these lists (Binance keeps them; OKX and Bitget drop both).
+    /// trades stay in these lists (Binance keeps them; OKX and Bitget drop both). Gate
+    /// names an unknown market in its first answer, so its long lists are not read.
     pub market_lists: bool,
 }
 
@@ -361,6 +377,9 @@ impl History {
             }
             Venue::KrakenSpot => venues::kraken(self, &base, from_us, to_us).await,
             Venue::BitfinexSpot => venues::bitfinex(self, &base, from_us, to_us).await,
+            Venue::GateSpot | Venue::GateFutures => {
+                venues::gate(self, venue, &base, from_us, to_us).await
+            }
         };
         match res {
             Ok((symbol, trades, cut)) => {
@@ -384,10 +403,11 @@ impl History {
     }
 
     /// Whether `venue` lists `base` in any quote this crate reads; None when the list
-    /// could not be read. The list is fetched once per [History].
+    /// could not be read and always for Gate. The list is fetched once per [History].
     pub async fn listed(&mut self, venue: Venue, base: &str) -> Option<bool> {
         if !self.markets.contains_key(&venue) {
-            let list = match self.get(venue, venues::market_list_path(venue)).await {
+            let path = venues::market_list_path(venue)?;
+            let list = match self.get(venue, path).await {
                 Ok(j) => venues::parse_market_list(venue, &j),
                 Err(e) => {
                     if self.debug {
@@ -505,7 +525,12 @@ impl History {
             } else {
                 &self.http
             };
-            let res = client.get(&url).send().await;
+            let mut request = client.get(&url);
+            if venue == Venue::GateFutures {
+                // Without this the sizes of contracts with decimals are cut.
+                request = request.header("X-Gate-Size-Decimal", "1");
+            }
+            let res = request.send().await;
             let retry_err = match res {
                 Err(e) => HistoryError::Network(e.to_string()),
                 Ok(resp) => {

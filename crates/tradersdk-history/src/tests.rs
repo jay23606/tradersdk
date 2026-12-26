@@ -146,6 +146,51 @@ async fn bitget_with(trades: Vec<i64>) -> MockHttp {
     mock
 }
 
+const GATE_SPOT: &str = "/api/v4/spot/trades";
+const GATE_FUTURES: &str = "/api/v4/futures/usdt/trades";
+const GATE_CONTRACT: &str = "/api/v4/futures/usdt/contracts/BTC_USDT";
+
+/// Gate with one trade per time in microseconds: spot by page, futures by offset.
+async fn gate_with(trades: Vec<i64>) -> MockHttp {
+    let mock = MockHttp::start().await;
+    let rows = move |r: &Request, skip: i64| {
+        // Whole seconds, the end is not in the range.
+        let (from, to) = (field(r, "from").unwrap(), field(r, "to").unwrap());
+        let limit = field(r, "limit").unwrap();
+        let mut rows = page(&trades, skip + limit, |_, us| {
+            (from * SEC..to * SEC).contains(&us)
+        });
+        rows.drain(..rows.len().min(skip as usize));
+        rows
+    };
+    let spot = rows.clone();
+    mock.on_fn("GET", GATE_SPOT, move |r| {
+        let skip = (field(r, "page").unwrap() - 1) * field(r, "limit").unwrap();
+        let data: Vec<Value> = spot(r, skip)
+            .iter()
+            .map(|(id, us)| {
+                json!({"id": id.to_string(), "side": "buy", "amount": "1", "price": "2",
+                    "create_time_ms": format!("{}.{:03}000", us / 1000, us % 1000)})
+            })
+            .collect();
+        Answer::json(json!(data))
+    });
+    mock.on_fn("GET", GATE_FUTURES, move |r| {
+        assert_eq!(r.header("X-Gate-Size-Decimal"), Some("1"));
+        let data: Vec<Value> = rows(r, field(r, "offset").unwrap())
+            .iter()
+            .map(|(id, us)| {
+                json!({"id": id, "size": "-2.5", "price": "2",
+                    "create_time_ms": *us as f64 / 1e6})
+            })
+            .collect();
+        Answer::json(json!(data))
+    });
+    let contract = json!({"name": "BTC_USDT", "quanto_multiplier": "0.0001"});
+    mock.on("GET", GATE_CONTRACT, Answer::json(contract));
+    mock
+}
+
 fn history(mock: &MockHttp, max_requests: u32, retries: u32) -> History {
     let mut h = History::new(Options {
         max_requests,
@@ -252,6 +297,59 @@ async fn a_busy_window_comes_back_whole() {
 }
 
 #[tokio::test]
+async fn a_busy_gate_window_comes_back_whole() {
+    // The window starts and ends inside a second.
+    let from = window_start(600 * SEC) + 300_000;
+    let to = from + 600 * SEC;
+    // Forty trades a second, then 2500 in one millisecond, then a quiet end. Two trades
+    // are in the first and the last second, but not in the window.
+    let mut trades = vec![from - 100_000];
+    trades.extend((0..12_000).map(|i| from + i * 25_000));
+    trades.extend([from + 300 * SEC; 2500]);
+    trades.extend((0..10).map(|i| from + (310 + i * 29) * SEC));
+    trades.push(to + 100_000);
+    let inside: Vec<i64> = (1..trades.len() as i64 - 1).collect();
+
+    let mock = gate_with(trades).await;
+    for venue in [Venue::GateSpot, Venue::GateFutures] {
+        let tape = history(&mock, 60, 0)
+            .trades(venue, "BTC", from, to)
+            .await
+            .unwrap();
+        assert_eq!(ids(&tape), inside, "{}", venue.id());
+        assert_eq!(tape.symbol, "BTC_USDT");
+        assert!(!tape.truncated);
+        assert!(tape.requests <= 40, "{} requests", tape.requests);
+        let trade = &tape.trades[0];
+        assert_eq!(trade.ts_us, from);
+        let (qty, side) = match venue {
+            Venue::GateSpot => (1.0, Side::Buy),
+            _ => (0.00025, Side::Sell),
+        };
+        assert!((trade.qty - qty).abs() < 1e-12, "{}", trade.qty);
+        assert_eq!(trade.side, side);
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_gate_market_takes_one_request() {
+    let from = window_start(DAY);
+    let mock = MockHttp::start().await;
+    let error = |label| Answer::json(json!({"label": label, "message": "x"})).with_status(400);
+    mock.on("GET", GATE_SPOT, error("INVALID_CURRENCY_PAIR"));
+    mock.on("GET", GATE_CONTRACT, error("CONTRACT_NOT_FOUND"));
+    let mut h = history(&mock, 10, 0);
+    h.opts.market_lists = true;
+    for venue in [Venue::GateSpot, Venue::GateFutures] {
+        for _ in 0..2 {
+            let res = h.trades(venue, "BTC", from, from + DAY).await;
+            assert!(matches!(res, Err(HistoryError::NoSymbol)), "{res:?}");
+        }
+    }
+    assert_eq!(mock.requests().len(), 2);
+}
+
+#[tokio::test]
 async fn an_unreadable_trade_is_an_error() {
     let from = window_start(DAY);
     let mock = MockHttp::start().await;
@@ -320,8 +418,4 @@ fn readme_table_lists_every_venue() {
             v.id()
         );
     }
-    assert!(
-        !readme.contains("Gate, MEXC"),
-        "README still says Gate and MEXC have no trade history"
-    );
 }

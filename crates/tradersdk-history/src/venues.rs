@@ -35,21 +35,22 @@ const MAX_PAGES: usize = 5;
 /// The shortest chunk. It is read to its start however many pages that takes.
 const MIN_CHUNK_US: i64 = 1_000_000;
 
-/// A venue that answers a time range newest first and pages back by trade id.
+/// A venue that answers a time range newest first and pages back by trade id or by page.
 struct Backward<U, P> {
     venue: Venue,
     /// Most trades in one answer.
     limit: usize,
     /// Longest range of one request.
     max_us: i64,
-    /// Path for the trades of `[start_us, end_us)`, only those before a trade id if given.
+    /// Path for the trades of `[start_us, end_us)`: the next page after the oldest trade
+    /// id so far and the number of pages read, whichever the venue takes.
     path: U,
     parse: P,
 }
 
 impl<U, P> Backward<U, P>
 where
-    U: Fn(i64, i64, Option<&str>) -> String,
+    U: Fn(i64, i64, Option<&str>, usize) -> String,
     P: Fn(&Value) -> Result<Vec<HistTrade>, HistoryError>,
 {
     /// Reads the window in chunks, oldest first, so a spent budget cuts the end of the
@@ -84,7 +85,7 @@ where
                 if !h.take() {
                     return Ok((out, Some(start)));
                 }
-                let path = (self.path)(start, end, before.as_deref());
+                let path = (self.path)(start, end, before.as_deref(), pages);
                 let page = (self.parse)(&h.get(self.venue, &path).await?)?;
                 pages += 1;
                 let oldest = page
@@ -172,6 +173,9 @@ pub(crate) fn rate_limited(venue: Venue, j: &Value) -> bool {
         Venue::BitfinexSpot => {
             j.get(0).and_then(Value::as_str) == Some("error")
                 && j.get(1).and_then(Value::as_i64) == Some(11010)
+        }
+        Venue::GateSpot | Venue::GateFutures => {
+            j.get("label").and_then(Value::as_str) == Some("TOO_MANY_REQUESTS")
         }
     }
 }
@@ -332,7 +336,7 @@ pub(crate) async fn okx(
         max_us: i64::MAX,
         // type=2 pages by time (records before a millisecond), type=1 by trade id. Ids
         // continue a chunk, so a millisecond with more than 100 trades is not cut.
-        path: |_, end_us: i64, before: Option<&str>| {
+        path: |_, end_us: i64, before: Option<&str>, _| {
             let (kind, after) = match before {
                 Some(id) => (1, id.to_string()),
                 None => (2, ((end_us + MS - 1) / MS).to_string()),
@@ -395,7 +399,7 @@ pub(crate) async fn bitget(
         limit: LIMIT,
         // "startTime and endTime interval cannot be greater than 7 days"
         max_us: 7 * 86_400_000_000,
-        path: |start_us: i64, end_us: i64, before: Option<&str>| {
+        path: |start_us: i64, end_us: i64, before: Option<&str>, _| {
             let (start, end) = ms_span(start_us, end_us - 1);
             let before = before
                 .map(|id| format!("&idLessThan={id}"))
@@ -571,10 +575,119 @@ pub(crate) async fn bitfinex(h: &mut History, base: &str, from_us: i64, to_us: i
     Ok((first_symbol.unwrap_or_default(), Vec::new(), None))
 }
 
+// ---------------------------------------------------------------- Gate
+
+/// An error of Gate is an object with a label.
+fn gate_ok(j: &Value) -> Result<&Value, HistoryError> {
+    match j.get("label").and_then(Value::as_str) {
+        None => Ok(j),
+        Some("INVALID_CURRENCY_PAIR" | "INVALID_CURRENCY" | "CONTRACT_NOT_FOUND") => {
+            Err(HistoryError::NoSymbol)
+        }
+        Some(_) => Err(HistoryError::Venue(
+            j.to_string().chars().take(160).collect(),
+        )),
+    }
+}
+
+/// `create_time_ms` is in milliseconds on spot and in seconds on futures, both with a
+/// fraction. The size of the number tells which.
+fn gate_time_us(v: &Value) -> Option<i64> {
+    let time = num(v).filter(|t| *t > 0.0)?;
+    let scale = if time > 1e11 { 1e3 } else { 1e6 };
+    Some((time * scale).round() as i64)
+}
+
+/// Spot rows have a side and an amount in coins. Futures rows have a size in contracts,
+/// negative when the taker sold.
+pub(crate) fn parse_gate(j: &Value, contract: Option<f64>) -> Result<Vec<HistTrade>, HistoryError> {
+    let arr = gate_ok(j)?
+        .as_array()
+        .ok_or_else(|| HistoryError::Decode("gate: not an array".into()))?;
+    arr.iter()
+        .map(|r| {
+            let trade = || {
+                let (qty, side) = match contract {
+                    Some(coins) => {
+                        let size = num(r.get("size")?)?;
+                        let side = if size < 0.0 { Side::Sell } else { Side::Buy };
+                        (size.abs() * coins, side)
+                    }
+                    None => (num(r.get("amount")?)?, side_of(r.get("side")?.as_str()?)?),
+                };
+                Some(HistTrade {
+                    ts_us: gate_time_us(r.get("create_time_ms")?)?,
+                    price: num(r.get("price")?)?,
+                    qty,
+                    side,
+                    id: id_str(r.get("id")?),
+                })
+            };
+            row("gate", trade(), r)
+        })
+        .collect()
+}
+
+/// Coins in one contract. Gate answers for delisted contracts too.
+async fn gate_contract(h: &mut History, name: &str) -> Result<f64, HistoryError> {
+    if let Some(v) = h.ct_val.get(name) {
+        return Ok(*v);
+    }
+    h.take();
+    let path = format!("/api/v4/futures/usdt/contracts/{name}");
+    let j = h.get(Venue::GateFutures, &path).await?;
+    let v = gate_ok(&j)?
+        .get("quanto_multiplier")
+        .and_then(num)
+        .filter(|v| *v > 0.0)
+        .ok_or_else(|| HistoryError::Decode(format!("gate: no multiplier of {name}")))?;
+    h.ct_val.insert(name.to_string(), v);
+    Ok(v)
+}
+
+pub(crate) async fn gate(
+    h: &mut History,
+    venue: Venue,
+    base: &str,
+    from_us: i64,
+    to_us: i64,
+) -> Read {
+    const LIMIT: usize = 1000;
+    const SEC: i64 = 1_000_000;
+    let symbol = format!("{base}_USDT");
+    let contract = if venue == Venue::GateFutures {
+        Some(gate_contract(h, &symbol).await?)
+    } else {
+        None
+    };
+    let source = Backward {
+        venue,
+        limit: LIMIT,
+        max_us: i64::MAX,
+        // The range is in whole seconds, its end is not in it. A trade that comes while
+        // the pages are read moves older ones to the next page: twice, but never lost.
+        path: |start_us: i64, end_us: i64, _: Option<&str>, pages: usize| {
+            let (from, to) = (start_us / SEC, (end_us + SEC - 1) / SEC);
+            let range = format!("from={from}&to={to}&limit={LIMIT}");
+            if contract.is_some() {
+                let offset = pages * LIMIT;
+                format!("/api/v4/futures/usdt/trades?contract={symbol}&{range}&offset={offset}")
+            } else {
+                let page = pages + 1;
+                format!("/api/v4/spot/trades?currency_pair={symbol}&{range}&page={page}")
+            }
+        },
+        parse: |j: &Value| parse_gate(j, contract),
+    };
+    let (trades, cut) = source.read(h, from_us, to_us).await?;
+    Ok((symbol, trades, cut))
+}
+
 // ---------------------------------------------------------------- market lists
 
-pub(crate) fn market_list_path(venue: Venue) -> &'static str {
-    match venue {
+/// None for a venue whose list is not read.
+pub(crate) fn market_list_path(venue: Venue) -> Option<&'static str> {
+    Some(match venue {
         Venue::BinanceSpot => "/api/v3/ticker/price",
         Venue::OkxSpot => "/api/v5/public/instruments?instType=SPOT",
         Venue::OkxSwap => "/api/v5/public/instruments?instType=SWAP",
@@ -583,7 +696,8 @@ pub(crate) fn market_list_path(venue: Venue) -> &'static str {
         // info=fees keeps the answer near 6 KB gzip; it carries the pair keys only.
         Venue::KrakenSpot => "/0/public/AssetPairs?info=fees",
         Venue::BitfinexSpot => "/v2/conf/pub:list:pair:exchange",
-    }
+        Venue::GateSpot | Venue::GateFutures => return None,
+    })
 }
 
 /// Market names as [market_names] spells them; None when the answer has another shape.
@@ -616,6 +730,7 @@ pub(crate) fn parse_market_list(venue: Venue, j: &Value) -> Option<HashSet<Strin
             .iter()
             .filter_map(|v| v.as_str().map(str::to_string))
             .collect(),
+        Venue::GateSpot | Venue::GateFutures => return None,
     };
     (!set.is_empty()).then_some(set)
 }
@@ -636,6 +751,7 @@ pub(crate) fn market_names(venue: Venue, base: &str) -> Vec<String> {
             .iter()
             .map(|q| bitfinex_symbol(base, q)[1..].to_string())
             .collect(),
+        Venue::GateSpot | Venue::GateFutures => vec![format!("{base}_USDT")],
     }
 }
 
@@ -734,6 +850,44 @@ mod tests {
         assert!(rate_limited(
             Venue::BitfinexSpot,
             &json!(["error", 11010, "ratelimit: error"])
+        ));
+    }
+
+    #[test]
+    fn gate_pages_and_errors() {
+        let spot = json!([{"id":"245222882","create_time":"1798290707","create_time_ms":"1798290707621.076000","currency_pair":"BTC_USDT","side":"sell","amount":"0.000061","price":"49401.8","sequence_id":"245222882"}]);
+        let p = parse_gate(&spot, None).unwrap();
+        assert_eq!(p[0].ts_us, 1_798_290_707_621_076);
+        assert_eq!((p[0].side, p[0].qty), (Side::Sell, 0.000061));
+        assert_eq!(p[0].id, "245222882");
+
+        // With the header for decimals a size is a string, without it a number.
+        let futures = json!([
+            {"id":9140598,"contract":"ARIA_USDT","create_time":1798290551.946,"create_time_ms":1798290551.946,"size":"-1.3","price":"0.1582"},
+            {"id":958793983,"contract":"BTC_USDT","create_time":1798290569.442,"create_time_ms":1798290569.442,"size":10,"price":"49339.8"}
+        ]);
+        let p = parse_gate(&futures, Some(10.0)).unwrap();
+        assert_eq!(p[0].ts_us, 1_798_290_551_946_000);
+        assert_eq!((p[0].side, p[0].qty), (Side::Sell, 13.0));
+        assert_eq!((p[1].side, p[1].qty), (Side::Buy, 100.0));
+        assert_eq!(p[1].id, "958793983");
+
+        for label in ["INVALID_CURRENCY_PAIR", "CONTRACT_NOT_FOUND"] {
+            assert!(matches!(
+                parse_gate(&json!({"label": label, "message": "x"}), None),
+                Err(HistoryError::NoSymbol)
+            ));
+        }
+        assert!(matches!(
+            parse_gate(
+                &json!({"label": "INVALID_PARAM_VALUE", "message": "x"}),
+                None
+            ),
+            Err(HistoryError::Venue(_))
+        ));
+        assert!(rate_limited(
+            Venue::GateSpot,
+            &json!({"label": "TOO_MANY_REQUESTS", "message": "Request Rate limit Exceeded"})
         ));
     }
 
